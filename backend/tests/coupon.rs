@@ -2706,6 +2706,11 @@ async fn a_mock_bound_message_is_never_handed_to_a_real_provider_after_restart()
     c2.database_url = url;
     c2.resend_api_key = Some("re_test_not_real".into());
     c2.email_from = Some("Keyala <noreply@mail.test>".into());
+    // Keep the restart worker from racing the recipient fixture setup.
+    sqlx::query("UPDATE coupon_outbox SET next_attempt_at='2999-01-01T00:00:00.000Z'")
+        .execute(&e.st.db)
+        .await
+        .unwrap();
     let st2 = build_state(c2).await.unwrap();
     // make the dev address "verified" too: the provider pin alone must stop it
     sqlx::query(
@@ -2714,6 +2719,10 @@ async fn a_mock_bound_message_is_never_handed_to_a_real_provider_after_restart()
     .execute(&st2.db)
     .await
     .unwrap();
+    sqlx::query("UPDATE coupon_outbox SET next_attempt_at='2000-01-01T00:00:00.000Z'")
+        .execute(&st2.db)
+        .await
+        .unwrap();
     process_outbox(&st2).await;
     let (st, to, body, why): (String, Option<String>, Option<String>, Option<String>) =
         sqlx::query_as("SELECT status, recipient, body, last_error FROM coupon_outbox")
