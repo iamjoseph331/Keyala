@@ -27,6 +27,7 @@ struct KeyalaApp: App {
                 .task { await store.start() }
                 .task(id: scenePhase) {
                     guard scenePhase == .active else { return }
+                    await store.restorePushRegistration()
                     while !Task.isCancelled {
                         await store.refresh()
                         do { try await Task.sleep(for: .seconds(5)) }
