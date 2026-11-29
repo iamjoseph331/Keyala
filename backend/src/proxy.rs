@@ -198,7 +198,7 @@ async fn proxy(s: AppState, h: HeaderMap, vendor: &'static str, body: Bytes) -> 
     tx.commit().await?;
     if over_alert {
         emit_grant(&s, &g.id).await;
-        crate::apns::spend_alert(&s, &g.id).await;
+        crate::push::spend_alert(&s, &g.id).await;
     }
 
     if created && status == "approved" {
@@ -208,7 +208,7 @@ async fn proxy(s: AppState, h: HeaderMap, vendor: &'static str, body: Bytes) -> 
     } else {
         if created {
             emit_request(&s, "request.created", &id).await;
-            crate::apns::request_created(&s, &id).await;
+            crate::push::request_created(&s, &id).await;
         }
         // ponytail: polls the DB every 100ms; swap for a per-request Notify if hold load matters.
         let deadline = Instant::now() + Duration::from_secs(wait);

@@ -57,6 +57,7 @@ pub async fn revoke_sessions(
     let u = auth_session(&s, &h).await?;
     let me = hash_token(bearer(&h, "keyala_sess_").unwrap_or_default());
     let keep = b.keep_current.unwrap_or(true);
+    // revoked sessions take their push devices with them (devices.session_hash ON DELETE CASCADE)
     let r = sqlx::query("DELETE FROM sessions WHERE user_id=? AND (?=0 OR token_hash<>?)")
         .bind(&u)
         .bind(keep as i64)
@@ -71,6 +72,7 @@ pub async fn revoke_sessions(
 pub async fn logout(State(s): State<AppState>, h: HeaderMap) -> R<Json<Value>> {
     auth_level(&s, &h, READ).await?; // a web session may sign itself out
     let me = hash_token(bearer(&h, "keyala_sess_").unwrap_or_default());
+    // the push devices registered by this session go with it (devices.session_hash ON DELETE CASCADE)
     sqlx::query("DELETE FROM sessions WHERE token_hash=?")
         .bind(&me)
         .execute(&s.db)
