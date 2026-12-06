@@ -29,7 +29,7 @@ enum APIError: LocalizedError {
         case "coupon_expired": "This coupon has expired."
         case "coupon_revoked": "The sponsor revoked this coupon."
         case "coupon_exhausted": "This coupon has insufficient credit."
-        case "coupon_claim_limit": "This account has already claimed this coupon."
+        case "coupon_claim_limit": "No coupons are left in this batch."
         case "coupon_model_not_allowed": "This model is outside the coupon’s allowance."
         case "coupon_policy_required": "Coupon calls must be approved one at a time."
         case "coupon_not_found": "This coupon could not be found. Check the code and server."
