@@ -4,12 +4,14 @@ mod apple;
 mod console;
 mod coupons;
 mod enroll;
+pub mod fcm;
 mod oauth;
 mod ops;
 mod passkey;
 mod plaza;
 pub mod pricing;
 mod proxy;
+mod push;
 mod routes;
 
 use aes_gcm::{
@@ -57,6 +59,8 @@ pub struct Config {
     /// Apple signing keys; overridable (KEYALA_APPLE_JWKS_URL) so tests can serve their own
     pub apple_jwks_url: String,
     pub apns: Option<apns::ApnsCfg>,
+    /// FCM HTTP v1 push for Android (KEYALA_FCM_SERVICE_ACCOUNT_JSON, optional KEYALA_FCM_PROJECT_ID). None = no Android push.
+    pub fcm: Option<fcm::FcmCfg>,
     /// Google OAuth client IDs accepted as ID-token audience (KEYALA_GOOGLE_CLIENT_IDS, comma
     /// separated: iOS, Android, web). Empty = Google sign-in off (404).
     pub google_client_ids: Vec<String>,
@@ -207,6 +211,7 @@ impl Config {
             apple_jwks_url: env("KEYALA_APPLE_JWKS_URL")
                 .unwrap_or_else(|| "https://appleid.apple.com/auth/keys".into()),
             apns: apns::ApnsCfg::from_env(&env),
+            fcm: fcm::FcmCfg::from_env(&env)?,
             apple_signin_key: match (
                 env("KEYALA_APPLE_SIGNIN_KEY_ID"),
                 env("KEYALA_APPLE_SIGNIN_KEY_P8"),
@@ -290,6 +295,7 @@ pub struct Inner {
     pub jwks: apple::JwksCache,
     pub google_jwks: apple::JwksCache,
     pub apns_jwt: apns::JwtCache,
+    pub fcm_token: fcm::TokenCache,
     /// the mock mail transport (KEYALA_EMAIL_MOCK=1): records attempts, scripts provider statuses
     pub mail_mock: std::sync::Mutex<MailMock>,
 }
@@ -332,6 +338,7 @@ pub async fn build_state(cfg: Config) -> Result<AppState, Box<dyn std::error::Er
         jwks: Default::default(),
         google_jwks: Default::default(),
         apns_jwt: Default::default(),
+        fcm_token: Default::default(),
         mail_mock: Default::default(),
     });
     coupons::startup(&state).await?;
@@ -348,7 +355,12 @@ pub async fn build_state(cfg: Config) -> Result<AppState, Box<dyn std::error::Er
             .execute(&state.db).await?;
     }
     if state.cfg.apns.is_none() {
-        tracing::info!("APNs not configured (KEYALA_APNS_*): push notifications are disabled");
+        tracing::info!("APNs not configured (KEYALA_APNS_*): iOS push notifications are disabled");
+    }
+    if state.cfg.fcm.is_none() {
+        tracing::info!(
+            "FCM not configured (KEYALA_FCM_*): Android push notifications are disabled"
+        );
     }
     // approved but never claimed = never sent, so sending is safe.
     let ids: Vec<String> = sqlx::query_scalar("SELECT id FROM requests WHERE status='approved'")

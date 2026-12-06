@@ -697,23 +697,62 @@ pub async fn delete_key(
     Ok(StatusCode::NO_CONTENT)
 }
 
+/// Exactly one of the two tokens, nothing else.
 #[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct Device {
-    apns_token: String,
+    apns_token: Option<String>,
+    fcm_token: Option<String>,
 }
 
+/// Registers this phone for push. The user and session come from the bearer token (app-scoped sessions only);
+/// the body never names them. A platform+token pair is owned by one session at a time: registering it again
+/// from another session or account rebinds it, and a session keeps one token per platform (a refreshed token
+/// replaces the old one). The row dies with the session (logout, revoke, expiry, account deletion).
 pub async fn add_device(State(s): State<AppState>, h: HeaderMap, J(b): J<Device>) -> R<StatusCode> {
     let u = auth_session(&s, &h).await?;
-    if b.apns_token.is_empty() || b.apns_token.len() > 400 {
-        return Err(bad("apns_token required"));
+    let (platform, token) = match (&b.apns_token, &b.fcm_token) {
+        (Some(t), None) => (
+            "apns",
+            crate::push::apns_token(t)
+                .ok_or_else(|| bad("apns_token must be 32-200 hex characters"))?,
+        ),
+        (None, Some(t)) => (
+            "fcm",
+            crate::push::fcm_token(t).ok_or_else(|| {
+                bad("fcm_token must be 32-4096 characters of A-Z a-z 0-9 - _ : .")
+            })?,
+        ),
+        _ => return Err(bad("send exactly one of apns_token or fcm_token")),
+    };
+    let session = hash_token(bearer(&h, "keyala_sess_").unwrap_or_default());
+    let t = now();
+    let mut tx = s.db.begin().await?;
+    // user and session are read from the live session row itself, so a session revoked a moment ago binds nothing
+    let r = sqlx::query(
+        "INSERT INTO devices (platform,token,user_id,session_hash,registration_id,created_at,updated_at) \
+         SELECT ?1,?2,user_id,token_hash,?6,?3,?3 FROM sessions \
+         WHERE token_hash=?4 AND user_id=?5 AND scope='app' AND (expires_at IS NULL OR expires_at>?3) \
+         ON CONFLICT(platform,token) DO UPDATE SET user_id=excluded.user_id, session_hash=excluded.session_hash, registration_id=excluded.registration_id, updated_at=excluded.updated_at",
+    )
+    .bind(platform)
+    .bind(&token)
+    .bind(&t)
+    .bind(&session)
+    .bind(&u)
+    .bind(rand_b64(16))
+    .execute(&mut *tx)
+    .await?;
+    if r.rows_affected() != 1 {
+        return Err(unauthorized());
     }
-    // real APNs delivery is M4; for now the token is only stored.
-    sqlx::query("INSERT OR IGNORE INTO devices (user_id,apns_token,created_at) VALUES (?,?,?)")
-        .bind(u)
-        .bind(b.apns_token)
-        .bind(now())
-        .execute(&s.db)
+    sqlx::query("DELETE FROM devices WHERE session_hash=? AND platform=? AND token<>?")
+        .bind(&session)
+        .bind(platform)
+        .bind(&token)
+        .execute(&mut *tx)
         .await?;
+    tx.commit().await?;
     Ok(StatusCode::NO_CONTENT)
 }
 

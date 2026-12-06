@@ -21,7 +21,7 @@ local log at `.local/coordination/LOG.md`.
 4. **Branches:** work and push on `dev` (CI only). Promote by PR `dev` ->
    `staging` -> `main`. Staging deploys the test service; main deploys production
    and publishes GitHub Pages. Never push directly or force-push to `main`.
-5. **Small commits, push often.** Prefix commits with `backend:`, `ios:`, `site:`
+5. **Small commits, push often.** Prefix commits with `backend:`, `ios:`, `android:`, `site:`
    or `docs:`. Stage only your own changes. Never rewrite another agent's commits.
 6. **Resources are limited.** Plan with the large model and use smaller models
    for bounded implementation work when available. No speculative features.
@@ -38,6 +38,7 @@ local log at `.local/coordination/LOG.md`.
 | `backend/` (Rust server, DB, migrations) | Claude Code |
 | `sdk/` (TS + Python clients and examples) | Claude Code |
 | `ios/` (SwiftUI app) | Codex |
+| `android/` (Kotlin / Compose app) | Codex |
 | `site/` + `README.md` (GitHub Pages and demo media) | Codex |
 | `docs/PLAN.md`, `AGENTS.md`, `roadmaps.md` | Shared |
 

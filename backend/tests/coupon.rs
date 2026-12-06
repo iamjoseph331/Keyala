@@ -29,6 +29,7 @@ fn cfg(email_mock: bool) -> (Config, std::path::PathBuf) {
             passkey_origins: vec!["https://localhost".into()],
             android_app: None,
             apns: None,
+            fcm: None,
             public_apps: vec![],
             country_header: None,
             password_login: None,
@@ -2711,6 +2712,8 @@ async fn a_mock_bound_message_is_never_handed_to_a_real_provider_after_restart()
         .execute(&e.st.db)
         .await
         .unwrap();
+    // the old process is gone on a real restart: a delivery task it spawned must not claim the row below
+    e.st.db.close().await;
     let st2 = build_state(c2).await.unwrap();
     // make the dev address "verified" too: the provider pin alone must stop it
     sqlx::query(
@@ -2724,6 +2727,18 @@ async fn a_mock_bound_message_is_never_handed_to_a_real_provider_after_restart()
         .await
         .unwrap();
     process_outbox(&st2).await;
+    // the restart's own startup kick may hold the row instead of the call above: wait for whichever worker has it
+    for _ in 0..200 {
+        let busy: i64 =
+            sqlx::query_scalar("SELECT COUNT(*) FROM coupon_outbox WHERE status='sending'")
+                .fetch_one(&st2.db)
+                .await
+                .unwrap();
+        if busy == 0 {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
     let (st, to, body, why): (String, Option<String>, Option<String>, Option<String>) =
         sqlx::query_as("SELECT status, recipient, body, last_error FROM coupon_outbox")
             .fetch_one(&st2.db)
@@ -2804,7 +2819,7 @@ async fn sqlx_upgrade_from_17_plaza_to_18_coupon_keeps_data_and_adds_coupons() {
     let src = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("migrations");
     for f in std::fs::read_dir(&src).unwrap() {
         let p = f.unwrap().path();
-        if !p.file_name().unwrap().to_str().unwrap().starts_with("0018") {
+        if p.file_name().unwrap().to_str().unwrap() < "0018" {
             std::fs::copy(&p, old.join(p.file_name().unwrap())).unwrap();
         }
     }
@@ -2848,8 +2863,9 @@ async fn sqlx_upgrade_from_17_plaza_to_18_coupon_keeps_data_and_adds_coupons() {
             .fetch_all(&st.db)
             .await
             .unwrap();
-    assert_eq!(versions.len(), 18);
-    assert_eq!(versions.last(), Some(&(18, true)));
+    // 0018 and every later migration on top of the published 17
+    assert_eq!(versions.len(), std::fs::read_dir(&src).unwrap().count());
+    assert!(versions.contains(&(18, true)));
     assert!(versions.iter().all(|(_, ok)| *ok));
     let row: (String, Option<String>) =
         sqlx::query_as("SELECT email, notify_email FROM users WHERE id='usr_old'")

@@ -38,6 +38,7 @@ import Security
     @Published private(set) var linkGeneration = 0
     @Published var pendingRequestID: String?
     private let vault = SessionVault()
+    private var registeredDeviceToken: String?
     private var approvalAuthentication: LAContext?
     private let providerBrowser = ProviderAuthenticationBrowser()
     private let passkeyAuthorization = PasskeyAuthorization()
@@ -70,7 +71,7 @@ import Security
     func start() async {
         if demoMode { loadDemo(); return }
         session = vault.read(origin: origin)
-        if session != nil { await refresh() }
+        if session != nil { await refresh(); await restorePushRegistration() }
     }
     func saveSettings() {
         UserDefaults.standard.set(demoMode, forKey: "developerSampleData")
@@ -242,6 +243,7 @@ import Security
             try vault.write(result, origin: loginOrigin)
             session = result
             await refresh()
+            await restorePushRegistration()
         }
         catch { if generation == contextGeneration { reportAuthenticationError(error) } }
     }
@@ -253,6 +255,7 @@ import Security
         approvalAuthentication?.invalidate()
         approvalAuthentication = nil
         contextGeneration += 1
+        registeredDeviceToken = nil
         try? vault.write(nil, origin: origin)
         session = nil
         if !preservePendingCoupon { pendingCouponCode = nil }
@@ -786,10 +789,19 @@ import Security
         } catch { report(error) }
     }
     func uploadDeviceToken(_ token: String) async {
-        guard !demoMode, session != nil else { return }
+        guard !demoMode, session != nil, registeredDeviceToken != token else { return }
         let generation = contextGeneration; let api = client
-        do { try await api.registerDevice(token: token); guard generation == contextGeneration else { return }; infoMessage = "This device is registered for push notifications." }
+        do { try await api.registerDevice(token: token); guard generation == contextGeneration else { return }; registeredDeviceToken = token }
         catch { report(error) }
+    }
+    func restorePushRegistration() async {
+        guard !demoMode, session != nil else { return }
+        let generation = contextGeneration
+        let settings = await UNUserNotificationCenter.current().notificationSettings()
+        guard generation == contextGeneration, settings.authorizationStatus == .authorized || settings.authorizationStatus == .provisional else { return }
+        registeredDeviceToken = nil
+        if let token = APNSDelegate.currentToken { await uploadDeviceToken(token) }
+        else { UIApplication.shared.registerForRemoteNotifications() }
     }
     private func report(_ error: Error) { errorMessage = error.localizedDescription; showError = true }
     private func resetRequestPaging() {
@@ -822,6 +834,7 @@ enum DemoFixtures {
 }
 
 final class APNSDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCenterDelegate {
+    @MainActor static var currentToken: String?
     func application(_ application: UIApplication, didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]? = nil) -> Bool {
         let center = UNUserNotificationCenter.current()
         center.delegate = self
@@ -839,7 +852,10 @@ final class APNSDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCen
     }
     func application(_ application: UIApplication, didRegisterForRemoteNotificationsWithDeviceToken deviceToken: Data) {
         let token = deviceToken.map { String(format: "%02.2hhx", $0) }.joined()
-        Task { @MainActor in NotificationCenter.default.post(name: .keyalaAPNSToken, object: token) }
+        Task { @MainActor in
+            Self.currentToken = token
+            NotificationCenter.default.post(name: .keyalaAPNSToken, object: token)
+        }
     }
     func application(_ application: UIApplication, didFailToRegisterForRemoteNotificationsWithError error: Error) {
         NotificationCenter.default.post(name: .keyalaAPNSError, object: error.localizedDescription)

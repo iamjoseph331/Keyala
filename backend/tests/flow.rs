@@ -21,6 +21,7 @@ fn extra() -> Config {
         passkey_origins: vec!["https://localhost".into()],
         android_app: None,
         apns: None,
+        fcm: None,
         public_apps: vec![],
         country_header: None,
         password_login: None,
@@ -765,7 +766,7 @@ async fn misc_auth_and_pages() {
         404
     );
     assert_eq!(
-        t.user_post("/v1/me/devices", json!({"apns_token": "abc"}))
+        t.user_post("/v1/me/devices", json!({"apns_token": APNS_A}))
             .await
             .status(),
         204
@@ -3166,7 +3167,7 @@ async fn delete_account_needs_fresh_identity_and_removes_everything() {
     let ask = t.grant("openai", json!({"mode": "ask"})).await;
     assert_eq!(t.chat(&ask, 0, msg()).await.status(), 202);
     assert_eq!(
-        t.user_post("/v1/me/devices", json!({"apns_token": "aabbcc"}))
+        t.user_post("/v1/me/devices", json!({"apns_token": APNS_B}))
             .await
             .status(),
         204
@@ -4673,7 +4674,7 @@ async fn web_session_is_limited_and_expires() {
         (
             M::POST,
             "/v1/me/devices".into(),
-            Some(json!({"apns_token": "ab"})),
+            Some(json!({"apns_token": APNS_A})),
         ),
         (M::POST, "/v1/me/oauth/openrouter".into(), Some(json!({}))),
         (
@@ -6605,4 +6606,729 @@ async fn plaza_reviewers_are_stable_verified_identities() {
         (me["plaza_reviewer"].clone(), me["plaza_review_id"].clone()),
         (json!(false), Value::Null)
     );
+}
+
+// ---------- push devices (APNs + FCM), session binding ----------
+
+const APNS_A: &str = concat!("aaaaaaaa", "aaaaaaaa", "aaaaaaaa", "aaaaaaaa", "aaaaaaaa");
+const APNS_B: &str = concat!("bbbbbbbb", "bbbbbbbb", "bbbbbbbb", "bbbbbbbb", "bbbbbbbb");
+const FCM_A: &str = "fcm-registration-token-aaaaaaaaaaaaaaaaaaaa:APA91bAAAA";
+const FCM_B: &str = "fcm-registration-token-bbbbbbbbbbbbbbbbbbbb:APA91bBBBB";
+const FCM_C: &str = "fcm-registration-token-cccccccccccccccccccc:APA91bCCCC";
+
+async fn reg(t: &T, tok: &str, body: Value) -> Response {
+    t.c.post(format!("{}/v1/me/devices", t.base))
+        .bearer_auth(tok)
+        .json(&body)
+        .send()
+        .await
+        .unwrap()
+}
+
+/// (platform, token, user id, session hash) of every stored registration
+async fn device_rows(t: &T) -> Vec<(String, String, String, String)> {
+    sqlx::query_as(
+        "SELECT platform, token, user_id, session_hash FROM devices ORDER BY platform, token",
+    )
+    .fetch_all(&t.state.db)
+    .await
+    .unwrap()
+}
+
+fn row(platform: &str, token: &str, user: &str, session: &str) -> (String, String, String, String) {
+    (
+        platform.into(),
+        token.into(),
+        user.into(),
+        keyala_server::hash_token(session),
+    )
+}
+
+#[tokio::test]
+async fn device_registration_needs_a_native_session_and_exactly_one_valid_token() {
+    let t = T::new().await;
+    let uid = user_id(&t, "a@b.co").await;
+    // no auth, and a web-scoped session, cannot register
+    assert_eq!(
+        t.c.post(format!("{}/v1/me/devices", t.base))
+            .json(&json!({"apns_token": APNS_A}))
+            .send()
+            .await
+            .unwrap()
+            .status(),
+        401
+    );
+    let web = web_via_phone(&t).await;
+    assert_eq!(
+        reg(&t, &web, json!({"apns_token": APNS_A})).await.status(),
+        403
+    );
+    // none, both, empty, null, malformed, wrong type, too long, and any extra field (a body can never pick the
+    // user or session) are all rejected and store nothing
+    let bad = [
+        json!({}),
+        json!({"apns_token": APNS_A, "fcm_token": FCM_A}),
+        json!({"apns_token": "", "fcm_token": FCM_A}),
+        json!({"apns_token": ""}),
+        json!({"fcm_token": ""}),
+        json!({"fcm_token": null}),
+        json!({"apns_token": null, "fcm_token": null}),
+        json!({"apns_token": "zz".repeat(20)}),
+        json!({"apns_token": "abc"}),
+        json!({"apns_token": "ab".repeat(101)}),
+        json!({"fcm_token": "short"}),
+        json!({"fcm_token": format!("{FCM_A} with spaces")}),
+        json!({"fcm_token": "a".repeat(4097)}),
+        json!({"apns_token": APNS_A, "user_id": "usr_x"}),
+        json!({"apns_token": APNS_A, "session_hash": "x"}),
+        json!({"apns_token": ["x"]}),
+        json!({"apns_token": 5}),
+    ];
+    for b in bad {
+        let r = reg(&t, &t.sess, b.clone()).await;
+        assert_eq!(r.status(), 400, "{b}");
+        assert_eq!(json_of(r).await["error"]["type"], "invalid_request");
+    }
+    assert!(device_rows(&t).await.is_empty());
+
+    // user and session come from the bearer token; hex is stored lowercase
+    assert_eq!(
+        reg(&t, &t.sess, json!({"apns_token": APNS_A.to_uppercase()}))
+            .await
+            .status(),
+        204
+    );
+    assert_eq!(
+        device_rows(&t).await,
+        vec![row("apns", APNS_A, &uid, &t.sess)]
+    );
+    assert_eq!(
+        reg(&t, &t.sess, json!({"fcm_token": FCM_A})).await.status(),
+        204
+    );
+    assert_eq!(device_rows(&t).await.len(), 2);
+    // the same token again changes nothing; a refreshed token replaces the session's old one per platform
+    assert_eq!(
+        reg(&t, &t.sess, json!({"apns_token": APNS_A}))
+            .await
+            .status(),
+        204
+    );
+    assert_eq!(device_rows(&t).await.len(), 2);
+    assert_eq!(
+        reg(&t, &t.sess, json!({"apns_token": APNS_B}))
+            .await
+            .status(),
+        204
+    );
+    assert_eq!(
+        device_rows(&t).await,
+        vec![
+            row("apns", APNS_B, &uid, &t.sess),
+            row("fcm", FCM_A, &uid, &t.sess)
+        ]
+    );
+    // a signed-out session binds nothing
+    let gone = dev_session(&t.c, &t.base, "a@b.co").await;
+    assert_eq!(
+        call(&t, M::POST, "/v1/me/logout", Some(&gone), None)
+            .await
+            .status(),
+        200
+    );
+    assert_eq!(
+        reg(&t, &gone, json!({"fcm_token": FCM_B})).await.status(),
+        401
+    );
+    assert_eq!(device_rows(&t).await.len(), 2);
+}
+
+#[tokio::test]
+async fn device_token_rebinds_to_the_current_session_and_account() {
+    let t = T::new().await;
+    let a = user_id(&t, "a@b.co").await;
+    let other = dev_session(&t.c, &t.base, "other@b.co").await;
+    let b = user_id(&t, "other@b.co").await;
+    for body in [json!({"fcm_token": FCM_A}), json!({"apns_token": APNS_A})] {
+        assert_eq!(reg(&t, &t.sess, body).await.status(), 204);
+    }
+    assert_eq!(
+        device_rows(&t).await,
+        vec![
+            row("apns", APNS_A, &a, &t.sess),
+            row("fcm", FCM_A, &a, &t.sess)
+        ]
+    );
+    // account switch on the same phone: the other account registers the same tokens and now owns them
+    for body in [json!({"fcm_token": FCM_A}), json!({"apns_token": APNS_A})] {
+        assert_eq!(reg(&t, &other, body).await.status(), 204);
+    }
+    assert_eq!(
+        device_rows(&t).await,
+        vec![
+            row("apns", APNS_A, &b, &other),
+            row("fcm", FCM_A, &b, &other)
+        ]
+    );
+    // switching back rebinds only what is registered again
+    assert_eq!(
+        reg(&t, &t.sess, json!({"fcm_token": FCM_A})).await.status(),
+        204
+    );
+    assert_eq!(
+        device_rows(&t).await,
+        vec![
+            row("apns", APNS_A, &b, &other),
+            row("fcm", FCM_A, &a, &t.sess)
+        ]
+    );
+    // another install of the same account (its own session) keeps its own token next to the first
+    let second = dev_session(&t.c, &t.base, "a@b.co").await;
+    assert_eq!(
+        reg(&t, &second, json!({"fcm_token": FCM_B})).await.status(),
+        204
+    );
+    assert_eq!(
+        device_rows(&t).await,
+        vec![
+            row("apns", APNS_A, &b, &other),
+            row("fcm", FCM_A, &a, &t.sess),
+            row("fcm", FCM_B, &a, &second)
+        ]
+    );
+}
+
+#[tokio::test]
+async fn ending_a_session_removes_exactly_its_devices() {
+    let t = T::new().await;
+    let a = user_id(&t, "a@b.co").await;
+    let (s1, s2) = (t.sess.clone(), dev_session(&t.c, &t.base, "a@b.co").await);
+    let s3 = dev_session(&t.c, &t.base, "a@b.co").await;
+    let other = dev_session(&t.c, &t.base, "other@b.co").await;
+    let b = user_id(&t, "other@b.co").await;
+    for (tok, body) in [
+        (&s1, json!({"apns_token": APNS_A})),
+        (&s1, json!({"fcm_token": FCM_A})),
+        (&s2, json!({"apns_token": APNS_B})),
+        (&s3, json!({"fcm_token": FCM_B})),
+        (&other, json!({"fcm_token": FCM_C})),
+    ] {
+        assert_eq!(reg(&t, tok, body).await.status(), 204);
+    }
+    assert_eq!(device_rows(&t).await.len(), 5);
+    // logout: only that session's device
+    assert_eq!(
+        call(&t, M::POST, "/v1/me/logout", Some(&s2), None)
+            .await
+            .status(),
+        200
+    );
+    assert_eq!(
+        device_rows(&t).await,
+        vec![
+            row("apns", APNS_A, &a, &s1),
+            row("fcm", FCM_A, &a, &s1),
+            row("fcm", FCM_B, &a, &s3),
+            row("fcm", FCM_C, &b, &other)
+        ]
+    );
+    // revoke the others (keep_current default): s3's device goes, the current session's stay
+    let r = json_of(
+        call(
+            &t,
+            M::POST,
+            "/v1/me/sessions/revoke-all",
+            Some(&s1),
+            Some(json!({})),
+        )
+        .await,
+    )
+    .await;
+    assert_eq!(r["revoked"], 1);
+    assert_eq!(
+        device_rows(&t).await,
+        vec![
+            row("apns", APNS_A, &a, &s1),
+            row("fcm", FCM_A, &a, &s1),
+            row("fcm", FCM_C, &b, &other)
+        ]
+    );
+    // revoke everything including this session
+    let r = call(
+        &t,
+        M::POST,
+        "/v1/me/sessions/revoke-all",
+        Some(&s1),
+        Some(json!({"keep_current": false})),
+    )
+    .await;
+    assert_eq!(r.status(), 200);
+    assert_eq!(device_rows(&t).await, vec![row("fcm", FCM_C, &b, &other)]);
+    // account deletion removes the rest of that user's devices
+    let r = call(
+        &t,
+        M::POST,
+        "/v1/me/delete",
+        Some(&other),
+        Some(json!({"confirm": "DELETE", "email": "other@b.co"})),
+    )
+    .await;
+    assert_eq!(r.status(), 200);
+    assert!(device_rows(&t).await.is_empty());
+}
+
+#[tokio::test]
+async fn migration_drops_old_unbound_apns_rows() {
+    let t = T::new().await;
+    // put the database back the way it was before 0019: apns-only rows with no session link
+    sqlx_exec(
+        &t,
+        "DROP TABLE devices; \
+         CREATE TABLE devices (user_id TEXT NOT NULL REFERENCES users(id), apns_token TEXT NOT NULL, created_at TEXT NOT NULL, PRIMARY KEY (user_id, apns_token)); \
+         INSERT INTO devices SELECT id, 'oldoldoldoldoldoldoldoldoldoldoldoldold', 't' FROM users; \
+         DELETE FROM _sqlx_migrations WHERE version=19;",
+    )
+    .await;
+    let old: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM devices")
+        .fetch_one(&t.state.db)
+        .await
+        .unwrap();
+    assert_eq!(old, 1);
+    // starting the server applies the migration: the unbound rows are gone (iOS registers again on sign-in)
+    let s2 = build_state(Config {
+        database_url: t.state.cfg.database_url.clone(),
+        ..test_cfg()
+    })
+    .await
+    .unwrap();
+    let (rows, cols): (i64, i64) = (
+        sqlx::query_scalar("SELECT COUNT(*) FROM devices")
+            .fetch_one(&s2.db)
+            .await
+            .unwrap(),
+        sqlx::query_scalar(
+            "SELECT COUNT(*) FROM pragma_table_info('devices') WHERE name IN ('platform','token','session_hash','registration_id')",
+        )
+        .fetch_one(&s2.db)
+        .await
+        .unwrap(),
+    );
+    assert_eq!((rows, cols), (0, 4));
+    assert_eq!(
+        reg(&t, &t.sess, json!({"apns_token": APNS_A}))
+            .await
+            .status(),
+        204
+    );
+    assert_eq!(device_rows(&t).await.len(), 1);
+}
+
+// ---------- FCM against a local stand-in (no real provider or network) ----------
+
+type Fut = std::pin::Pin<Box<dyn std::future::Future<Output = (u16, Value)> + Send>>;
+type FcmDecide = std::sync::Arc<dyn Fn(Value) -> Fut + Send + Sync>;
+
+/// (Authorization header, message body) of every send
+type Seen = std::sync::Arc<std::sync::Mutex<Vec<(Option<String>, Value)>>>;
+
+struct FcmMock {
+    cfg: keyala_server::fcm::FcmCfg,
+    seen: Seen,
+    token_hits: std::sync::Arc<std::sync::atomic::AtomicUsize>,
+}
+
+fn decide(f: impl Fn(Value) -> Fut + Send + Sync + 'static) -> FcmDecide {
+    std::sync::Arc::new(f)
+}
+fn fcm_ok() -> FcmDecide {
+    decide(|_| -> Fut {
+        Box::pin(async { (200, json!({"name": "projects/demo-project/messages/1"})) })
+    })
+}
+fn unregistered() -> (u16, Value) {
+    (
+        404,
+        json!({"error": {"code": 404, "message": "gone", "status": "NOT_FOUND", "details": [
+            {"@type": "type.googleapis.com/google.firebase.fcm.v1.FcmError", "errorCode": "UNREGISTERED"}]}}),
+    )
+}
+
+async fn fcm_mock(decision: FcmDecide) -> FcmMock {
+    use axum::{extract::Form, http::HeaderMap, http::StatusCode, routing::post, Json};
+    use std::sync::atomic::Ordering::SeqCst;
+    let seen: Seen = Default::default();
+    let token_hits: std::sync::Arc<std::sync::atomic::AtomicUsize> = Default::default();
+    let (s2, h2) = (seen.clone(), token_hits.clone());
+    let app = axum::Router::new()
+        .route(
+            "/token",
+            post(move |Form(f): Form<std::collections::HashMap<String, String>>| {
+                assert_eq!(f["grant_type"], "urn:ietf:params:oauth:grant-type:jwt-bearer");
+                assert_eq!(f["assertion"].split('.').count(), 3, "a signed JWT");
+                h2.fetch_add(1, SeqCst);
+                async {
+                    Json(json!({"access_token": "mock-access-token", "token_type": "Bearer", "expires_in": 3600}))
+                }
+            }),
+        )
+        .route(
+            "/v1/projects/demo-project/messages:send",
+            post(move |headers: HeaderMap, Json(body): Json<Value>| {
+                let auth = headers
+                    .get("authorization")
+                    .map(|v| v.to_str().unwrap().to_string());
+                s2.lock().unwrap().push((auth, body.clone()));
+                let d = decision.clone();
+                async move {
+                    let (code, v) = d(body).await;
+                    (StatusCode::from_u16(code).unwrap(), Json(v))
+                }
+            }),
+        );
+    let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let host = format!("http://{}", l.local_addr().unwrap());
+    tokio::spawn(async move { axum::serve(l, app).await.unwrap() });
+    FcmMock {
+        cfg: keyala_server::fcm::FcmCfg {
+            project_id: "demo-project".into(),
+            client_email: "push@demo-project.iam.gserviceaccount.com".into(),
+            private_key_pem: RSA_PEM.into(),
+            token_uri: format!("{host}/token"),
+            api_url: host,
+        },
+        seen,
+        token_hits,
+    }
+}
+
+async fn wait_pushes(m: &FcmMock, n: usize) -> Vec<(Option<String>, Value)> {
+    for _ in 0..100 {
+        {
+            let s = m.seen.lock().unwrap();
+            if s.len() >= n {
+                return s.clone();
+            }
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    panic!("expected {n} FCM sends");
+}
+
+/// a signed-in user with an OpenAI key on a server whose FCM points at the stand-in
+async fn fcm_server(cfg: keyala_server::fcm::FcmCfg) -> T {
+    let (base, c, state) = serve(Config {
+        fcm: Some(cfg),
+        ..test_cfg()
+    })
+    .await;
+    let sess = dev_session(&c, &base, "a@b.co").await;
+    let t = T {
+        base,
+        c,
+        sess,
+        state,
+    };
+    assert_eq!(
+        t.user_put(
+            "/v1/me/keys/openai",
+            json!({"api_key": "sk-test-SECRET1234"})
+        )
+        .await
+        .status(),
+        200
+    );
+    t
+}
+
+#[tokio::test]
+async fn fcm_pushes_for_requests_and_spend_alerts_are_generic_and_share_one_access_token() {
+    let m = fcm_mock(fcm_ok()).await;
+    let t = fcm_server(m.cfg.clone()).await;
+    assert_eq!(
+        reg(&t, &t.sess, json!({"fcm_token": FCM_A})).await.status(),
+        204
+    );
+    // an APNs registration of the same user is not sent to FCM (and APNs is not configured here)
+    assert_eq!(
+        reg(
+            &t,
+            &dev_session(&t.c, &t.base, "a@b.co").await,
+            json!({"apns_token": APNS_A})
+        )
+        .await
+        .status(),
+        204
+    );
+
+    // request created
+    let tok = t.grant("openai", json!({"mode": "ask"})).await;
+    let r = t.chat(&tok, 0, secret_msg("PROMPT-SECRET-7731")).await;
+    assert_eq!(r.status(), 202);
+    let rid = json_of(r).await["request_id"].as_str().unwrap().to_string();
+    let seen = wait_pushes(&m, 1).await;
+    let (auth, body) = &seen[0];
+    assert_eq!(auth.as_deref(), Some("Bearer mock-access-token"));
+    assert_eq!(
+        *body,
+        json!({"message": {
+            "token": FCM_A,
+            "data": {"category": "KEYALA_REQUEST", "session_tag": keyala_server::hash_token(&t.sess), "request_id": rid},
+            "android": {"priority": "HIGH", "ttl": "600s"}}})
+    );
+    assert!(body["message"].get("notification").is_none(), "data only");
+    let text = body.to_string();
+    for leak in [
+        "Demo",
+        "PROMPT",
+        "gpt-",
+        "openai",
+        "est.",
+        "$",
+        "sk-test",
+        t.sess.as_str(),
+    ] {
+        assert!(!text.contains(leak), "push leaks {leak}");
+    }
+
+    // spend alert: a trust grant whose daily alert is already exceeded
+    let tok2 = t
+        .grant(
+            "openai",
+            json!({"mode": "trust", "alert_usd_per_day": 0.000001}),
+        )
+        .await;
+    assert_eq!(t.chat(&tok2, 5, msg()).await.status(), 200);
+    let seen = wait_pushes(&m, 2).await;
+    let alert = &seen[1].1["message"];
+    assert!(alert.get("notification").is_none());
+    assert_eq!(alert["data"]["category"], "KEYALA_ALERT");
+    assert_eq!(
+        alert["data"]["session_tag"],
+        keyala_server::hash_token(&t.sess)
+    );
+    let gids: Vec<String> = t
+        .user_get("/v1/me/grants")
+        .await
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|g| g["id"].as_str().unwrap().to_string())
+        .collect();
+    assert!(gids.contains(&alert["data"]["grant_id"].as_str().unwrap().to_string()));
+    assert_eq!(alert["data"].as_object().unwrap().len(), 3);
+    assert!(!seen[1].1.to_string().contains("Demo"));
+    // the OAuth access token was fetched once and reused; the iOS row got nothing
+    assert_eq!(m.token_hits.load(std::sync::atomic::Ordering::SeqCst), 1);
+    assert_eq!(m.seen.lock().unwrap().len(), 2);
+}
+
+#[tokio::test]
+async fn fcm_failures_never_touch_requests_and_are_never_retried() {
+    let fail = decide(|_| -> Fut {
+        Box::pin(async { (500, json!({"error": {"code": 500, "status": "INTERNAL"}})) })
+    });
+    let m = fcm_mock(fail).await;
+    let t = fcm_server(m.cfg.clone()).await;
+    assert_eq!(
+        reg(&t, &t.sess, json!({"fcm_token": FCM_A})).await.status(),
+        204
+    );
+    let tok = t.grant("openai", json!({"mode": "ask"})).await;
+    assert_eq!(t.chat(&tok, 0, msg()).await.status(), 202);
+    wait_pushes(&m, 1).await;
+    tokio::time::sleep(Duration::from_millis(600)).await;
+    assert_eq!(m.seen.lock().unwrap().len(), 1, "one attempt, no retry");
+    // the request and the device are untouched, and approving still works
+    let id = t.pending().await;
+    assert_eq!(device_rows(&t).await.len(), 1);
+    assert_eq!(
+        t.user_post(&format!("/v1/me/requests/{id}/approve"), json!({}))
+            .await
+            .status(),
+        200
+    );
+    t.wait_status(&id, "completed").await;
+
+    // the token endpoint is down: no message is sent, and the request path is unaffected
+    let down = keyala_server::fcm::FcmCfg {
+        token_uri: "http://127.0.0.1:1/token".into(),
+        ..m.cfg.clone()
+    };
+    let t2 = fcm_server(down).await;
+    assert_eq!(
+        reg(&t2, &t2.sess, json!({"fcm_token": FCM_B}))
+            .await
+            .status(),
+        204
+    );
+    let tok2 = t2.grant("openai", json!({"mode": "ask"})).await;
+    assert_eq!(t2.chat(&tok2, 0, msg()).await.status(), 202);
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    assert_eq!(m.seen.lock().unwrap().len(), 1);
+    assert_eq!(device_rows(&t2).await.len(), 1);
+    t2.pending().await;
+}
+
+#[tokio::test]
+async fn unregistered_fcm_token_is_removed_only_for_its_own_registration() {
+    // FCM_A is dead, FCM_B is fine; only FCM_A's row goes
+    let m = fcm_mock(decide(|b: Value| -> Fut {
+        Box::pin(async move {
+            if b["message"]["token"] == FCM_A {
+                unregistered()
+            } else {
+                (200, json!({}))
+            }
+        })
+    }))
+    .await;
+    let t = fcm_server(m.cfg.clone()).await;
+    let second = dev_session(&t.c, &t.base, "a@b.co").await;
+    assert_eq!(
+        reg(&t, &t.sess, json!({"fcm_token": FCM_A})).await.status(),
+        204
+    );
+    assert_eq!(
+        reg(&t, &second, json!({"fcm_token": FCM_B})).await.status(),
+        204
+    );
+    let tok = t.grant("openai", json!({"mode": "ask"})).await;
+    assert_eq!(t.chat(&tok, 0, msg()).await.status(), 202);
+    wait_pushes(&m, 2).await;
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    let a = user_id(&t, "a@b.co").await;
+    assert_eq!(device_rows(&t).await, vec![row("fcm", FCM_B, &a, &second)]);
+    t.pending().await;
+
+    // a token that was rebound to another account while the send was in flight is not deleted by the stale result
+    let ctx: std::sync::Arc<std::sync::Mutex<Option<(String, String)>>> = Default::default();
+    let c2 = ctx.clone();
+    let m = fcm_mock(decide(move |b: Value| -> Fut {
+        let c2 = c2.clone();
+        Box::pin(async move {
+            let (base, sess_b) = c2.lock().unwrap().clone().unwrap();
+            let r = Client::new()
+                .post(format!("{base}/v1/me/devices"))
+                .bearer_auth(sess_b)
+                .json(&json!({"fcm_token": b["message"]["token"]}))
+                .send()
+                .await
+                .unwrap();
+            assert_eq!(r.status(), 204);
+            unregistered()
+        })
+    }))
+    .await;
+    let t = fcm_server(m.cfg.clone()).await;
+    let other = dev_session(&t.c, &t.base, "other@b.co").await;
+    let b = user_id(&t, "other@b.co").await;
+    *ctx.lock().unwrap() = Some((t.base.clone(), other.clone()));
+    assert_eq!(
+        reg(&t, &t.sess, json!({"fcm_token": FCM_A})).await.status(),
+        204
+    );
+    let tok = t.grant("openai", json!({"mode": "ask"})).await;
+    assert_eq!(t.chat(&tok, 0, msg()).await.status(), 202);
+    wait_pushes(&m, 1).await;
+    tokio::time::sleep(Duration::from_millis(400)).await;
+    assert_eq!(
+        device_rows(&t).await,
+        vec![row("fcm", FCM_A, &b, &other)],
+        "the new owner keeps the token"
+    );
+    t.pending().await;
+}
+
+#[tokio::test]
+async fn push_delivery_only_reaches_live_app_sessions_of_the_right_user() {
+    let m = fcm_mock(fcm_ok()).await;
+    let t = fcm_server(m.cfg.clone()).await;
+    let (s2, s3) = (
+        dev_session(&t.c, &t.base, "a@b.co").await,
+        dev_session(&t.c, &t.base, "a@b.co").await,
+    );
+    let other = dev_session(&t.c, &t.base, "other@b.co").await;
+    for (tok, f) in [
+        (&t.sess, FCM_A),
+        (&s2, FCM_B),
+        (&s3, FCM_C),
+        (
+            &other,
+            "fcm-registration-token-xxxxxxxxxxxxxxxxxxxx:APA91bXXXX",
+        ),
+    ] {
+        assert_eq!(reg(&t, tok, json!({"fcm_token": f})).await.status(), 204);
+    }
+    // s2 expired, s3 is not an app session: their rows still exist but must not be sent to
+    sqlx::query("UPDATE sessions SET expires_at='2000-01-01T00:00:00.000Z' WHERE token_hash=?")
+        .bind(keyala_server::hash_token(&s2))
+        .execute(&t.state.db)
+        .await
+        .unwrap();
+    sqlx::query("UPDATE sessions SET scope='web' WHERE token_hash=?")
+        .bind(keyala_server::hash_token(&s3))
+        .execute(&t.state.db)
+        .await
+        .unwrap();
+    assert_eq!(device_rows(&t).await.len(), 4);
+    let tok = t.grant("openai", json!({"mode": "ask"})).await;
+    assert_eq!(t.chat(&tok, 0, msg()).await.status(), 202);
+    wait_pushes(&m, 1).await;
+    tokio::time::sleep(Duration::from_millis(400)).await;
+    let sent: Vec<Value> = m
+        .seen
+        .lock()
+        .unwrap()
+        .iter()
+        .map(|(_, b)| b["message"]["token"].clone())
+        .collect();
+    assert_eq!(sent, vec![json!(FCM_A)]);
+}
+
+#[tokio::test]
+async fn re_registering_the_same_token_in_the_same_session_survives_a_stale_unregistered() {
+    let ctx: std::sync::Arc<std::sync::Mutex<Option<(String, String)>>> = Default::default();
+    let c2 = ctx.clone();
+    let m = fcm_mock(decide(move |b: Value| -> Fut {
+        let c2 = c2.clone();
+        Box::pin(async move {
+            // while the send is in flight the app registers the very same token again, from the same session
+            let (base, sess) = c2.lock().unwrap().clone().unwrap();
+            let r = Client::new()
+                .post(format!("{base}/v1/me/devices"))
+                .bearer_auth(sess)
+                .json(&json!({"fcm_token": b["message"]["token"]}))
+                .send()
+                .await
+                .unwrap();
+            assert_eq!(r.status(), 204);
+            unregistered()
+        })
+    }))
+    .await;
+    let t = fcm_server(m.cfg.clone()).await;
+    *ctx.lock().unwrap() = Some((t.base.clone(), t.sess.clone()));
+    assert_eq!(
+        reg(&t, &t.sess, json!({"fcm_token": FCM_A})).await.status(),
+        204
+    );
+    let reg_id = || async {
+        sqlx::query_scalar::<_, String>("SELECT registration_id FROM devices WHERE token=?")
+            .bind(FCM_A)
+            .fetch_all(&t.state.db)
+            .await
+            .unwrap()
+    };
+    let before = reg_id().await;
+    assert_eq!(before.len(), 1);
+    let tok = t.grant("openai", json!({"mode": "ask"})).await;
+    assert_eq!(t.chat(&tok, 0, msg()).await.status(), 202);
+    wait_pushes(&m, 1).await;
+    tokio::time::sleep(Duration::from_millis(400)).await;
+    let a = user_id(&t, "a@b.co").await;
+    assert_eq!(device_rows(&t).await, vec![row("fcm", FCM_A, &a, &t.sess)]);
+    let after = reg_id().await;
+    assert_eq!(after.len(), 1);
+    assert_ne!(before, after, "every registration gets a fresh id");
+    t.pending().await;
 }
