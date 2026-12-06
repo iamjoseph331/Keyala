@@ -1,0 +1,221 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Keyala Coupon Test</title>
+<link rel="icon" href="keyala-icon.svg">
+<style>
+:root{--paper:#FAF7F2;--card:#fff;--ink:#1F2A24;--muted:#5E6B63;--line:#E4DED3;--green:#3D7A57;--red:#B4432F;--amber:#9A6A12;color-scheme:light}
+@media (prefers-color-scheme:dark){:root{--paper:#161B18;--card:#1F2622;--ink:#ECE8E1;--muted:#A3ADA6;--line:#34403A;--green:#7FC29B;--red:#F08A76;--amber:#E2B45C;color-scheme:dark}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--paper);color:var(--ink);font:15px/1.5 system-ui,-apple-system,sans-serif}
+main{max-width:860px;margin:0 auto;padding:24px 16px 48px;display:grid;gap:16px}
+h1{margin:0;font-size:1.6rem}h2{margin:0 0 10px;font-size:1.05rem}
+p{margin:0}.muted{color:var(--muted)}
+.card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:16px}
+.grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px 14px}
+@media (max-width:600px){.grid{grid-template-columns:1fr}}
+label{display:grid;gap:4px;font-size:13px;color:var(--muted)}
+input,select,textarea{font:inherit;color:var(--ink);background:var(--paper);border:1px solid var(--line);border-radius:8px;padding:8px 10px;width:100%;min-width:0}
+textarea{min-height:70px;resize:vertical}
+.row{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:12px}
+button{font:600 14px system-ui;border:1px solid var(--green);border-radius:9px;padding:8px 14px;cursor:pointer;background:var(--green);color:#fff}
+button.ghost{background:transparent;color:var(--green)}
+button:disabled{opacity:.5;cursor:default}
+.pill{display:inline-block;border-radius:99px;padding:2px 10px;font-size:13px;border:1px solid var(--line)}
+.ok{color:var(--green)}.bad{color:var(--red)}.wait{color:var(--amber)}
+pre{margin:0;white-space:pre-wrap;word-break:break-word;font:12.5px/1.45 ui-monospace,SFMono-Regular,Menlo,monospace}
+#log{display:grid;gap:8px}
+#log .entry{border-top:1px solid var(--line);padding-top:8px}
+#log .entry:first-child{border-top:0;padding-top:0}
+.head{display:flex;gap:8px;align-items:baseline;flex-wrap:wrap}
+code{font:13px ui-monospace,Menlo,monospace}
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <h1>Keyala Coupon Test</h1>
+    <p class="muted">A test page for sponsored (coupon) connections. Create the app and a coupon batch in the console of the server you pick, paste the App ID and <code>KC-</code> code here, connect, then send calls and read the raw results below. Leave the coupon empty to connect with your own key instead.</p>
+  </header>
+
+  <section class="card">
+    <h2>1. App and coupon</h2>
+    <div class="grid">
+      <label>Server
+        <select id="server">
+          <option value="https://staging.keyala.io">staging.keyala.io</option>
+          <option value="https://app.keyala.io">app.keyala.io (prod)</option>
+          <option value="http://localhost:8080">localhost:8080</option>
+        </select>
+      </label>
+      <label>App ID <input id="app" placeholder="app_…" autocomplete="off" spellcheck="false"></label>
+      <label>Vendor
+        <select id="vendor"><option>openai</option><option>anthropic</option><option>openrouter</option></select>
+      </label>
+      <label>Coupon code (case-sensitive) <input id="coupon" placeholder="KC-… (empty = own key)" autocomplete="off" spellcheck="false"></label>
+    </div>
+    <div class="row">
+      <button id="connect">Connect</button>
+      <button id="forget" class="ghost">Forget connection</button>
+      <span id="conn" class="pill">Not connected</span>
+    </div>
+  </section>
+
+  <section class="card">
+    <h2>2. Call</h2>
+    <div class="grid">
+      <label>Model <input id="model" list="models" autocomplete="off" spellcheck="false"></label>
+      <label>max_tokens <input id="max" type="number" min="1" max="4096" value="64"></label>
+    </div>
+    <datalist id="models"></datalist>
+    <label style="margin-top:10px">Prompt <textarea id="prompt">Say hello in five words.</textarea></label>
+    <div class="row">
+      <button id="send" disabled>Send call</button>
+      <span id="callstate" class="muted"></span>
+    </div>
+  </section>
+
+  <section class="card">
+    <div class="head"><h2 style="margin:0">Log</h2><button id="clear" class="ghost" style="padding:2px 10px">Clear</button></div>
+    <div id="log" style="margin-top:10px"><p class="muted">Nothing yet.</p></div>
+  </section>
+
+  <p class="muted">Coupon errors to expect: <code>coupon_not_found</code> 404 (also another app's or vendor's code), <code>coupon_revoked</code> / <code>coupon_expired</code> 410, <code>coupon_exhausted</code> 402, <code>coupon_claim_limit</code> 409, <code>coupon_model_not_allowed</code> 403, <code>coupon_policy_required</code> 403. Grant tokens stay in this browser (localStorage) only.</p>
+</main>
+<script>
+const $ = (id) => document.getElementById(id);
+const MODELS = {
+  openai: ['gpt-4o-mini', 'gpt-4o', 'gpt-4.1-mini', 'gpt-4.1'],
+  anthropic: ['claude-haiku-5-5', 'claude-sonnet-5-5', 'claude-opus-5-5'],
+  openrouter: ['openai/gpt-4o-mini', 'anthropic/claude-haiku-5.5', 'anthropic/claude-sonnet-5.5', 'openai/gpt-4.1-mini'],
+};
+const store = {
+  get(k) { try { return JSON.parse(localStorage.getItem('ct-' + k)); } catch { return null; } },
+  set(k, v) { try { v == null ? localStorage.removeItem('ct-' + k) : localStorage.setItem('ct-' + k, JSON.stringify(v)); } catch {} },
+};
+const FIELDS = ['server', 'app', 'vendor', 'coupon', 'model', 'max', 'prompt'];
+const saved = store.get('form') || {};
+for (const f of FIELDS) if (saved[f] != null) $(f).value = saved[f];
+const server = () => $('server').value.replace(/\/$/, '');
+const grantKey = () => [server(), $('app').value.trim(), $('vendor').value].join('|');
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+function fillModels() {
+  const list = MODELS[$('vendor').value];
+  $('models').replaceChildren(...list.map((m) => Object.assign(document.createElement('option'), { value: m })));
+  if (!$('model').value || !Object.values(MODELS).flat().includes($('model').value) || !list.includes($('model').value)) $('model').value = list[0];
+}
+function save() { store.set('form', Object.fromEntries(FIELDS.map((f) => [f, $(f).value]))); }
+function grants() { return store.get('grants') || {}; }
+function grant() { return grants()[grantKey()] || null; }
+function setGrant(g) { const all = grants(); g ? all[grantKey()] = g : delete all[grantKey()]; store.set('grants', all); renderConn(); }
+function renderConn() {
+  const g = grant();
+  $('conn').textContent = g ? (g.coupon ? 'Connected with coupon ' + g.coupon.slice(0, 9) + '…' : 'Connected with own key') : 'Not connected';
+  $('conn').className = 'pill ' + (g ? 'ok' : '');
+  $('send').disabled = !g;
+}
+
+function log(title, status, body, cls) {
+  if ($('log').firstElementChild?.tagName === 'P') $('log').replaceChildren();
+  const e = document.createElement('div'); e.className = 'entry';
+  const head = document.createElement('div'); head.className = 'head';
+  const time = document.createElement('span'); time.className = 'muted'; time.textContent = new Date().toLocaleTimeString();
+  const t = document.createElement('strong'); t.textContent = title;
+  const s = document.createElement('span'); s.className = 'pill ' + (cls || ''); s.textContent = status;
+  head.append(time, t, s);
+  const pre = document.createElement('pre'); pre.textContent = typeof body === 'string' ? body : JSON.stringify(body, null, 2);
+  e.append(head, pre); $('log').prepend(e);
+}
+const errType = (j) => j?.error?.type || j?.error?.code || '';
+
+// The SDK keeps only the error message, so check the coupon with one direct POST first:
+// a coupon error then shows its type and status. A 200 creates a code that simply expires.
+async function precheck() {
+  const body = { app_id: $('app').value.trim(), vendor: $('vendor').value };
+  if ($('coupon').value) body.coupon_code = $('coupon').value;
+  let r, j;
+  try { r = await fetch(server() + '/v1/connect', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }); j = await r.json().catch(() => ({})); }
+  catch (e) { log('Pre-check', 'unreachable', String(e), 'bad'); return false; }
+  if (!r.ok) { log('Pre-check POST /v1/connect', r.status + ' ' + errType(j), j, 'bad'); return false; }
+  log('Pre-check POST /v1/connect', r.status + ' ok', 'The app, origin and coupon were accepted. Opening the pairing dialog…', 'ok');
+  return true;
+}
+
+let sdkFor = null;
+function loadSdk() {
+  if (window.Keyala) return Promise.resolve();
+  return new Promise((resolve, reject) => {
+    const s = document.createElement('script');
+    s.src = server() + '/sdk/keyala.js';
+    s.onload = resolve; s.onerror = () => reject(new Error('Could not load ' + s.src));
+    document.head.append(s);
+    sdkFor = server();
+  });
+}
+
+$('connect').onclick = async () => {
+  save();
+  if (!/^app_[A-Za-z0-9_-]+$/.test($('app').value.trim())) return log('Connect', 'bad App ID', 'Paste the App ID from the console (app_…).', 'bad');
+  $('connect').disabled = true;
+  try {
+    if (!(await precheck())) return;
+    await loadSdk();
+    const opts = { app: $('app').value.trim(), vendor: $('vendor').value, server: server() };
+    if ($('coupon').value) opts.coupon = $('coupon').value;
+    const g = await window.Keyala.connect(opts);
+    setGrant({ token: g.grant_token, coupon: $('coupon').value || null });
+    log('Connect', 'approved', 'Grant received' + ($('coupon').value ? ' for the coupon.' : ' for your own key.'), 'ok');
+  } catch (e) {
+    log('Connect', e.code || 'error', e.message || String(e), 'bad');
+  } finally { $('connect').disabled = false; }
+};
+$('forget').onclick = () => { setGrant(null); log('Forget', 'done', 'The grant token was removed from this browser. It still exists on the server until you disconnect the app in Keyala.'); };
+
+function requestBody() {
+  const v = $('vendor').value, model = $('model').value.trim(), max_tokens = Math.max(1, Math.min(4096, +$('max').value || 64));
+  const messages = [{ role: 'user', content: $('prompt').value }];
+  return v === 'anthropic'
+    ? { path: '/v1/anthropic/messages', body: { model, max_tokens, messages } }
+    : { path: `/v1/${v}/chat/completions`, body: { model, max_tokens, messages } };
+}
+async function api(path, opts = {}) {
+  const r = await fetch(server() + path, { ...opts, headers: { Authorization: 'Bearer ' + grant().token, ...(opts.headers || {}) } });
+  return { status: r.status, json: await r.json().catch(() => ({})) };
+}
+$('send').onclick = async () => {
+  save();
+  const { path, body } = requestBody();
+  $('send').disabled = true; $('callstate').textContent = 'Sending…';
+  try {
+    let r = await api(path, { method: 'POST', headers: { 'Content-Type': 'application/json', 'Idempotency-Key': crypto.randomUUID(), 'X-Keyala-Wait': '0' }, body: JSON.stringify(body) });
+    log('POST ' + path + ' (' + body.model + ')', String(r.status) + (errType(r.json) ? ' ' + errType(r.json) : ''), r.json, r.status === 202 ? 'wait' : r.status === 200 ? 'ok' : 'bad');
+    if (r.status === 401) setGrant(null);
+    if (r.status !== 202) return;
+    const id = r.json.request_id;
+    $('callstate').textContent = 'Waiting for approval on the phone (' + id + ')…';
+    for (;;) {
+      await sleep(1500);
+      const p = await api('/v1/requests/' + encodeURIComponent(id));
+      if (p.status !== 200) { log('GET /v1/requests/' + id, p.status + ' ' + errType(p.json), p.json, 'bad'); return; }
+      if (p.json.status === 'pending' || p.json.status === 'approved' || p.json.status === 'sending') { $('callstate').textContent = 'Request ' + p.json.status + '…'; continue; }
+      log('Request ' + id, p.json.status, p.json, p.json.status === 'completed' ? 'ok' : 'bad');
+      return;
+    }
+  } catch (e) {
+    log('Send', 'error', String(e), 'bad');
+  } finally { $('callstate').textContent = ''; renderConn(); }
+};
+$('clear').onclick = () => $('log').replaceChildren(Object.assign(document.createElement('p'), { className: 'muted', textContent: 'Nothing yet.' }));
+$('vendor').onchange = () => { fillModels(); save(); renderConn(); };
+for (const f of ['server', 'app']) $(f).onchange = () => {
+  save(); renderConn();
+  if (f === 'server' && sdkFor && sdkFor !== server()) log('Server changed', 'note', 'Reload the page so the SDK loads from the new server.', 'wait');
+};
+fillModels(); renderConn();
+</script>
+</body>
+</html>
