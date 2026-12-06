@@ -37,6 +37,7 @@ fn extra() -> Config {
         email_mock: false,
         plaza_enabled: false,
         plaza_reviewers: vec![],
+        operators: vec![],
     }
 }
 
@@ -7591,4 +7592,106 @@ async fn re_registering_the_same_token_in_the_same_session_survives_a_stale_unre
     assert_eq!(after.len(), 1);
     assert_ne!(before, after, "every registration gets a fresh id");
     t.pending().await;
+}
+
+// ---------- operator dashboard ----------
+
+#[tokio::test]
+async fn ops_stats_are_operator_only_aggregates() {
+    let (base, c, state) = serve(Config {
+        operators: vec!["google:op-sub".into()],
+        ..test_cfg()
+    })
+    .await;
+    let t = T {
+        sess: dev_session(&c, &base, "user@b.co").await,
+        base,
+        c,
+        state,
+    };
+    let r = t
+        .user_put(
+            "/v1/me/keys/openai",
+            json!({"api_key": "sk-test-SECRET1234"}),
+        )
+        .await;
+    assert_eq!(r.status(), 200);
+    let tok = t
+        .grant("openai", json!({"mode": "count", "remaining_count": 5}))
+        .await;
+    assert_eq!(t.chat(&tok, 0, msg()).await.status(), 200);
+    let op = dev_session(&t.c, &t.base, "op@b.co").await;
+    sqlx::query("UPDATE users SET google_sub='op-sub' WHERE email='op@b.co'")
+        .execute(&t.state.db)
+        .await
+        .unwrap();
+    let get = |tok: Option<String>| {
+        let t = &t;
+        async move { call(t, M::GET, "/v1/ops/stats", tok.as_deref(), None).await }
+    };
+    // nobody else learns the route exists
+    assert_eq!(get(None).await.status(), 401);
+    assert_eq!(get(Some(t.sess.clone())).await.status(), 404);
+    assert_eq!(me_of(&t, &t.sess).await["operator"], false);
+    assert_eq!(me_of(&t, &op).await["operator"], true);
+    let stats = || async { json_of(get(Some(op.clone())).await).await };
+    let v = stats().await;
+    assert_eq!(v["users"]["total"], 2);
+    assert_eq!(v["online_5m"], 1);
+    assert_eq!(v["active"]["24h"], 1);
+    assert_eq!(v["requests"]["24h"]["completed"], 1);
+    assert_eq!(
+        (v["keys"].clone(), v["grants_active"].clone()),
+        (json!(1), json!(1))
+    );
+    assert!(v["storage"]["db_bytes"].as_i64().unwrap() > 0);
+    let text = v.to_string();
+    assert!(!text.contains("user@b.co") && !text.contains("sk-test") && !text.contains("op@b.co"));
+    // a call 10 minutes ago is active today but not online
+    let old = |at: &str| {
+        sqlx::query("UPDATE requests SET created_at=?")
+            .bind(at.to_string())
+            .execute(&t.state.db)
+    };
+    old(&(chrono::Utc::now() - chrono::Duration::minutes(10))
+        .to_rfc3339_opts(chrono::SecondsFormat::Millis, true))
+    .await
+    .unwrap();
+    let v = stats().await;
+    assert_eq!(
+        (v["online_5m"].clone(), v["active"]["24h"].clone()),
+        (json!(0), json!(1))
+    );
+    // one row per finished day, written once
+    old("2020-01-02T10:00:00.000Z").await.unwrap();
+    sqlx::query("UPDATE users SET created_at='2020-01-02T09:00:00.000Z' WHERE email='user@b.co'")
+        .execute(&t.state.db)
+        .await
+        .unwrap();
+    let day = chrono::NaiveDate::from_ymd_opt(2020, 1, 2).unwrap();
+    assert!(keyala_server::snapshot_metrics(&t.state, day)
+        .await
+        .unwrap());
+    assert!(!keyala_server::snapshot_metrics(&t.state, day)
+        .await
+        .unwrap());
+    let d = &stats().await["daily"][0];
+    assert_eq!(
+        [
+            &d["day"],
+            &d["users"],
+            &d["new_users"],
+            &d["active_users"],
+            &d["requests"],
+            &d["completed"]
+        ],
+        [
+            &json!("2020-01-02"),
+            &json!(1),
+            &json!(1),
+            &json!(1),
+            &json!(1),
+            &json!(1)
+        ]
+    );
 }

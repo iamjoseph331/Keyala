@@ -45,6 +45,7 @@ fn cfg(email_mock: bool) -> (Config, std::path::PathBuf) {
             email_mock,
             plaza_enabled: false,
             plaza_reviewers: vec![],
+            operators: vec![],
         },
         dir,
     )

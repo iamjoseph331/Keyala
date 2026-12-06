@@ -94,8 +94,9 @@ pub async fn me(State(s): State<AppState>, h: HeaderMap) -> R<Json<Value>> {
     .await?;
     let rid = crate::plaza::review_id(&s, &u).await?;
     let rev = crate::plaza::is_reviewer(&s, &u).await?;
+    let op = crate::ops::is_operator(&s, &u).await?;
     Ok(Json(
-        json!({"id": u, "auth_provider": provider, "email": email, "has_password": pw, "has_passkey": pk, "plaza_enabled": s.cfg.plaza_enabled, "plaza_reviewer": rev, "plaza_review_id": rid}),
+        json!({"id": u, "auth_provider": provider, "email": email, "has_password": pw, "has_passkey": pk, "plaza_enabled": s.cfg.plaza_enabled, "plaza_reviewer": rev, "plaza_review_id": rid, "operator": op}),
     ))
 }
 

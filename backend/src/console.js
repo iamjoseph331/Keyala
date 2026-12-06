@@ -223,10 +223,46 @@ async function account() {
   try { who = await api('GET', '/v1/me'); } catch (e) { return; }
   if (g !== gen || !token) return;
   const body = h('div');
-  show(h('header', {}, h('h1', {}, view === 'account' ? L.accountTitle : L.appsTitle), h('span', { class: 'muted' }, who.email),
+  if (view === 'ops' && !who.operator) view = 'account';
+  show(h('header', {}, h('h1', {}, view === 'account' ? L.accountTitle : view === 'ops' ? 'Ops' : L.appsTitle), h('span', { class: 'muted' }, who.email),
     h('button', { onclick: async () => { clearCouponKey(); try { await api('POST', '/v1/me/logout'); } catch (e) {} setToken(null); start(); } }, L.signOut)),
-    tabs([['account', L.tabAccount], ['apps', L.tabApps]], view, k => { view = k; account(); }), body);
-  view === 'account' ? accountView(body) : appsView(body, who);
+    tabs([['account', L.tabAccount], ['apps', L.tabApps], ...(who.operator ? [['ops', 'Ops']] : [])], view, k => { view = k; account(); }), body);
+  view === 'account' ? accountView(body) : view === 'ops' ? opsView(body) : appsView(body, who);
+}
+
+// Operators only (who.operator, KEYALA_OPERATORS): aggregate numbers, English only. Refreshes every 30 s while shown.
+async function opsView(body) {
+  const g = gen, box = h('div');
+  body.append(box);
+  const mb = b => b == null ? '—' : b >= 2 ** 30 ? (b / 2 ** 30).toFixed(1) + ' GB' : (b / 2 ** 20).toFixed(1) + ' MB';
+  const card = (title, rows) => h('div', { class: 'card' }, h('h3', {}, title),
+    rows.map(([k, v]) => h('div', { class: 'row' }, h('span', { class: 'muted' }, k), h('b', {}, String(v)))));
+  const byStatus = o => Object.entries(o).map(([k, n]) => k + ' ' + n).join(' · ') || '0';
+  async function load() {
+    let v;
+    try { v = await api('GET', '/v1/ops/stats'); } catch (e) { if (g === gen) box.replaceChildren(h('div', { class: 'err' }, e.message)); return; }
+    if (g !== gen) return;
+    const s = v.storage, cols = ['day', 'users', 'new_users', 'active_users', 'requests', 'completed', 'denied', 'expired', 'failed', 'uncertain', 'db_bytes'];
+    box.replaceChildren(
+      h('p', { class: 'muted' }, 'Updated ' + when(v.at) + ' · refreshes every 30 s · online = made a call in the last 5 minutes'),
+      h('div', { class: 'cols2' },
+        card('Now', [['Online (5 min)', v.online_5m], ['Active 24 h', v.active['24h']], ['Active 7 days', v.active['7d']]]),
+        card('Users', [['Total', v.users.total], ['New 24 h', v.users.new_24h], ['New 7 days', v.users.new_7d],
+          ['With iOS device', v.users.with_ios_device], ['With Android device', v.users.with_android_device]]),
+        card('Storage', [['Database', mb(s.db_bytes)], ['WAL', mb(s.wal_bytes)], ['Free on disk', mb(s.free_bytes)],
+          ['Refuse calls under', s.min_free_mb + ' MB'], ['Backups', s.backups + ' · ' + mb(s.backup_bytes)]]),
+        card('Requests', [['24 h', byStatus(v.requests['24h'])], ['7 days', byStatus(v.requests['7d'])]]),
+        card('Things', [['Apps', v.apps], ['Active grants', v.grants_active], ['Saved keys', v.keys],
+          ['Open coupon batches', v.coupons.batches_open], ['Claimed coupons', v.coupons.claimed]]),
+        card('Service', [['Version', v.service.version], ['Paused', v.service.paused], ['Plaza', v.service.plaza]])),
+      h('h2', {}, 'Daily (UTC, last 30)'),
+      v.daily.length ? h('div', { class: 'card', style: 'overflow-x:auto' }, h('table', { style: 'border-collapse:collapse;width:100%;font-variant-numeric:tabular-nums' },
+        h('tr', {}, cols.map(c => h('th', { style: 'text-align:right;padding:4px 8px' }, c.replace('_', ' ')))),
+        v.daily.map(d => h('tr', {}, cols.map(c => h('td', { style: 'text-align:right;padding:4px 8px' }, c === 'db_bytes' ? mb(d[c]) : d[c]))))))
+        : h('p', { class: 'muted' }, 'No finished day recorded yet: the first row appears after 00:00 UTC.'));
+  }
+  await load();
+  const t = setInterval(() => { if (g !== gen) clearInterval(t); else load(); }, 30000);
 }
 
 async function accountView(body) {

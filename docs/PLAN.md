@@ -372,6 +372,16 @@ Apple revocation: if the app also sends the `authorization_code` from that same 
 **Operator switches (not user API):** `KEYALA_PAUSE_UPSTREAM=1`, or the file `PAUSE_UPSTREAM` created next to the database, makes new proxy calls answer `503 upstream_paused` with no reservation, and holds approved-but-unsent requests (still `approved`, sent after unpausing). Disk headroom: with less than
 `KEYALA_MIN_FREE_MB` (default 100, `0` = off) free beside the database, new proxy calls answer `503 storage_low`
 (nothing stored) and in-process backups are skipped with an error line until space is back. `GET /v1/status` (public, no secrets) → `{ok, paused, db, version}`; `/healthz` stays `ok`. Consistent backup, restore drill and runbook: `docs/ops/`.
+**Operator dashboard (not user API):** `KEYALA_OPERATORS` lists stable identities in the `KEYALA_PLAZA_REVIEWERS` format
+(`google:<sub>`, `apple:<sub>`, `password:<operator username>`); empty = nobody. `GET /v1/me` gains `operator` (boolean) and
+the console shows an Ops tab when it is true. `GET /v1/ops/stats` (session, phone or web) answers operators only; anyone else
+gets the same `404 not_found` as an unknown route. It returns aggregates only, never an email, id, key or content:
+`{at, users:{total,new_24h,new_7d,with_ios_device,with_android_device}, online_5m, active:{"24h","7d"},
+requests:{"24h":{status:n},"7d":{status:n}}, apps, grants_active, keys, coupons:{batches_open,claimed},
+storage:{db_bytes,wal_bytes,free_bytes,min_free_mb,backups,backup_bytes}, service:{version,paused,plaza}, daily:[...]}`.
+`online_5m` and `active` count distinct users with a proxy call in the window. `daily` is the newest 30 rows of
+`metrics_daily`: one row of totals per finished UTC day (users, new_users, active_users, requests, completed, denied,
+expired, failed, uncertain, db_bytes), written by the sweeper soon after 00:00 UTC, numbers only, kept indefinitely.
 `GET /v1/status` (public) -> `{ok, paused, db, version}`, HTTP 503 when the database does not answer. `KEYALA_BACKUP_DIR` (+ `KEYALA_BACKUP_KEEP`, default 7; `KEYALA_BACKUP_INTERVAL_SECS`, default 86400) writes `VACUUM INTO` backups in-process, counted from the newest file. Each deletion appends `deleted <user_id> <time>` (no email) to `deleted-accounts.log` beside the database for restore replay. See docs/ops/.
 
 ### Route OpenAI / Anthropic apps through OpenRouter (optional, per account)
