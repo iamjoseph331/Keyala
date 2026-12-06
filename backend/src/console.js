@@ -61,7 +61,11 @@ function h(tag, a, ...kids) {
 }
 // every screen change bumps gen; an await that finishes after a newer screen (e.g. sign-out) must not redraw
 let gen = 0;
-function show(...kids) { gen++; root.replaceChildren(...kids.filter(Boolean)); }
+function clearCouponKey(panel = root) {
+  const key = panel.querySelector('[data-coupon-key]');
+  if (key) key.value = '';
+}
+function show(...kids) { gen++; clearCouponKey(); root.replaceChildren(...kids.filter(Boolean)); }
 
 async function api(method, path, body, auth) {
   const hd = { 'content-type': 'application/json' };
@@ -78,6 +82,72 @@ async function api(method, path, body, auth) {
 // a homepage split for display: the host is what a reviewer or visitor must notice
 function splitUrl(s) { try { const u = new URL(s); return [u.protocol + '//', u.host, s.slice((u.protocol + '//' + u.host).length)]; } catch (e) { return ['', s || '', '']; } }
 const avatar = n => h('span', { class: 'av', 'aria-hidden': 'true' }, (n || '?').trim().charAt(0).toUpperCase());
+const couponModels = /*COUPON_MODELS*/[];
+const C = {
+  en: { btn: 'Coupons', intro: 'Share the link or QR so people can claim a fixed amount for this app. They see the full prompt and approve every call on their phone.',
+    newBatch: 'New batch', close: 'Close', cancel: 'Cancel', none: 'No batches yet.',
+    groupWho: 'Who runs the calls', groupHow: 'How much and how long',
+    vendor: 'Provider', models: 'Models', chooseModels: 'Choose models', modelHint: 'Select one or more models supported by this Keyala server.', modelUnavailable: 'No supported models are available for this provider.', key: 'Dedicated API key', keyHint: 'Used only by this batch. Stored encrypted, never shown again, wiped when you revoke the batch.',
+    per: 'Per coupon (USD)', total: 'Total budget (USD)', days: 'Valid for (days after claiming)', deadline: 'Claim until',
+    limitAsk: 'I set a spending limit for this key at my provider', limitNote: 'Calls with an unknown outcome can make the real bill slightly higher than the budget.',
+    create: 'Create batch and QR',
+    preview: 'What people see on their iPhone', sponsor: '{app} sponsors you', credit: 'AI credit, valid {n} days after claiming', onlyFor: 'Only for {app}', claimBy: 'Claim by',
+    cost: 'Cost estimate', perShort: 'Per coupon', maxClaims: 'People who can claim', fee: 'Keyala fee', cap: 'Budget cap',
+    costNote: 'Your provider bills the real usage to your account. Credit nobody uses is never charged.',
+    claimedOf: '{a} / {b} claimed', perEach: '{v} each', validShort: 'valid {n} days after claiming',
+    state: { active: 'Active', full: 'Fully claimed', closed: 'Claims closed', stopped: 'Stopped', revoked: 'Revoked' },
+    link: 'Claim page', qr: 'Claim QR code', downloadQr: 'Download QR', copy: 'Copy', copied: 'Copied', copyFailed: 'Could not copy the link.',
+    revoke: 'Revoke batch', revokeAsk: 'Revoke this batch? Unused balances return, waiting calls are denied and the key is wiped.',
+    flow: 'Where the {total} budget went', flowNote: 'When a coupon expires or the batch is revoked, unused credit returns to the batch.',
+    seg: { spent: 'Spent', held: 'Held for calls', hands: 'In people’s hands', avail: 'Still claimable' }, details: 'Details',
+    actual: 'Provider-reported spend', estimated: 'Estimates charged for completed calls', uncertain: 'Held for uncertain calls', returned: 'Returned to batch', overshoot: 'Overshoot',
+    outcomes: 'Request outcomes', success: '{a} of {b} people who claimed made a successful call.', modelSpend: 'Spend by model', noModels: 'No settled calls yet.', settled: 'Settled calls',
+    status: { pending: 'Awaiting approval', approved: 'Approved', sending: 'Sending', completed: 'Completed', denied: 'Denied', failed: 'Failed', expired: 'Expired', uncertain: 'Uncertain' },
+    email: 'Email alerts on', noEmail: 'Email alerts off' },
+  zh: { btn: '優惠券', intro: '分享連結或 QR 碼，讓使用者領取這個 App 專用的固定額度。每次呼叫都會在手機上顯示完整提示詞，由使用者核准。',
+    newBatch: '新批次', close: '關閉', cancel: '取消', none: '尚無批次。',
+    groupWho: '由誰執行', groupHow: '給多少、給多久',
+    vendor: '供應商', models: '模型', chooseModels: '選擇模型', modelHint: '可複選此 Keyala 伺服器支援的模型。', modelUnavailable: '此供應商目前沒有可用的模型。', key: '專用 API 金鑰', keyHint: '只給這個批次使用。加密儲存，之後不再顯示；撤銷批次時會清除。',
+    per: '每張金額（USD）', total: '總預算（USD）', days: '領取後有效天數', deadline: '領取期限',
+    limitAsk: '我已在供應商端為這把金鑰設定支出上限', limitNote: '結果未確認的呼叫可能讓實際帳單略高於預算。',
+    create: '建立批次並產生 QR',
+    preview: '使用者在 iPhone 上會看到', sponsor: '{app} 贊助你', credit: 'AI 試用額度 · 領取後 {n} 天內有效', onlyFor: '只能用在 {app}', claimBy: '領取期限',
+    cost: '成本試算', perShort: '每張', maxClaims: '最多領取人數', fee: 'Keyala 手續費', cap: '預算上限',
+    costNote: '由供應商依實際用量向你的帳戶收費。沒人使用的額度不會被收費。',
+    claimedOf: '已領 {a} / {b} 張', perEach: '每張 {v}', validShort: '領取後 {n} 天有效',
+    state: { active: '進行中', full: '已領完', closed: '已截止領取', stopped: '已停止', revoked: '已撤銷' },
+    link: '領取頁面', qr: '領取用 QR 碼', downloadQr: '下載 QR', copy: '複製', copied: '已複製', copyFailed: '無法複製連結。',
+    revoke: '撤銷批次', revokeAsk: '撤銷此批次？未用餘額會退回，等待中的呼叫會被拒絕，金鑰會被清除。',
+    flow: '{total} 預算去了哪裡', flowNote: '優惠券過期或批次撤銷時，沒用完的額度會退回批次。',
+    seg: { spent: '已花費', held: '保留中', hands: '使用者手上', avail: '還可領取' }, details: '細項',
+    actual: '供應商回報的支出', estimated: '已完成呼叫的估計扣款', uncertain: '結果未確認的保留金額', returned: '已退回批次', overshoot: '超支',
+    outcomes: '呼叫結果', success: '{b} 位領取者中，{a} 位成功完成至少一次呼叫。', modelSpend: '各模型支出', noModels: '尚無已結算的呼叫。', settled: '已結算的呼叫',
+    status: { pending: '等待核准', approved: '已核准', sending: '傳送中', completed: '已完成', denied: '已拒絕', failed: '失敗', expired: '已過期', uncertain: '結果未確認' },
+    email: '已開啟電子郵件通知', noEmail: '電子郵件通知未開啟' },
+  ja: { btn: 'クーポン', intro: 'リンクや QR コードを共有すると、このアプリ専用の一定額をユーザーが受け取れます。呼び出しのたびにスマートフォンでプロンプト全文が表示され、ユーザーが承認します。',
+    newBatch: '新しいバッチ', close: '閉じる', cancel: 'キャンセル', none: 'バッチはまだありません。',
+    groupWho: '実行するプロバイダ', groupHow: '金額と期間',
+    vendor: 'プロバイダ', models: 'モデル', chooseModels: 'モデルを選ぶ', modelHint: 'この Keyala サーバーが対応するモデルを複数選べます。', modelUnavailable: 'このプロバイダで利用できるモデルはありません。', key: '専用 API キー', keyHint: 'このバッチだけで使います。暗号化して保存し、再表示されません。バッチを取り消すと消去されます。',
+    per: '1枚あたり（USD）', total: '総予算（USD）', days: '受け取り後の有効日数', deadline: '受け取り期限',
+    limitAsk: 'プロバイダ側でこのキーの利用上限を設定しました', limitNote: '結果が不明な呼び出しにより、実際の請求額が予算をわずかに上回ることがあります。',
+    create: 'バッチと QR を作成',
+    preview: 'iPhone での表示', sponsor: '{app} からのプレゼント', credit: 'AI クレジット · 受け取りから {n} 日間有効', onlyFor: '{app} 専用', claimBy: '受け取り期限',
+    cost: '費用の見積もり', perShort: '1枚あたり', maxClaims: '受け取れる人数', fee: 'Keyala 手数料', cap: '予算上限',
+    costNote: 'プロバイダが実際の利用分をあなたのアカウントに請求します。使われなかったクレジットは請求されません。',
+    claimedOf: '{a} / {b} 枚受け取り済み', perEach: '1枚 {v}', validShort: '受け取りから {n} 日間有効',
+    state: { active: '受付中', full: '受け取り終了', closed: '期限切れ', stopped: '停止', revoked: '取り消し済み' },
+    link: '受け取りページ', qr: '受け取り用 QR コード', downloadQr: 'QR をダウンロード', copy: 'コピー', copied: 'コピーしました', copyFailed: 'リンクをコピーできませんでした。',
+    revoke: 'バッチを取り消す', revokeAsk: 'このバッチを取り消しますか？未使用の残高は戻り、待機中の呼び出しは拒否され、キーは消去されます。',
+    flow: '予算 {total} の内訳', flowNote: 'クーポンの期限切れやバッチの取り消し時、未使用のクレジットはバッチに戻ります。',
+    seg: { spent: '支出済み', held: '確保中', hands: 'ユーザーの手元', avail: '受け取り可能' }, details: '詳細',
+    actual: 'プロバイダ報告に基づく支出', estimated: '完了した呼び出しの見積もりによる請求額', uncertain: '結果が不明な呼び出しの確保額', returned: 'バッチへの返却額', overshoot: '超過',
+    outcomes: 'リクエストの結果', success: '受け取った {b} 人のうち {a} 人が呼び出しに成功しました。', modelSpend: 'モデル別の支出', noModels: 'まだ精算された呼び出しはありません。', settled: '精算済みの呼び出し',
+    status: { pending: '承認待ち', approved: '承認済み', sending: '送信中', completed: '完了', denied: '拒否', failed: '失敗', expired: '期限切れ', uncertain: '結果不明' },
+    email: 'メール通知オン', noEmail: 'メール通知オフ' },
+};
+const couponLanguage = (navigator.language || 'en').slice(0, 2);
+const CL = C[couponLanguage] || C.en;
+const couponMoney = new Intl.NumberFormat(navigator.language, { style: 'currency', currency: 'USD', maximumFractionDigits: 6 }).format;
 const money = n => '$' + (n || 0).toFixed(!n ? 2 : n < 0.01 ? 6 : n < 1 ? 4 : 2);
 const when = s => s ? new Date(s).toLocaleString() : L.never;
 function tabs(items, sel, on) {
@@ -154,7 +224,7 @@ async function account() {
   if (g !== gen || !token) return;
   const body = h('div');
   show(h('header', {}, h('h1', {}, view === 'account' ? L.accountTitle : L.appsTitle), h('span', { class: 'muted' }, who.email),
-    h('button', { onclick: async () => { try { await api('POST', '/v1/me/logout'); } catch (e) {} setToken(null); start(); } }, L.signOut)),
+    h('button', { onclick: async () => { clearCouponKey(); try { await api('POST', '/v1/me/logout'); } catch (e) {} setToken(null); start(); } }, L.signOut)),
     tabs([['account', L.tabAccount], ['apps', L.tabApps]], view, k => { view = k; account(); }), body);
   view === 'account' ? accountView(body) : appsView(body, who);
 }
@@ -267,6 +337,7 @@ function plazaPanel(a, done, err) {
 
 async function appsView(body, who) {
   const err = h('div', { class: 'err' }), list = h('div', { class: 'card' }), notice = h('div'), rep = h('div');
+  const replacePanel = (...kids) => { clearCouponKey(rep); rep.replaceChildren(...kids); };
   const name = h('input', { maxlength: 100, placeholder: 'Interview Prepper' }), home = h('input', { type: 'url', placeholder: 'https://your-app.example' }), orig = h('input', { placeholder: 'https://you.github.io, http://localhost:5173' });
   const sec = h('input', { type: 'password', autocomplete: 'off', placeholder: 'keyala_app_\u2026' });
   const secretBox = (s, text) => h('div', { class: 'card' }, h('b', {}, text), h('div', { class: 'secret' }, s),
@@ -314,7 +385,7 @@ async function appsView(body, who) {
         h('div', {}, h('b', {}, a.name), h('div', { class: 'muted' }, a.id + ', ' + a.requests_7d + ' ' + L.calls7 + ', ' + money(a.cost_usd_7d)),
           h('div', { class: 'muted' }, a.allowed_origins ? L.origins_ + ': ' + a.allowed_origins.join(', ') : L.serverOnly),
           !who || !who.plaza_enabled ? null : plazaLine(a)),
-        h('div', {}, h('button', { onclick: () => report(a, 30) }, L.report), ' ', h('button', { onclick: () => edit(a) }, L.edit), ' ',
+        h('div', {}, h('button', { onclick: () => report(a, 30) }, L.report), ' ', h('button', { onclick: () => coupons(a) }, CL.btn), ' ', h('button', { onclick: () => edit(a) }, L.edit), ' ',
           h('button', { class: 'danger', onclick: () => del(a) }, L.del)))) : [h('div', { class: 'empty' }, h('div', {}, h('b', {}, L.noApps), h('span', { class: 'muted' }, L.noAppsHelp, ' '), h('a', { href: 'https://keyala.io/docs/' }, L.steps)))]));
     } catch (e) { fail(err)(e); }
   }
@@ -339,7 +410,7 @@ async function appsView(body, who) {
         rep.replaceChildren(h('p', { class: 'muted' }, L.saved)); load();
       } catch (e) { fail(err)(e); }
     });
-    rep.replaceChildren(f); f.scrollIntoView({ behavior: 'smooth' }); n.focus();
+    replacePanel(f); f.scrollIntoView({ behavior: 'smooth' }); n.focus();
   }
   async function del(a) {
     err.textContent = '';
@@ -348,18 +419,203 @@ async function appsView(body, who) {
     if (typed.trim() !== a.name) { err.textContent = L.delMismatch; return; }
     try {
       await api('DELETE', '/v1/me/apps/' + encodeURIComponent(a.id));
-      rep.replaceChildren(); notice.replaceChildren(h('p', { class: 'muted' }, L.deleted)); load();
+      replacePanel(); notice.replaceChildren(h('p', { class: 'muted' }, L.deleted)); load();
     } catch (e) { fail(err)(e); }
+  }
+  function coupons(a) {
+    const base = '/v1/me/apps/' + encodeURIComponent(a.id) + '/coupons';
+    const box = h('section', { class: 'coupons', lang: couponLanguage === 'zh' ? 'zh-Hant' : couponLanguage === 'ja' ? 'ja' : 'en' });
+    const error = h('div', { class: 'err', role: 'alert' }), body = h('div');
+    const newBtn = h('button', { class: 'primary', onclick: () => createView() }, '+ ' + CL.newBatch);
+    box.append(h('div', { class: 'chead' }, h('h2', { class: 'big' }, a.name + ' · ' + CL.btn), h('div', {}, newBtn, ' ', h('button', { onclick: () => replacePanel() }, CL.close))), error, body);
+    let batches = [], view = 0;
+    // every redraw bumps view; a report that arrives for an older view must not draw over the new one
+    const draw = (...kids) => { view++; clearCouponKey(body); body.replaceChildren(...kids); return view; };
+
+    async function refresh(selectId) {
+      error.textContent = '';
+      try {
+        batches = await api('GET', base);
+        if (!box.isConnected) return;
+        if (!batches.length) return createView();
+        manage(batches.find(b => b.id === selectId) || batches.find(b => !b.revoked_at) || batches[0]);
+      } catch (e) { fail(error)(e); }
+    }
+
+    function manage(b) {
+      newBtn.hidden = false;
+      const list = h('nav', { class: 'card blist', 'aria-label': CL.btn }, batches.map(x => {
+        const st = couponState(x);
+        return h('button', { class: 'bitem', 'aria-current': x.id === b.id ? 'true' : null, onclick: () => manage(x) },
+          h('span', { class: 'bline' }, h('b', { class: 'mono' }, x.coupon_code), h('span', { class: 'st st-' + st }, CL.state[st])),
+          h('span', { class: 'muted' }, vendorName(x.vendor) + ' · ' + fill(CL.claimedOf, { a: x.claimed, b: couponSlots(x) })));
+      }));
+      const out = h('div', { class: 'stack', 'aria-live': 'polite' });
+      const v = draw(h('div', { class: 'cpanes' }, list, h('div', { class: 'stack' }, batchCard(b), out)));
+      api('GET', base + '/' + encodeURIComponent(b.id) + '/report')
+        .then(r => { if (v === view && box.isConnected) out.replaceChildren(...couponReport(r)); }, e => { if (v === view) fail(error)(e); });
+    }
+
+    function batchCard(b) {
+      const claim = '/coupon/' + encodeURIComponent(b.coupon_code), st = couponState(b), live = !b.revoked_at;
+      const copyBtn = h('button', { onclick: async () => {
+        try { await navigator.clipboard.writeText(b.claim_url); copyBtn.textContent = CL.copied; } catch { error.textContent = CL.copyFailed; }
+      } }, CL.copy);
+      return h('div', { class: 'card bcard' },
+        live ? h('img', { class: 'qr', src: claim + '/qr.svg', alt: CL.qr + ' ' + b.coupon_code }) : null,
+        h('div', { class: 'bmain' },
+          h('div', {}, h('b', { class: 'mono' }, b.coupon_code), ' ', h('span', { class: 'st st-' + st }, CL.state[st])),
+          h('div', { class: 'muted' }, [vendorName(b.vendor), b.models.join(', '), fill(CL.perEach, { v: couponMoney(b.per_coupon_usd) }),
+            fill(CL.validShort, { n: b.validity_days }), CL.deadline + ' ' + when(b.claim_deadline), b.email_enabled ? CL.email : CL.noEmail].join(' · ')),
+          live ? h('div', { class: 'linkrow' }, h('a', { class: 'mono', href: claim }, b.claim_url), copyBtn) : null,
+          live ? h('div', {}, h('a', { class: 'btn', href: claim + '/qr.svg', download: b.coupon_code + '.svg' }, CL.downloadQr), ' ',
+            h('button', { class: 'danger', onclick: () => rev(b) }, CL.revoke)) : null));
+    }
+
+    async function rev(b) {
+      if (!confirm(CL.revokeAsk)) return;
+      try { await api('DELETE', base + '/' + encodeURIComponent(b.id)); await refresh(b.id); } catch (e) { fail(error)(e); }
+    }
+
+    function createView() {
+      newBtn.hidden = true;
+      error.textContent = '';
+      const vendor = h('select', {}, ['openai', 'anthropic', 'openrouter'].map(v => h('option', { value: v }, vendorName(v))));
+      const modelSummary = h('summary', {}, CL.chooseModels);
+      const modelOptions = h('div', { class: 'model-options' });
+      const models = h('details', { class: 'model-picker' }, modelSummary, modelOptions);
+      const modelHint = h('span', { class: 'hint' }, CL.modelHint);
+      const selectedModels = () => [...modelOptions.querySelectorAll('input:checked')].map(input => input.value);
+      const key = h('input', { type: 'password', autocomplete: 'off', 'data-coupon-key': true, required: true });
+      const usd = { type: 'number', step: '0.000001', min: '0.001', max: '10000', required: true };
+      const per = h('input', { ...usd, value: '1' }), total = h('input', { ...usd, value: '20' });
+      const days = h('input', { type: 'number', min: '1', max: '365', value: '7', required: true });
+      const nextWeek = new Date(Date.now() + 7 * 864e5);
+      const dl = h('input', { type: 'datetime-local', value: new Date(nextWeek.getTime() - nextWeek.getTimezoneOffset() * 6e4).toISOString().slice(0, 16), required: true });
+      const limit = h('input', { type: 'checkbox', required: true });
+      const createBatch = h('button', { class: 'primary', type: 'submit' }, CL.create);
+      const form = h('form', { class: 'card' },
+        h('fieldset', {}, h('legend', {}, CL.groupWho),
+          h('div', { class: 'two' }, h('label', {}, CL.vendor, vendor), h('fieldset', { class: 'model-field' }, h('legend', {}, CL.models), models, modelHint)),
+          h('label', {}, CL.key, key, h('span', { class: 'hint' }, CL.keyHint))),
+        h('fieldset', {}, h('legend', {}, CL.groupHow),
+          h('div', { class: 'two' }, h('label', {}, CL.per, per), h('label', {}, CL.total, total), h('label', {}, CL.days, days), h('label', {}, CL.deadline, dl))),
+        h('label', { class: 'note check' }, limit, h('span', {}, CL.limitAsk, h('span', { class: 'hint' }, CL.limitNote))),
+        h('p', { class: 'actions' }, batches.length ? h('button', { type: 'button', onclick: () => refresh() }, CL.cancel) : null, createBatch));
+      // live preview of the claim ticket and the cost, from the same inputs
+      const out = {};
+      const cell = k => (out[k] = h('span', { class: 'mono' }));
+      const amt = h('div', { class: 'tamt' }), valid = h('div', { class: 'muted' });
+      const ticket = h('div', { class: 'ticket' },
+        h('div', { class: 'ttop' }, h('div', { class: 'tile', 'aria-hidden': 'true' }, (a.name.trim()[0] || '?').toUpperCase()),
+          h('div', { class: 'muted' }, fill(CL.sponsor, { app: a.name })), amt, valid, h('span', { class: 'chip' }, fill(CL.onlyFor, { app: a.name }))),
+        h('div', { class: 'perf', 'aria-hidden': 'true' }, h('b'), h('b')),
+        h('div', { class: 'trows' }, h('div', { class: 'kv' }, h('span', { class: 'muted' }, CL.vendor), cell('vendor')),
+          h('div', { class: 'kv' }, h('span', { class: 'muted' }, CL.models.replace(/[（(].*$/, '')), cell('models')),
+          h('div', { class: 'kv' }, h('span', { class: 'muted' }, CL.claimBy), cell('dl'))));
+      const cost = h('div', { class: 'card trows' }, h('div', { class: 'kv' }, h('span', {}, CL.perShort), cell('per')),
+        h('div', { class: 'kv' }, h('span', {}, CL.maxClaims), cell('max')), h('div', { class: 'kv' }, h('span', {}, CL.fee), h('span', { class: 'mono' }, couponMoney(0))),
+        h('div', { class: 'kv total' }, h('span', {}, CL.cap), cell('cap')), h('p', { class: 'muted' }, CL.costNote));
+      const update = () => {
+        const p = Number(per.value), t = Number(total.value), ok = p > 0 && t > 0;
+        amt.textContent = ok ? couponMoney(p) : '—';
+        valid.textContent = fill(CL.credit, { n: days.value || '—' });
+        out.vendor.textContent = vendorName(vendor.value);
+        const selected = selectedModels();
+        modelSummary.textContent = selected.join(', ') || CL.chooseModels;
+        out.models.textContent = selected.join(', ') || '—';
+        out.dl.textContent = dl.value ? new Date(dl.value).toLocaleDateString() : '—';
+        out.per.textContent = ok ? couponMoney(p) : '—';
+        out.max.textContent = ok ? String(couponSlotsOf(t, p)) : '—';
+        out.cap.textContent = ok ? couponMoney(t) : '—';
+      };
+      const updateModels = () => {
+        const available = couponModels.filter(model => model.vendor === vendor.value);
+        modelOptions.replaceChildren(...available.map(model => h('label', { class: 'check' },
+          h('input', { type: 'checkbox', value: model.name }), model.name)));
+        models.open = false;
+        createBatch.disabled = !available.length;
+        modelHint.textContent = available.length ? CL.modelHint : CL.modelUnavailable;
+        update();
+      };
+      vendor.addEventListener('change', updateModels);
+      form.addEventListener('input', update);
+      updateModels();
+      form.addEventListener('submit', async ev => {
+        ev.preventDefault();
+        if (createBatch.disabled) return;
+        if (!selectedModels().length) {
+          error.textContent = CL.chooseModels;
+          models.open = true;
+          modelOptions.querySelector('input')?.focus();
+          return;
+        }
+        error.textContent = '';
+        createBatch.disabled = true; vendor.disabled = true;
+        try {
+          const request = api('POST', base, { vendor: vendor.value, models: selectedModels(), api_key: key.value,
+            per_coupon_usd: Number(per.value), total_usd: Number(total.value), validity_days: Number(days.value), claim_deadline: new Date(dl.value).toISOString() });
+          key.value = '';
+          const made = await request;
+          if (box.isConnected) await refresh(made && made.id);
+        } catch (e) { fail(error)(e); }
+        finally { createBatch.disabled = false; vendor.disabled = false; }
+      });
+      draw(h('p', { class: 'muted' }, CL.intro), h('div', { class: 'cols' }, form,
+        h('aside', { class: 'stack' }, h('div', { class: 'eyebrow' }, CL.preview), ticket, h('div', { class: 'eyebrow' }, CL.cost), cost)));
+      modelSummary.focus();
+    }
+
+    replacePanel(box); box.scrollIntoView({ behavior: 'smooth' }); refresh();
   }
   async function report(a, days) {
     err.textContent = '';
     try {
       const r = await api('GET', '/v1/me/apps/' + encodeURIComponent(a.id) + '/report?days=' + days);
-      rep.replaceChildren(reportView(a, r, days, d => report(a, d), notice, secretBox, err));
+      replacePanel(reportView(a, r, days, d => report(a, d), notice, secretBox, err));
       rep.scrollIntoView({ behavior: 'smooth' });
     } catch (e) { fail(err)(e); }
   }
   load();
+}
+
+const fill = (s, o) => s.replace(/\{(\w+)\}/g, (_, k) => String(o[k]));
+const vendorName = v => ({ openai: 'OpenAI', anthropic: 'Anthropic', openrouter: 'OpenRouter' })[v] || v;
+const couponSlotsOf = (total, per) => Math.floor(total / per + 1e-9);
+const couponSlots = b => couponSlotsOf(b.total_usd, b.per_coupon_usd);
+function couponState(b) {
+  if (b.revoked_at) return 'revoked';
+  if (b.stopped_at) return 'stopped';
+  if (new Date(b.claim_deadline) <= new Date()) return 'closed';
+  if (b.available_usd < b.per_coupon_usd) return 'full';
+  return 'active';
+}
+
+function couponReport(r) {
+  const m = r.money;
+  // the four parts add up to the total: total = available + in coupons + held + spent
+  const seg = [['spent', m.spent_usd], ['held', m.held_usd], ['hands', m.unspent_in_coupons_usd], ['avail', Math.max(0, m.available_usd)]];
+  const sum = seg.reduce((s, [, v]) => s + v, 0) || 1;
+  const flow = h('div', { class: 'card' }, h('h3', {}, fill(CL.flow, { total: couponMoney(m.total_usd) })), h('p', { class: 'muted' }, CL.flowNote),
+    h('div', { class: 'flow', role: 'img', 'aria-label': seg.map(([k, v]) => CL.seg[k] + ' ' + couponMoney(v)).join(', ') },
+      seg.map(([k, v]) => h('i', { class: 'f-' + k, style: 'width:' + (v / sum * 100) + '%' }))),
+    h('div', { class: 'legend' }, seg.map(([k, v]) => h('div', {}, h('span', { class: 'muted' }, h('i', { class: 'f-' + k }), CL.seg[k]), h('b', {}, couponMoney(v))))),
+    h('details', {}, h('summary', {}, CL.details), h('p', { class: 'muted' },
+      [[CL.actual, m.actual_cost_usd], [CL.estimated, m.completed_estimated_cost_usd], [CL.uncertain, m.uncertain_held_usd], [CL.returned, m.returned_usd], [CL.overshoot, m.overshoot_usd]]
+        .map(([l, v]) => l + ' ' + couponMoney(v)).join(' · '))));
+  const counts = Object.entries(CL.status).map(([k, l]) => [l, r.requests[k] || 0]);
+  const zero = counts.filter(([, n]) => !n);
+  const outcomes = h('div', { class: 'card' }, h('h3', {}, CL.outcomes),
+    counts.filter(([, n]) => n).map(([l, n]) => h('div', { class: 'kv' }, h('span', {}, l), h('b', {}, n))),
+    zero.length ? h('div', { class: 'kv muted' }, h('span', {}, zero.map(([l]) => l).join(', ')), h('b', {}, 0)) : null,
+    h('p', { class: 'muted' }, fill(CL.success, { a: r.first_successful_users, b: r.coupons.claimed })));
+  const models = h('div', { class: 'card' }, h('h3', {}, CL.modelSpend), r.models.length ? r.models.map(model => h('div', { class: 'row' },
+    h('div', {}, h('b', { class: 'mono' }, model.model), h('div', { class: 'muted' }, CL.settled + ' ' + model.requests)),
+    h('div', {}, h('b', {}, couponMoney(model.cost_usd)),
+      h('div', { class: 'muted' }, CL.actual + ' ' + couponMoney(model.actual_cost_usd)),
+      h('div', { class: 'muted' }, CL.estimated + ' ' + couponMoney(model.completed_estimated_cost_usd)))))
+    : h('p', { class: 'muted' }, CL.noModels));
+  return [flow, h('div', { class: 'cols2' }, outcomes, models)];
 }
 
 function reportView(a, r, days, again, notice, secretBox, err) {
