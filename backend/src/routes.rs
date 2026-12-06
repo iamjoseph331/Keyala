@@ -24,6 +24,17 @@ pub fn not_found(what: &str) -> ApiError {
 
 // ---------- developer: apps & connect ----------
 
+/// The longest window any caller passes; the sweeper drops addresses with no hit inside it.
+const MAX_RATE_WINDOW: u64 = 3600;
+
+/// Forget addresses that have no hit left in any window, so the map does not keep every address ever seen.
+pub fn prune_rate_limits(s: &AppState) {
+    s.app_limits.lock().unwrap().retain(|_, hits| {
+        hits.last()
+            .is_some_and(|t| t.elapsed() < Duration::from_secs(MAX_RATE_WINDOW))
+    });
+}
+
 /// ponytail: in-memory per-IP sliding window, resets on restart and is per-instance; move to SQLite/edge if abused.
 /// Behind a proxy (Render) the last X-Forwarded-For entry is the one the proxy added.
 pub fn rate_limit(
@@ -41,6 +52,7 @@ pub fn rate_limit(
         .and_then(|v| v.rsplit(',').next())
         .map(|v| v.trim().to_string())
         .unwrap_or_else(|| peer.ip().to_string());
+    debug_assert!(window <= MAX_RATE_WINDOW, "raise MAX_RATE_WINDOW");
     let mut l = s.app_limits.lock().unwrap();
     let hits = l.entry(format!("{bucket}:{ip}")).or_default();
     hits.retain(|t| t.elapsed() < Duration::from_secs(window));

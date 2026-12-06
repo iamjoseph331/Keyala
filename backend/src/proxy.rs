@@ -83,6 +83,13 @@ async fn proxy(s: AppState, h: HeaderMap, vendor: &'static str, body: Bytes) -> 
             "the operator paused provider calls; try again later",
         ));
     }
+    if crate::ops::storage_low(&s) {
+        return Err(api(
+            503,
+            "storage_low",
+            "Keyala is low on storage and accepts no new calls for now; try again later",
+        ));
+    }
     let g = auth_grant(&s, &h, vendor == "anthropic").await?;
     if g.vendor != vendor {
         return Err(api(
@@ -157,6 +164,7 @@ async fn proxy(s: AppState, h: HeaderMap, vendor: &'static str, body: Bytes) -> 
         .execute(&mut *tx)
         .await?;
     // a repeat of an earlier POST (same key, same body) gets that request's outcome: nothing new is created or sent.
+    // After the content purge the body can no longer be compared: the key alone decides.
     let dup: Option<(String, Option<String>)> = match &idem {
         Some(k) => {
             sqlx::query_as("SELECT id, body_hash FROM requests WHERE grant_id=? AND idem_key=?")
@@ -170,7 +178,7 @@ async fn proxy(s: AppState, h: HeaderMap, vendor: &'static str, body: Bytes) -> 
     let mut status = "";
     let mut over_alert = false;
     if let Some((did, dhash)) = dup {
-        if dhash.as_deref() != Some(body_hash.as_str()) {
+        if dhash.is_some_and(|d| d != body_hash) {
             return Err(api(
                 409,
                 "idempotency_conflict",
@@ -413,7 +421,8 @@ pub const RETENTION_DAYS: i64 = 30;
 /// Removes content of finished requests older than RETENTION_DAYS. Undecided, in-flight and
 /// `uncertain` requests keep theirs (someone may still need to check them).
 pub async fn purge_expired_content(s: &AppState) -> Result<u64, sqlx::Error> {
-    Ok(sqlx::query("UPDATE requests SET payload='', response=NULL, purged=1 WHERE purged=0 AND status IN ('completed','failed','denied','expired') AND COALESCE(completed_at, decided_at, created_at) < ?")
+    // body_hash goes too (an unsalted hash of the prompt can confirm a guess); idem_key stays, so a repeat is never sent again
+    Ok(sqlx::query("UPDATE requests SET payload='', response=NULL, body_hash=NULL, purged=1 WHERE purged=0 AND status IN ('completed','failed','denied','expired') AND COALESCE(completed_at, decided_at, created_at) < ?")
         .bind(after(-RETENTION_DAYS * 86_400))
         .execute(&s.db)
         .await?
@@ -425,6 +434,7 @@ pub async fn sweeper(s: AppState) {
     loop {
         tokio::time::sleep(Duration::from_secs(30)).await;
         let _ = purge_expired_content(&s).await;
+        crate::routes::prune_rate_limits(&s);
         let _ = crate::coupons::sweep_coupons(&s).await;
         // key enrollments never outlive their 10 minutes, and neither does an uploaded key
         let _ = sqlx::query("UPDATE enrollments SET status='expired', ciphertext=NULL, nonce=NULL WHERE expires_at<=? AND status IN ('pending','claimed','submitted')").bind(now()).execute(&s.db).await;
@@ -479,7 +489,7 @@ enum Up {
 pub async fn send_request(s: AppState, id: String) {
     match try_send(&s, &id).await {
         Ok(()) => {}
-        Err(e) => tracing::error!("send_request {id}: {e}"),
+        Err(e) => tracing::error!("send_request {id}: {}", crate::db_reason(&e)),
     }
 }
 

@@ -105,11 +105,18 @@ Key      { "vendor", "last4", "created_at" }
   `req|{id}|payload` / `req|{id}|response`. Rows from before migration 0013 are encrypted at the next start.
 - Token counts are columns (`input_tokens`, `output_tokens`), so reports never read content.
 - Retention: content of `completed|failed|denied|expired` requests is removed 30 days after the decision
-  (`purged=1`); `pending`, `approved`, `sending`, `uncertain` keep theirs.
+  (`purged=1`); `pending`, `approved`, `sending`, `uncertain` keep theirs. The purge also clears `body_hash`
+  (an unsalted hash of the body); `idem_key` stays, so a repeated `Idempotency-Key` is never sent again.
 - Plaintext columns: emails, Apple and Google `sub`, passkey credential IDs and public keys (not secrets), push device tokens (APNs, FCM) with the hash of the session they are bound to, app names/origins, connect codes, policies, costs, models, timestamps, country codes.
 - Wrong master key for a database: requests and history answer `503 data_key_unreadable` and nothing is written.
 - Backups (`VACUUM INTO`) hold the same encrypted content; they are NOT crypto-erased on deletion, because
-  the wrapped data key is in them too and the master key opens it. They roll off after `KEYALA_BACKUP_KEEP` days.
+  the wrapped data key is in them too and the master key opens it. The newest `KEYALA_BACKUP_KEEP` files are kept
+  (one per `KEYALA_BACKUP_INTERVAL_SECS`, so about that many days while the server runs); older files are removed
+  only after the next backup succeeds, so outages or skipped backups keep them longer.
+- Logs (stdout, kept by the host): one `event=http` line per request with a server-generated id (also returned
+  as `X-Request-Id`), a known method, the route template (never the path or query), status, error type and
+  milliseconds; `/healthz` is not logged. Provider, push and database errors are logged as bounded reason codes,
+  never their text. No tokens, keys, prompts, replies, emails, user ids or IPs.
 
 ### Developer-facing
 | Method | Path | Auth | Notes |
@@ -156,9 +163,12 @@ history are not recoverable this way; users reconnect.
 operator's trusted edge sets, `KEYALA_COUNTRY_HEADER`, e.g. `cf-ipcountry` on Render; null when unset or absent). Only the code is stored, never
 the IP. `hours_utc` is when calls were made (request creation time, UTC); the console shifts it to the viewer's time zone. It reveals nothing a developer's own server does not already see, since every call passes through it. `users` = distinct users with a request in range; `new_users` = users whose first grant for this app was created in range.
 
-Proxy responses carry `X-Keyala-Request-Id`. Streaming (`stream: true`) → `400` in v1.
+Proxy responses carry `X-Keyala-Request-Id`. Every response also carries `X-Request-Id`, the id of its server log
+line (quote it in support reports; it is not a request record id). Streaming (`stream: true`) → `400` in v1.
 Optional `Idempotency-Key` header (≤128 chars, unique per grant): a repeat with the same body returns the
-original request's outcome without sending again; a different body → `409 idempotency_conflict`.
+original request's outcome without sending again; a different body → `409 idempotency_conflict`. Once the
+request's content is purged (30 days) the body is no longer compared: any repeat with that key returns the
+original outcome.
 Disable SDK retries or use this header; after `202`/`504` poll `GET /v1/requests/{id}`, never resubmit.
 
 ### User-facing (iOS app)
@@ -359,7 +369,9 @@ user; -> `{has_password:true}`), `DELETE /v1/me/password` (-> `{has_password:fal
 **Deletion durability:** the deletion is recorded as `deleted <user_id> <time>` in `deleted-accounts.log` and fsynced BEFORE the database transaction commits. If that file cannot be written the request fails with `503 deletion_unavailable`, nothing is deleted and the session stays valid (retry later). If the commit itself fails after the record was written, an `undeleted <user_id> <time>` line cancels it. `docs/ops/replay-deletions.sh` uses the last line per id after a restore. Apple revocation runs after the commit, so a refused deletion never revokes Apple access. Backups are NOT erased on deletion; they roll off by retention, and a restore re-applies the recorded deletions.
 Fresh identity, by how the account signs in: any account with a passkey may instead send `passkey` = a `/v1/auth/passkey` body for a fresh `/v1/auth/passkey/options` challenge (must be this account's passkey); Apple accounts send a **fresh Apple `id_token`** (its `sub` must equal the account's, `iat` within 5 minutes, same audience as sign-in); Google accounts the same with a fresh Google `id_token`; password accounts send `password`; dev-login accounts send their `email` (only exists when `KEYALA_DEV_LOGIN=1`). A session token alone never deletes an account.
 Apple revocation: if the app also sends the `authorization_code` from that same Apple sign-in and the operator configured `KEYALA_APPLE_SIGNIN_KEY_P8` (+ `KEYALA_APPLE_SIGNIN_KEY_ID`, team `KEYALA_APPLE_TEAM_ID`), the server exchanges the code at `appleid.apple.com/auth/token` and revokes the refresh token at `/auth/revoke` before deleting; `apple_revoked` is `true`. If not configured or Apple refuses, deletion still completes with `apple_revoked: false` (non-Apple accounts: `null`) and the app should tell the user they can also remove Keyala under Settings > Apple Account > Sign in with Apple. The `.p8` is never in git or logs.
-**Operator switches (not user API):** `KEYALA_PAUSE_UPSTREAM=1`, or the file `PAUSE_UPSTREAM` created next to the database, makes new proxy calls answer `503 upstream_paused` with no reservation, and holds approved-but-unsent requests (still `approved`, sent after unpausing). `GET /v1/status` (public, no secrets) → `{ok, paused, db, version}`; `/healthz` stays `ok`. Consistent backup, restore drill and runbook: `docs/ops/`.
+**Operator switches (not user API):** `KEYALA_PAUSE_UPSTREAM=1`, or the file `PAUSE_UPSTREAM` created next to the database, makes new proxy calls answer `503 upstream_paused` with no reservation, and holds approved-but-unsent requests (still `approved`, sent after unpausing). Disk headroom: with less than
+`KEYALA_MIN_FREE_MB` (default 100, `0` = off) free beside the database, new proxy calls answer `503 storage_low`
+(nothing stored) and in-process backups are skipped with an error line until space is back. `GET /v1/status` (public, no secrets) → `{ok, paused, db, version}`; `/healthz` stays `ok`. Consistent backup, restore drill and runbook: `docs/ops/`.
 `GET /v1/status` (public) -> `{ok, paused, db, version}`, HTTP 503 when the database does not answer. `KEYALA_BACKUP_DIR` (+ `KEYALA_BACKUP_KEEP`, default 7; `KEYALA_BACKUP_INTERVAL_SECS`, default 86400) writes `VACUUM INTO` backups in-process, counted from the newest file. Each deletion appends `deleted <user_id> <time>` (no email) to `deleted-accounts.log` beside the database for restore replay. See docs/ops/.
 
 ### Route OpenAI / Anthropic apps through OpenRouter (optional, per account)
