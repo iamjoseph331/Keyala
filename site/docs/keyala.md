@@ -2,11 +2,11 @@
 
 Keyala lets your app use a person's own OpenAI, Anthropic or OpenRouter API key without ever receiving it. The user pairs your app once, gets a scoped grant token to you, and approves calls on their phone (or sets a limit). You keep the official SDK and change one line, the base URL. This one file is the whole developer documentation, so you can also paste it into an AI coding assistant as context.
 
-Hosted servers: production `https://app.keyala.io`, staging `https://staging.keyala.io`. Core API examples work on either; Coupon APIs in this change are staging-only. Use the same server for registration, pairing, calls and reports. Keyala is an experimental beta and free (see the last section for what that means).
+Hosted servers: production `https://app.keyala.io`, staging `https://staging.keyala.io`. Everything below works on either, coupons included. Use the same server for registration, pairing, calls and reports. Keyala is an experimental beta and free (see the last section for what that means).
 
-## Sponsored coupons (staging validation)
+## Sponsored coupons
 
-Coupon support is being validated on staging; this does not announce production availability. Keep the phone, Console and SDK on the same server.
+Coupons work on production and staging. Keep the phone, Console and SDK on the same server.
 
 In the authenticated Console, select an app and create a coupon batch with a **dedicated provider key**, one provider, allowed models, the allowance per coupon, total budget and claim deadline. The default validity is seven days from each claim. The developer pays the provider directly; Keyala neither sells credit nor handles funds. The sponsor key is encrypted on the server and never returned to a claimant or connected app. Use a separately limited key and review your provider's terms and billing controls; Keyala limits are not a provider billing guarantee.
 

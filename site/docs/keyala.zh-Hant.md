@@ -2,11 +2,11 @@
 
 Keyala 讓你的應用使用個人自己的 OpenAI、Anthropic 或 OpenRouter API 金鑰，卻不會收到該金鑰。使用者配對一次後，應用取得限定範圍的授權權杖；使用者在手機批准呼叫，或設定用量上限。保留官方 SDK，只需修改 base URL。這份 Markdown 包含完整開發文件，也可直接提供給 AI 程式助理作為整合參考。
 
-代管服務：正式環境 `https://app.keyala.io`，測試環境 `https://staging.keyala.io`。既有核心 API 可用於兩者；這次新增的 Coupon API 僅於 staging 驗證。註冊、配對、呼叫與報表務必使用同一伺服器。Keyala 是免費的實驗性 beta，限制請見最後一節。
+代管服務：正式環境 `https://app.keyala.io`，測試環境 `https://staging.keyala.io`。包含 Coupon 在內，以下操作皆適用兩者。註冊、配對、呼叫與報表務必使用同一伺服器。Keyala 是免費的實驗性 beta，限制請見最後一節。
 
-## 贊助 Coupon（staging 驗證）
+## 贊助 Coupon
 
-Coupon 正在 staging 驗證，這不代表正式環境已開放。手機、Console 與 SDK 必須使用同一伺服器。
+Coupon 已在正式環境與 staging 開放。手機、Console 與 SDK 必須使用同一伺服器。
 
 登入 Console 後選擇 App，設定一批 Coupon 的**專用服務商 Key**、單一服務商、允許模型、每張額度、整批預算與領券截止日。每張效期從領券時計算，預設七天。開發者直接向服務商付費，Keyala 不販售額度，也不經手資金。贊助 Key 加密儲存在伺服器，不會回傳給領券者或連接的 App。請使用獨立設限的 Key，確認服務商條款與帳務控制；Keyala 的額度限制不是服務商帳單的保證。
 
