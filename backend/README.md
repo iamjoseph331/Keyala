@@ -33,6 +33,8 @@ cargo test && cargo clippy --all-targets -- -D warnings
 | `KEYALA_APNS_TOPIC` | `app.sorevan.masterkey` | `apns-topic` (bundle id) |
 | `KEYALA_APNS_SANDBOX` | off | `1` = api.sandbox.push.apple.com |
 | `KEYALA_APNS_DETAILED` | off | `1` puts app/vendor/model/estimate in the push text; default is a generic lock-screen message (never prompt text either way) |
+| `KEYALA_FCM_SERVICE_ACCOUNT_JSON` | unset | Android push (FCM HTTP v1): the full contents of a Google service-account key file (JSON with `client_email`, `private_key`, `project_id`) whose account may send FCM messages (role Firebase Cloud Messaging API Admin). Set it as a secret, never in git or logs. Unset = Android push is a no-op. A malformed value refuses to boot |
+| `KEYALA_FCM_PROJECT_ID` | `project_id` of the key | Firebase project to send through; overrides the key file. Needs `KEYALA_FCM_SERVICE_ACCOUNT_JSON` |
 | `KEYALA_PUBLIC_APPS` | unset | JSON array of browser apps `[{"id":"app_x","name":"X","homepage":null,"allowed_origins":["https://x.github.io"]}]`, upserted on every start (survives the free-plan DB reset) so a static page can ship a fixed `app_id` |
 | `KEYALA_COUNTRY_HEADER` | unset | header your trusted edge sets to the client country (`cf-ipcountry` behind Cloudflare). The country of the phone approving a connect is stored as a 2-letter code (never the IP) for developer reports. Leave unset if nothing in front of the server sets it, or clients could forge it |
 | `KEYALA_RESEND_API_KEY`, `KEYALA_EMAIL_FROM` | unset | Coupon alert email via Resend (`https://api.resend.com/emails`, fixed in code; nothing configurable can redirect it). Both needed. `KEYALA_EMAIL_FROM` is a verified sender such as `Keyala <coupons@your-domain>`. Unset = email off: batches report `email_enabled: false` and events are recorded as `skipped` |
@@ -44,7 +46,21 @@ cargo test && cargo clippy --all-targets -- -D warnings
 `POST /v1/auth/apple` and `POST /v1/auth/google` verify Apple / Google identity tokens. A Google sign-in is its own
 account (Google `sub`), never linked to an Apple account by email. Passkeys (`/v1/me/passkeys`, `/v1/auth/passkey`) need
 fresh identity to add and work for any account; the app needs `webcredentials:{host}`, which this server's
-`apple-app-site-association` declares. `GET /v1/auth/methods` tells clients which of these the server offers. APNs push is optional (see env).
+`apple-app-site-association` declares. `GET /v1/auth/methods` tells clients which of these the server offers. APNs and FCM push are optional (see env).
+
+**Push.** Phones register with `POST /v1/me/devices` `{apns_token}` (iOS) or `{fcm_token}` (Android): exactly one, from a
+native app session. The registration is bound to the session that made it, so logout, session revoke and account deletion
+remove it, and a push only goes to devices whose session is still valid. A token is owned by one session at a time:
+signing in as another account on the same phone and registering again moves it. Clients register after every sign-in and
+on foreground. Request-created and daily-spend-alert pushes carry only generic text and a routing id (`request_id` or
+`grant_id`) on APNs (app/vendor/model text only with `KEYALA_APNS_DETAILED=1`). FCM messages are data only, high priority:
+`category`, `session_tag` (the hash of the session the device is bound to) and the routing id, with no system
+notification; the Android app shows its own localized generic text after checking `session_tag` against its current
+session. FCM always talks to Google's fixed HTTPS endpoints (FCM host and `oauth2.googleapis.com/token`); the key file's
+`token_uri` is ignored. Delivery is
+one attempt with a 10 s timeout; a failure is logged (never the token) and never changes a request. FCM `UNREGISTERED` and
+APNs dead-token answers remove only the exact registration (each registration has a random id renewed on every register call). FCM needs a service account with the Firebase Cloud Messaging API
+enabled; the OAuth access token is cached until shortly before it expires.
 
 ## Full loop with curl
 

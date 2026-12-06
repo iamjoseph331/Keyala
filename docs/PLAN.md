@@ -105,11 +105,18 @@ Key      { "vendor", "last4", "created_at" }
   `req|{id}|payload` / `req|{id}|response`. Rows from before migration 0013 are encrypted at the next start.
 - Token counts are columns (`input_tokens`, `output_tokens`), so reports never read content.
 - Retention: content of `completed|failed|denied|expired` requests is removed 30 days after the decision
-  (`purged=1`); `pending`, `approved`, `sending`, `uncertain` keep theirs.
-- Plaintext columns: emails, Apple and Google `sub`, passkey credential IDs and public keys (not secrets), APNs tokens, app names/origins, connect codes, policies, costs, models, timestamps, country codes.
+  (`purged=1`); `pending`, `approved`, `sending`, `uncertain` keep theirs. The purge also clears `body_hash`
+  (an unsalted hash of the body); `idem_key` stays, so a repeated `Idempotency-Key` is never sent again.
+- Plaintext columns: emails, Apple and Google `sub`, passkey credential IDs and public keys (not secrets), push device tokens (APNs, FCM) with the hash of the session they are bound to, app names/origins, connect codes, policies, costs, models, timestamps, country codes.
 - Wrong master key for a database: requests and history answer `503 data_key_unreadable` and nothing is written.
 - Backups (`VACUUM INTO`) hold the same encrypted content; they are NOT crypto-erased on deletion, because
-  the wrapped data key is in them too and the master key opens it. They roll off after `KEYALA_BACKUP_KEEP` days.
+  the wrapped data key is in them too and the master key opens it. The newest `KEYALA_BACKUP_KEEP` files are kept
+  (one per `KEYALA_BACKUP_INTERVAL_SECS`, so about that many days while the server runs); older files are removed
+  only after the next backup succeeds, so outages or skipped backups keep them longer.
+- Logs (stdout, kept by the host): one `event=http` line per request with a server-generated id (also returned
+  as `X-Request-Id`), a known method, the route template (never the path or query), status, error type and
+  milliseconds; `/healthz` is not logged. Provider, push and database errors are logged as bounded reason codes,
+  never their text. No tokens, keys, prompts, replies, emails, user ids or IPs.
 
 ### Developer-facing
 | Method | Path | Auth | Notes |
@@ -156,9 +163,12 @@ history are not recoverable this way; users reconnect.
 operator's trusted edge sets, `KEYALA_COUNTRY_HEADER`, e.g. `cf-ipcountry` on Render; null when unset or absent). Only the code is stored, never
 the IP. `hours_utc` is when calls were made (request creation time, UTC); the console shifts it to the viewer's time zone. It reveals nothing a developer's own server does not already see, since every call passes through it. `users` = distinct users with a request in range; `new_users` = users whose first grant for this app was created in range.
 
-Proxy responses carry `X-Keyala-Request-Id`. Streaming (`stream: true`) → `400` in v1.
+Proxy responses carry `X-Keyala-Request-Id`. Every response also carries `X-Request-Id`, the id of its server log
+line (quote it in support reports; it is not a request record id). Streaming (`stream: true`) → `400` in v1.
 Optional `Idempotency-Key` header (≤128 chars, unique per grant): a repeat with the same body returns the
-original request's outcome without sending again; a different body → `409 idempotency_conflict`.
+original request's outcome without sending again; a different body → `409 idempotency_conflict`. Once the
+request's content is purged (30 days) the body is no longer compared: any repeat with that key returns the
+original outcome.
 Disable SDK retries or use this header; after `202`/`504` poll `GET /v1/requests/{id}`, never resubmit.
 
 ### User-facing (iOS app)
@@ -178,7 +188,7 @@ Disable SDK retries or use this header; after `202`/`504` poll `GET /v1/requests
 | GET | `/v1/me/keys` | `[Key]` |
 | PUT | `/v1/me/keys/{vendor}` | `{api_key}` → `Key` (key never returned). 400 `invalid_key` if the shape is wrong for the vendor (OpenAI `sk-…` not `sk-ant-`, Anthropic `sk-ant-…`; admin keys `sk-admin-`/`sk-ant-admin` refused) or the vendor's free `GET /v1/models` answers 401. A 403 (e.g. a restricted key without the models-list permission) or an unreachable vendor = saved with `checked: false`; a 200 = `checked: true` (field added to this response and to enrollment upload). Mock: a key containing `KEYALA_MOCK_INVALID` is rejected |
 | DELETE | `/v1/me/keys/{vendor}` | |
-| POST | `/v1/me/devices` | `{apns_token}` |
+| POST | `/v1/me/devices` | native (app-scoped) session; body is exactly one of `{apns_token}` or `{fcm_token}` -> 204. See § Push notifications |
 | GET | `/v1/me/connect/{code}` | preview `{app, vendor, suggested_policy, expires_at, origin, requires_ask}` (`origin` null for server apps; `requires_ask` is true when this user has no prior grant for this app) |
 | POST | `/v1/me/connect/{code}/approve` | `{policy}` → `Grant` |
 | POST | `/v1/me/connect/{code}/deny` | |
@@ -190,6 +200,42 @@ Disable SDK retries or use this header; after `202`/`504` poll `GET /v1/requests
 | POST | `/v1/me/requests/{id}/approve` | `{policy?}` (omit = once) → `Request` |
 | POST | `/v1/me/requests/{id}/deny` | → `Request` |
 | GET | `/v1/me/events` | SSE: `request.created`, `request.updated`, `grant.updated` (data = object JSON) |
+
+### Push notifications (iOS APNs, Android FCM)
+`POST /v1/me/devices` registers this phone. The user and the session come from the bearer token only; the body never names
+either.
+- **Auth:** a native app-scoped session (`keyala_sess_…`). No token = `401`; a web-scoped session = `403 web_session_not_allowed`.
+- **Body:** exactly one non-empty token, no other field: `{"apns_token": "<hex>"}` (iOS; 32-200 hex characters, stored lowercase)
+  or `{"fcm_token": "<registration token>"}` (Android; 32-4096 characters of `A-Z a-z 0-9 - _ : .`). None, both, an empty or null
+  value, a wrong type, a malformed or over-long token, or an unknown field = `400 invalid_request`, nothing stored. Success = `204`.
+- **Ownership:** a (platform, token) pair belongs to one session at a time. Registering it again, from this session or another
+  session or account, moves it (an account switch on the same phone rebinds the token). A session keeps one token per
+  platform: a refreshed token replaces the session's previous one. Clients register after every sign-in and when the app
+  returns to the foreground.
+- **Lifetime:** the registration is deleted with its session (logout, `revoke-all`, expiry, account deletion). Delivery
+  only reaches devices whose session is still a valid app session of the same user.
+- **Messages:** on `request.created` and on a daily spend alert, never prompt, response, model, cost or provider.
+  Tapping opens the authenticated detail view; nothing is approved from the notification.
+  - **APNs:** generic alert (title `Keyala`, body `Open Keyala to review a request`; app/vendor/model text only when the
+    operator sets `KEYALA_APNS_DETAILED=1`) plus category `KEYALA_REQUEST` + `request_id`, or `KEYALA_ALERT` + `grant_id`.
+  - **FCM:** DATA ONLY, high priority, TTL 600 s, no `notification` block (so the system never shows a queued push after
+    logout). String `data` keys, exactly: `category` (`KEYALA_REQUEST` or `KEYALA_ALERT`), `session_tag`, and `request_id`
+    or `grant_id`. `session_tag` = `base64url(SHA-256(session token))` of the session that registered the device (the same
+    hash the server stores); the app drops a push whose tag is not the SHA-256 of its current session token, then shows its
+    own localized generic notification. The raw token or session is never sent.
+- **Delivery:** best effort, one attempt per device, finite timeouts, no retry (a retry could show a notification twice). A
+  push failure never changes or fails a request. A token the provider reports dead (APNs 410/BadDeviceToken, FCM
+  `UNREGISTERED`) is removed only if it is still the exact registration the send used (each register call, even the same token from the
+  same session, stores a new random `registration_id`), so a refreshed, re-registered or rebound token is not deleted by a
+  stale send. Logs never contain tokens or credentials.
+- **Operator config (all optional; unset = that platform's push is a no-op):** APNs `KEYALA_APNS_KEY_P8`, `KEYALA_APNS_KEY_ID`,
+  `KEYALA_APNS_TEAM_ID` (+ `KEYALA_APNS_TOPIC`, `KEYALA_APNS_SANDBOX`, `KEYALA_APNS_DETAILED`); FCM HTTP v1
+  `KEYALA_FCM_SERVICE_ACCOUNT_JSON` (service-account key file contents) and optional `KEYALA_FCM_PROJECT_ID` (default: the
+  key's `project_id`). The FCM host and OAuth token URL are fixed Google HTTPS constants (the key file's `token_uri` is
+  ignored; no environment override). The server exchanges the service account for an OAuth access token (scope
+  `firebase.messaging`) and caches it for `expires_in` minus two minutes, not at all if that is zero or less.
+- **Migration 0019:** `devices` is rebuilt as `(platform, token, user_id, session_hash, registration_id, created_at, updated_at)`. Old APNs rows had
+  no session link and are dropped; iOS registers again on the next sign-in or foreground.
 
 ### One-tap OpenRouter (OAuth PKCE, run by the server)
 OpenAI and Anthropic have no API that creates a personal key; OpenRouter does. The server keeps the PKCE verifier,
@@ -315,15 +361,17 @@ user; -> `{has_password:true}`), `DELETE /v1/me/password` (-> `{has_password:fal
 ### Account controls and operations (launch readiness)
 | Method | Path | Auth | Notes |
 |---|---|---|---|
-| POST | `/v1/me/sessions/revoke-all` | session | `{keep_current?: true}` → `{revoked}`. Signs out every other device (and this one when `keep_current` is false) |
-| POST | `/v1/me/logout` | session | no body → `{signed_out: true}`. Deletes only the session whose token is sent (other sessions of the same or any other user are untouched). Calling it again, or with an unknown token, answers 401 `unauthorized` like any dead session, so a client treats 401 on logout as "already signed out" and clears local state either way. Grant tokens and keys are not affected (use stop-all for that) |
+| POST | `/v1/me/sessions/revoke-all` | session | `{keep_current?: true}` → `{revoked}`. Signs out every other device (and this one when `keep_current` is false). The push devices those sessions registered are removed with them |
+| POST | `/v1/me/logout` | session | no body → `{signed_out: true}`. Deletes only the session whose token is sent, and the push devices that session registered (other sessions of the same or any other user, and their devices, are untouched). Calling it again, or with an unknown token, answers 401 `unauthorized` like any dead session, so a client treats 401 on logout as "already signed out" and clears local state either way. Grant tokens and keys are not affected (use stop-all for that) |
 | POST | `/v1/me/stop-all` | session | no body → `{grants_revoked, requests_denied, requests_in_flight, enrollments_cancelled, flows_cancelled}`. Lost-device switch: every grant token dies at once; pending and approved-but-unsent requests become `denied` (reservations refunded; an unsent approved request is never sent afterwards); requests already `sending` cannot be recalled and are counted in `requests_in_flight`. Keys stay stored; sessions stay valid. New connects work normally afterwards |
 | POST | `/v1/me/delete` | session + fresh identity | `{confirm: "DELETE", id_token?, authorization_code?, password?, email?, passkey?}` → `{deleted: true, apple_revoked: true\|false\|null}`. 400 `confirmation_required` (confirm is not exactly `DELETE`), 401 `reauth_failed`, 409 `request_in_flight` (a call is being sent to a provider; retry in about a minute), 429 `rate_limited`. Deletes in one transaction: sessions, devices, passkeys, stored provider keys, grants (tokens die), every request with its payload and response, enrollments (incl. uploaded candidates), OAuth flows, the user row. Developer reports are computed from stored requests, so a deleted account's calls also leave the app's report (nothing is retained). Irreversible |
 **`user.auth_provider`:** every login response (`/v1/auth/apple|google|passkey|password|dev`) returns `user: {id, email, auth_provider}` with `auth_provider` one of `"apple"`, `"google"`, `"password"`, `"dev"` (passkey sign-in returns the account's own), set by the login route that verified the identity. Native should choose the fresh-reauth UI from it (Apple: new Apple sign-in sheet and send `id_token` + `authorization_code`; password: ask for the password; dev: email). It is display/UX only; authorization uses the stored identity (Apple `sub`, operator password account, dev email), never the email text and never links accounts by email. `email` is whatever Apple supplied at first sign-in (possibly a private relay, or the placeholder `{sub}@apple.invalid`); it changes only by changing it with Apple, Keyala has no editable profile. `/v1/auth/dev` refuses any email ending `.invalid`.
 **Deletion durability:** the deletion is recorded as `deleted <user_id> <time>` in `deleted-accounts.log` and fsynced BEFORE the database transaction commits. If that file cannot be written the request fails with `503 deletion_unavailable`, nothing is deleted and the session stays valid (retry later). If the commit itself fails after the record was written, an `undeleted <user_id> <time>` line cancels it. `docs/ops/replay-deletions.sh` uses the last line per id after a restore. Apple revocation runs after the commit, so a refused deletion never revokes Apple access. Backups are NOT erased on deletion; they roll off by retention, and a restore re-applies the recorded deletions.
 Fresh identity, by how the account signs in: any account with a passkey may instead send `passkey` = a `/v1/auth/passkey` body for a fresh `/v1/auth/passkey/options` challenge (must be this account's passkey); Apple accounts send a **fresh Apple `id_token`** (its `sub` must equal the account's, `iat` within 5 minutes, same audience as sign-in); Google accounts the same with a fresh Google `id_token`; password accounts send `password`; dev-login accounts send their `email` (only exists when `KEYALA_DEV_LOGIN=1`). A session token alone never deletes an account.
 Apple revocation: if the app also sends the `authorization_code` from that same Apple sign-in and the operator configured `KEYALA_APPLE_SIGNIN_KEY_P8` (+ `KEYALA_APPLE_SIGNIN_KEY_ID`, team `KEYALA_APPLE_TEAM_ID`), the server exchanges the code at `appleid.apple.com/auth/token` and revokes the refresh token at `/auth/revoke` before deleting; `apple_revoked` is `true`. If not configured or Apple refuses, deletion still completes with `apple_revoked: false` (non-Apple accounts: `null`) and the app should tell the user they can also remove Keyala under Settings > Apple Account > Sign in with Apple. The `.p8` is never in git or logs.
-**Operator switches (not user API):** `KEYALA_PAUSE_UPSTREAM=1`, or the file `PAUSE_UPSTREAM` created next to the database, makes new proxy calls answer `503 upstream_paused` with no reservation, and holds approved-but-unsent requests (still `approved`, sent after unpausing). `GET /v1/status` (public, no secrets) → `{ok, paused, db, version}`; `/healthz` stays `ok`. Consistent backup, restore drill and runbook: `docs/ops/`.
+**Operator switches (not user API):** `KEYALA_PAUSE_UPSTREAM=1`, or the file `PAUSE_UPSTREAM` created next to the database, makes new proxy calls answer `503 upstream_paused` with no reservation, and holds approved-but-unsent requests (still `approved`, sent after unpausing). Disk headroom: with less than
+`KEYALA_MIN_FREE_MB` (default 100, `0` = off) free beside the database, new proxy calls answer `503 storage_low`
+(nothing stored) and in-process backups are skipped with an error line until space is back. `GET /v1/status` (public, no secrets) → `{ok, paused, db, version}`; `/healthz` stays `ok`. Consistent backup, restore drill and runbook: `docs/ops/`.
 `GET /v1/status` (public) -> `{ok, paused, db, version}`, HTTP 503 when the database does not answer. `KEYALA_BACKUP_DIR` (+ `KEYALA_BACKUP_KEEP`, default 7; `KEYALA_BACKUP_INTERVAL_SECS`, default 86400) writes `VACUUM INTO` backups in-process, counted from the newest file. Each deletion appends `deleted <user_id> <time>` (no email) to `deleted-accounts.log` beside the database for restore replay. See docs/ops/.
 
 ### Route OpenAI / Anthropic apps through OpenRouter (optional, per account)

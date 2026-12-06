@@ -1,0 +1,230 @@
+package io.keyala.android
+
+import android.app.Application
+import java.io.IOException
+import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.viewModelScope
+import io.keyala.android.platform.SessionVault
+import io.keyala.android.platform.pushToken
+import io.keyala.android.platform.clearPush
+import io.keyala.android.platform.PushTokens
+import androidx.credentials.exceptions.NoCredentialException
+import androidx.credentials.exceptions.GetCredentialCancellationException
+import androidx.credentials.exceptions.CreateCredentialCancellationException
+import kotlinx.coroutines.*
+import kotlinx.coroutines.flow.*
+import kotlinx.serialization.json.*
+
+@OptIn(kotlinx.coroutines.FlowPreview::class)
+class KeyalaViewModel(application: Application) : AndroidViewModel(application) {
+    val vault = SessionVault(application)
+    var server = MutableStateFlow(vault.server)
+        private set
+    val session = MutableStateFlow(vault.load(server.value))
+    val methods = MutableStateFlow(buildJsonObject {})
+    val me = MutableStateFlow(buildJsonObject {})
+    val requests = MutableStateFlow<List<JsonObject>>(emptyList())
+    val history = MutableStateFlow<List<JsonObject>>(emptyList())
+    val grants = MutableStateFlow<List<JsonObject>>(emptyList())
+    val keys = MutableStateFlow<List<JsonObject>>(emptyList())
+    val passkeys = MutableStateFlow<List<JsonObject>>(emptyList())
+    val preferences = MutableStateFlow(buildJsonObject {})
+    val detail = MutableStateFlow<JsonObject?>(null)
+    val link = MutableStateFlow<ReviewLink?>(null)
+    val preview = MutableStateFlow<JsonObject?>(null)
+    val oauth = MutableStateFlow<JsonObject?>(null)
+    val error = MutableStateFlow<String?>(null)
+    val busy = MutableStateFlow(false)
+    val connected = MutableStateFlow(false)
+    private var generation = 0
+    private var jobs = SupervisorJob()
+    private var foreground = false
+    private var live: Job? = null
+    private var refreshing = false
+    private var flowId: String? = null
+    private val requestSelection = ReviewSelection<String>()
+    private val linkSelection = ReviewSelection<ReviewLink>()
+    val requestRevision get() = requestSelection.revision
+    val linkRevision get() = linkSelection.revision
+    private var pendingRequest: String? = null
+    private var pushCleanup: Job? = null
+    private val api get() = ApiClient(server.value, session.value?.session_token)
+    init {
+        launch { methods.value = api.call("GET", "/v1/auth/methods").jsonObject }; if (session.value != null) refresh()
+        viewModelScope.launch { PushTokens.flow.collect { if (it != null && session.value != null) registerPush() } }
+    }
+    private fun launch(block: suspend () -> Unit) {
+        val epoch = generation
+        viewModelScope.launch(jobs) {
+            try { block() } catch (e: CancellationException) { throw e } catch (e: Exception) {
+                if (epoch == generation && e !is GetCredentialCancellationException && e !is CreateCredentialCancellationException) {
+                    if (e is IOException && e !is ApiException) connected.value = false
+                    if (e is ApiException && e.status == 401 && e.code == "unauthorized" && session.value != null) clearSession()
+                    error.value = if (e is ApiException) e.code.takeIf { it in listOf("reauth_failed", "invalid_key", "request_in_flight", "no_key", "route_changed", "invalid_password") } ?: "http_${e.status}" else if (e is NoCredentialException) "no_credentials" else if (e.message == "google_not_configured") "google_not_configured" else "network_error"
+                }
+            }
+        }
+    }
+    private fun reset() {
+        connected.value = false
+        generation++; jobs.cancel(); jobs = SupervisorJob(); live = null; refreshing = false
+        requests.value = emptyList(); history.value = emptyList(); grants.value = emptyList(); keys.value = emptyList(); passkeys.value = emptyList()
+        requestSelection.select(null); linkSelection.select(null); detail.value = null; preview.value = null; me.value = buildJsonObject {}; preferences.value = buildJsonObject {}; oauth.value = null; flowId = null; busy.value = false; error.value = null
+    }
+    fun changeServer(raw: String) {
+        val origin = runCatching { canonicalOrigin(raw, BuildConfig.DEBUG) }.getOrElse { error.value = "invalid_server"; return }
+        reset(); methods.value = buildJsonObject {}; pendingRequest = null; pushCleanup = viewModelScope.launch { runCatching { clearPush(getApplication()) } }; vault.server = origin; server.value = origin; session.value = vault.load(origin); link.value = null
+        launch { methods.value = api.call("GET", "/v1/auth/methods").jsonObject }; refresh(); registerPush(); startLive()
+    }
+    fun clearSession() {
+        val pendingLink = link.value
+        vault.clear(server.value); reset(); pendingLink?.let { linkSelection.select(it) }; pendingRequest = null; session.value = null; pushCleanup = viewModelScope.launch { runCatching { clearPush(getApplication()) } }; startLive()
+    }
+    fun signIn(kind: String, proof: suspend (ApiClient) -> JsonObject) = action {
+        val response = api.call("POST", "/v1/auth/$kind", proof(api))
+        val value = wireJson.decodeFromJsonElement<StoredSession>(response)
+        if (response.jsonObject.text("scope") == "web") {
+            runCatching { ApiClient(server.value, value.session_token).call("POST", "/v1/me/logout") }
+            throw ApiException(403, "web_session_not_allowed", "")
+        }
+        vault.save(server.value, value); session.value = value
+        refresh(); registerPush(); startLive(); loadLink(); pendingRequest?.let(::showRequest)
+    }
+    fun action(block: suspend () -> Unit) {
+        if (busy.value) return
+        busy.value = true
+        val epoch = generation
+        launch { try { block() } finally { if (epoch == generation) busy.value = false } }
+    }
+    fun refresh() {
+        if (session.value == null || refreshing) return
+        refreshing = true
+        val epoch = generation
+        launch {
+            try {
+                val client = api
+                coroutineScope {
+                    val pending = async { client.call("GET", "/v1/me/requests?status=pending&limit=100").objects() }
+                    val past = async { client.call("GET", "/v1/me/requests?limit=50").objects() }
+                    val apps = async { client.call("GET", "/v1/me/grants").objects() }
+                    val stored = async { client.call("GET", "/v1/me/keys").objects() }
+                    val account = async { client.call("GET", "/v1/me").jsonObject }
+                    val prefs = async { client.call("GET", "/v1/me/preferences").jsonObject }
+                    val credentials = async { client.call("GET", "/v1/me/passkeys").objects() }
+                    val results = listOf(pending.await(), past.await(), apps.await(), stored.await(), credentials.await())
+                    val user = account.await(); val preference = prefs.await()
+                    if (epoch != generation) return@coroutineScope
+                    connected.value = true
+                    requests.value = results[0]; history.value = (results[1] + history.value).distinctBy { it.text("id") }; grants.value = results[2]; keys.value = results[3]; passkeys.value = results[4]; me.value = user; preferences.value = preference
+                }
+                detail.value?.text("id")?.let { id -> val revision = requestRevision; val result = client.call("GET", "/v1/me/requests/$id").jsonObject; if (requestSelection.matches(id, revision)) detail.value = result }
+                if (link.value != null) loadLink()
+                flowId?.let { oauth.value = client.call("GET", "/v1/me/oauth/openrouter/flows/$it").jsonObject }
+            } finally { if (epoch == generation) refreshing = false }
+        }
+    }
+    fun moreHistory() = action {
+        val cursor = history.value.lastOrNull()?.text("id") ?: return@action
+        val more = api.call("GET", "/v1/me/requests?limit=50&before_id=$cursor").objects()
+        history.value = (history.value + more).distinctBy { it.text("id") }
+    }
+    fun showRequest(id: String) {
+        if (!Regex("[A-Za-z0-9_-]{1,128}").matches(id)) return
+        pendingRequest = id
+        if (session.value == null) return
+        val revision = requestSelection.select(id)
+        detail.value = null
+        launch { val result = api.call("GET", "/v1/me/requests/$id").jsonObject; if (requestSelection.matches(id, revision)) { detail.value = result; pendingRequest = null } }
+    }
+    fun closeRequest() { requestSelection.select(null); detail.value = null; pendingRequest = null }
+    fun receive(raw: String) {
+        if (raw.startsWith("keyala://oauth/openrouter")) { refresh(); return }
+        val parsed = reviewLink(raw, server.value) ?: run { error.value = "invalid_link"; return }
+        linkSelection.select(parsed); link.value = parsed; preview.value = null; loadLink()
+    }
+    fun code(value: String) = receive("keyala://connect/${value.trim().uppercase()}")
+    private fun linkPath(value: ReviewLink): String = "/v1/me/${if (value.kind == "login") "web-login" else value.kind}/${value.id}"
+    fun loadLink() {
+        val selected = link.value ?: return
+        if (session.value == null) return
+        val revision = linkRevision
+        launch { val result = api.call("GET", linkPath(selected)).jsonObject; if (linkSelection.matches(selected, revision)) preview.value = result }
+    }
+    fun closeLink() { linkSelection.select(null); link.value = null; preview.value = null }
+    fun decideLink(selected: ReviewLink, revision: Int, decision: String, policy: JsonObject, verify: suspend () -> Boolean, billingVendor: String? = null) = action {
+        if (!connected.value) { error.value = "network_error"; return@action }
+        if (!linkSelection.matches(selected, revision)) return@action
+        val shown = preview.value ?: return@action
+        if (decision in listOf("approve", "confirm", "claim") && !verify()) return@action
+        currentCoroutineContext().ensureActive()
+        if (!connected.value || !linkSelection.matches(selected, revision)) return@action
+        val body = if (selected.kind == "connect" && decision == "approve") buildJsonObject { put("policy", policy); put("billing_vendor", billingVendor ?: shown.text("billing_vendor").ifBlank { shown.text("vendor") }) } else buildJsonObject {}
+        val result = api.call("POST", "${linkPath(selected)}/$decision", body)
+        if (linkSelection.matches(selected, revision)) {
+            if (selected.kind == "enroll" && decision == "claim") preview.value = result.jsonObject else closeLink()
+        }
+        refresh()
+    }
+    fun requestDecision(id: String, revision: Int, approve: Boolean, policy: JsonObject?, verify: suspend () -> Boolean) = action {
+        if (!connected.value) { error.value = "network_error"; return@action }
+        if (!requestSelection.matches(id, revision)) return@action
+        if (approve && !verify()) return@action
+        currentCoroutineContext().ensureActive()
+        if (!connected.value || !requestSelection.matches(id, revision)) return@action
+        val body = buildJsonObject { if (policy != null) put("policy", policy) }
+        val result = api.call("POST", "/v1/me/requests/${id}/${if (approve) "approve" else "deny"}", body).jsonObject
+        if (requestSelection.matches(id, revision)) detail.value = result
+        refresh()
+    }
+    fun mutate(method: String, path: String, body: JsonObject? = null, verify: suspend () -> Boolean = { true }) = action {
+        if (!verify()) return@action
+        currentCoroutineContext().ensureActive()
+        api.call(method, path, body); refresh()
+    }
+    fun startOAuth(open: (String) -> Unit) = action {
+        val result = api.call("POST", "/v1/me/oauth/openrouter").jsonObject
+        val url = java.net.URI(result.text("auth_url"))
+        require(url.scheme == "https" || (BuildConfig.DEBUG && result.text("auth_url").startsWith(server.value + "/")))
+        flowId = result.text("flow_id"); oauth.value = result; open(result.text("auth_url"))
+    }
+    fun cancelOAuth() = action {
+        flowId?.let { oauth.value = api.call("POST", "/v1/me/oauth/openrouter/flows/$it/cancel").jsonObject }; refresh()
+    }
+    fun logout() = action {
+        val failure = runCatching { api.call("POST", "/v1/me/logout") }.exceptionOrNull()
+        if (failure is CancellationException) throw failure
+        closeLink(); clearSession()
+        if (failure != null && !(failure is ApiException && failure.status == 401)) error.value = "logout_unconfirmed"
+    }
+    fun deleteAccount(proof: suspend (ApiClient) -> JsonObject) = action {
+        val body = buildJsonObject { put("confirm", "DELETE"); proof(api).forEach { (k, v) -> put(k, v) } }
+        api.call("POST", "/v1/me/delete", body); closeLink(); clearSession()
+    }
+    fun addPasskey(proof: suspend (ApiClient) -> JsonObject, create: suspend (JsonObject) -> JsonObject) = action {
+        val options = api.call("POST", "/v1/me/passkeys/register/options", proof(api)).jsonObject
+        api.call("POST", "/v1/me/passkeys/register", create(options)); refresh()
+    }
+    fun setForeground(active: Boolean) { foreground = active; if (active) { refresh(); registerPush(); startLive() } else { live?.cancel(); live = null } }
+    fun registerPush() {
+        if (session.value == null) return
+        launch {
+            pushCleanup?.join()
+            val token = runCatching { pushToken(getApplication()) }.getOrNull() ?: return@launch
+            if (session.value != null) runCatching { api.call("POST", "/v1/me/devices", json("fcm_token" to token)) }
+        }
+    }
+    private fun startLive() {
+        live?.cancel()
+        if (!foreground || session.value == null) return
+        live = viewModelScope.launch(jobs) {
+            while (isActive) {
+                coroutineScope {
+                    val sse = launch { try { api.events().debounce(400).collect { refresh() } } catch (_: IOException) {} }
+                    repeat(6) { delay(5000); refresh() }
+                    sse.cancel()
+                }
+            }
+        }
+    }
+    override fun onCleared() { jobs.cancel() }
+}

@@ -4,12 +4,14 @@ mod apple;
 mod console;
 mod coupons;
 mod enroll;
+pub mod fcm;
 mod oauth;
 mod ops;
 mod passkey;
 mod plaza;
 pub mod pricing;
 mod proxy;
+mod push;
 mod routes;
 
 use aes_gcm::{
@@ -57,6 +59,8 @@ pub struct Config {
     /// Apple signing keys; overridable (KEYALA_APPLE_JWKS_URL) so tests can serve their own
     pub apple_jwks_url: String,
     pub apns: Option<apns::ApnsCfg>,
+    /// FCM HTTP v1 push for Android (KEYALA_FCM_SERVICE_ACCOUNT_JSON, optional KEYALA_FCM_PROJECT_ID). None = no Android push.
+    pub fcm: Option<fcm::FcmCfg>,
     /// Google OAuth client IDs accepted as ID-token audience (KEYALA_GOOGLE_CLIENT_IDS, comma
     /// separated: iOS, Android, web). Empty = Google sign-in off (404).
     pub google_client_ids: Vec<String>,
@@ -90,6 +94,9 @@ pub struct Config {
     pub backup_dir: Option<std::path::PathBuf>,
     pub backup_keep: usize,
     pub backup_interval: Duration,
+    /// Disk headroom (KEYALA_MIN_FREE_MB, default 100, 0 = off): below it beside the database, new proxy calls
+    /// answer 503 storage_low and backups are skipped, before SQLite or a backup runs out of space half way.
+    pub min_free_mb: u64,
     /// Coupon notification email (KEYALA_RESEND_API_KEY + KEYALA_EMAIL_FROM). The endpoint is fixed to
     /// https://api.resend.com/emails; nothing configurable can point it elsewhere. Unset = email off.
     pub resend_api_key: Option<String>,
@@ -207,6 +214,7 @@ impl Config {
             apple_jwks_url: env("KEYALA_APPLE_JWKS_URL")
                 .unwrap_or_else(|| "https://appleid.apple.com/auth/keys".into()),
             apns: apns::ApnsCfg::from_env(&env),
+            fcm: fcm::FcmCfg::from_env(&env)?,
             apple_signin_key: match (
                 env("KEYALA_APPLE_SIGNIN_KEY_ID"),
                 env("KEYALA_APPLE_SIGNIN_KEY_P8"),
@@ -230,6 +238,9 @@ impl Config {
                     .filter(|s| *s >= 1)
                     .unwrap_or(86_400),
             ),
+            min_free_mb: env("KEYALA_MIN_FREE_MB")
+                .and_then(|v| v.parse().ok())
+                .unwrap_or(100),
             resend_api_key: env("KEYALA_RESEND_API_KEY"),
             email_from: env("KEYALA_EMAIL_FROM")
                 .filter(|f| f.len() <= 200 && !f.contains(['\r', '\n'])),
@@ -290,6 +301,7 @@ pub struct Inner {
     pub jwks: apple::JwksCache,
     pub google_jwks: apple::JwksCache,
     pub apns_jwt: apns::JwtCache,
+    pub fcm_token: fcm::TokenCache,
     /// the mock mail transport (KEYALA_EMAIL_MOCK=1): records attempts, scripts provider statuses
     pub mail_mock: std::sync::Mutex<MailMock>,
 }
@@ -332,6 +344,7 @@ pub async fn build_state(cfg: Config) -> Result<AppState, Box<dyn std::error::Er
         jwks: Default::default(),
         google_jwks: Default::default(),
         apns_jwt: Default::default(),
+        fcm_token: Default::default(),
         mail_mock: Default::default(),
     });
     coupons::startup(&state).await?;
@@ -348,7 +361,12 @@ pub async fn build_state(cfg: Config) -> Result<AppState, Box<dyn std::error::Er
             .execute(&state.db).await?;
     }
     if state.cfg.apns.is_none() {
-        tracing::info!("APNs not configured (KEYALA_APNS_*): push notifications are disabled");
+        tracing::info!("APNs not configured (KEYALA_APNS_*): iOS push notifications are disabled");
+    }
+    if state.cfg.fcm.is_none() {
+        tracing::info!(
+            "FCM not configured (KEYALA_FCM_*): Android push notifications are disabled"
+        );
     }
     // approved but never claimed = never sent, so sending is safe.
     let ids: Vec<String> = sqlx::query_scalar("SELECT id FROM requests WHERE status='approved'")
@@ -388,8 +406,49 @@ async fn cors(req: Request, next: Next) -> Response {
     h.insert("access-control-allow-origin", HeaderValue::from_static("*"));
     h.insert(
         "access-control-expose-headers",
-        HeaderValue::from_static("x-keyala-request-id"),
+        HeaderValue::from_static("x-keyala-request-id, x-request-id"),
     );
+    r
+}
+
+/// The `type` of an API error response, left on the response for the access log.
+#[derive(Clone, Copy)]
+struct ErrType(&'static str);
+
+/// One `event=http` line per request and `X-Request-Id` on every response. Only values the server chose are
+/// written: the route template (never the path, which carries connect codes, enroll/login ids, OAuth state),
+/// a known method, the status and the error type. No user id, address or header: join through the request id.
+async fn access_log(req: Request, next: Next) -> Response {
+    let route = req
+        .extensions()
+        .get::<axum::extract::MatchedPath>()
+        .map(|m| m.as_str().to_owned());
+    if route.as_deref() == Some("/healthz") {
+        return next.run(req).await;
+    }
+    let method = match *req.method() {
+        Method::GET => "GET",
+        Method::POST => "POST",
+        Method::PUT => "PUT",
+        Method::PATCH => "PATCH",
+        Method::DELETE => "DELETE",
+        Method::OPTIONS => "OPTIONS",
+        Method::HEAD => "HEAD",
+        _ => "other",
+    };
+    let id = rand_b64(9);
+    let t = std::time::Instant::now();
+    let mut r = next.run(req).await;
+    tracing::info!(
+        "event=http id={id} method={method} route={} status={} error={} ms={}",
+        route.as_deref().unwrap_or("unmatched"),
+        r.status().as_u16(),
+        r.extensions().get::<ErrType>().map_or("-", |e| e.0),
+        t.elapsed().as_millis()
+    );
+    if let Ok(v) = HeaderValue::from_str(&id) {
+        r.headers_mut().insert("x-request-id", v);
+    }
     r
 }
 
@@ -534,6 +593,7 @@ pub fn router(state: AppState) -> Router {
         .route("/v1/me/requests/{id}/approve", post(proxy::approve_request))
         .route("/v1/me/requests/{id}/deny", post(proxy::deny_request))
         .route("/v1/me/events", get(events))
+        .layer(middleware::from_fn(access_log))
         .with_state(state)
 }
 
@@ -551,11 +611,13 @@ pub fn bad(msg: impl Into<String>) -> ApiError {
 }
 impl IntoResponse for ApiError {
     fn into_response(self) -> Response {
-        (
+        let mut r = (
             self.0,
             Json(json!({"error": {"type": self.1, "message": self.2}})),
         )
-            .into_response()
+            .into_response();
+        r.extensions_mut().insert(ErrType(self.1));
+        r
     }
 }
 impl From<sqlx::Error> for ApiError {
@@ -569,8 +631,42 @@ impl From<sqlx::Error> for ApiError {
                 return api(503, "data_key_unreadable", "stored data cannot be decrypted with this server's key; the operator has been alerted");
             }
         }
-        tracing::error!("db error: {e}");
+        tracing::error!("db error: {}", db_reason(&e));
         api(500, "internal", "internal error")
+    }
+}
+
+/// A database error as a bounded reason for logs: the kind and SQLite's numeric code, never the error text
+/// (a decode or constraint message can quote stored values).
+pub fn db_reason(e: &sqlx::Error) -> String {
+    match e {
+        sqlx::Error::Database(d) => format!(
+            "database code={}",
+            d.code()
+                .filter(|c| !c.is_empty() && c.bytes().all(|b| b.is_ascii_digit()))
+                .as_deref()
+                .unwrap_or("-")
+        ),
+        sqlx::Error::RowNotFound => "row_not_found".into(),
+        sqlx::Error::PoolTimedOut => "pool_timed_out".into(),
+        sqlx::Error::PoolClosed => "pool_closed".into(),
+        sqlx::Error::Io(e) => format!("io {:?}", e.kind()),
+        sqlx::Error::Configuration(_) => "configuration".into(),
+        sqlx::Error::ColumnDecode { .. } | sqlx::Error::Decode(_) => "decode".into(),
+        _ => "other".into(),
+    }
+}
+
+/// A network error as a bounded reason for logs (reqwest's text can carry the URL).
+pub(crate) fn net_reason(e: &reqwest::Error) -> &'static str {
+    if e.is_timeout() {
+        "timeout"
+    } else if e.is_connect() {
+        "connect"
+    } else if e.is_body() || e.is_decode() {
+        "body"
+    } else {
+        "request"
     }
 }
 

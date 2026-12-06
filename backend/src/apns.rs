@@ -1,6 +1,7 @@
 //! APNs push (token-based auth, HTTP/2). No-op when not configured.
 //! Privacy: pushes never contain prompt text. By default they are fully generic (nothing about the
 //! app, vendor, model or spend on the lock screen); KEYALA_APNS_DETAILED=1 adds app/vendor/model/estimate.
+use crate::push::{forget, Target, GENERIC_BODY, GENERIC_TITLE};
 use crate::*;
 use jsonwebtoken::{encode, Algorithm, EncodingKey, Header};
 use std::time::Instant;
@@ -58,8 +59,8 @@ fn jwt(s: &AppState, cfg: &ApnsCfg) -> Option<String> {
             *c = Some((Instant::now(), j.clone()));
             Some(j)
         }
-        Err(e) => {
-            tracing::error!("APNs provider token: {e}");
+        Err(_) => {
+            tracing::error!("APNs provider token could not be signed");
             None
         }
     }
@@ -75,99 +76,89 @@ pub fn alert_payload(
     let (title, body) = if cfg.detailed {
         (title, body)
     } else {
-        ("Keyala", "Open Keyala to review a request")
+        (GENERIC_TITLE, GENERIC_BODY)
     };
     json!({"aps": {"alert": {"title": title, "body": body}, "sound": "default", "category": category}, extra.0: extra.1})
 }
 
-/// Fire-and-forget to all of the user's devices.
-pub fn send(s: &AppState, user_id: &str, payload: Value) {
-    let Some(cfg) = s.cfg.apns.clone() else {
+/// One attempt per device (the caller already filtered to live sessions). A dead token (410, or 400
+/// BadDeviceToken / DeviceTokenNotForTopic) is removed, but only the registration this send used.
+pub async fn deliver(s: &AppState, cfg: &ApnsCfg, targets: &[Target], payload: &Value) {
+    if targets.is_empty() {
         return;
-    };
-    let (s, user_id) = (s.clone(), user_id.to_string());
-    tokio::spawn(async move {
-        let tokens: Vec<String> =
-            sqlx::query_scalar("SELECT apns_token FROM devices WHERE user_id=?")
-                .bind(&user_id)
-                .fetch_all(&s.db)
-                .await
-                .unwrap_or_default();
-        let Some(jwt) = jwt(&s, &cfg) else { return };
-        for t in tokens {
-            let r = s
-                .http
-                .post(format!("{}/3/device/{t}", cfg.host()))
-                .timeout(Duration::from_secs(10))
-                .header("authorization", format!("bearer {jwt}"))
-                .header("apns-topic", &cfg.topic)
-                .header("apns-push-type", "alert")
-                .header("apns-priority", "10")
-                .header("content-type", "application/json")
-                .body(payload.to_string())
-                .send()
-                .await;
-            match r {
-                Ok(r) if r.status().is_success() => {}
-                Ok(r) => {
-                    let code = r.status().as_u16();
-                    let body = r.text().await.unwrap_or_default();
-                    // dead tokens: 410 Unregistered, or 400 BadDeviceToken / DeviceTokenNotForTopic
-                    if code == 410
-                        || (code == 400
-                            && (body.contains("BadDeviceToken")
-                                || body.contains("DeviceTokenNotForTopic")))
-                    {
-                        let _ = sqlx::query("DELETE FROM devices WHERE apns_token=?")
-                            .bind(&t)
-                            .execute(&s.db)
-                            .await;
-                    } else {
-                        tracing::warn!("APNs rejected push: {code} {body}");
-                    }
+    }
+    let Some(jwt) = jwt(s, cfg) else { return };
+    for t in targets {
+        let r = s
+            .http
+            .post(format!("{}/3/device/{}", cfg.host(), t.token))
+            .timeout(Duration::from_secs(10))
+            .header("authorization", format!("bearer {jwt}"))
+            .header("apns-topic", &cfg.topic)
+            .header("apns-push-type", "alert")
+            .header("apns-priority", "10")
+            .header("content-type", "application/json")
+            .body(payload.to_string())
+            .send()
+            .await;
+        match r {
+            Ok(r) if r.status().is_success() => {}
+            Ok(r) => {
+                let code = r.status().as_u16();
+                let why = reason(&r.text().await.unwrap_or_default());
+                if code == 410
+                    || (code == 400 && matches!(why, "BadDeviceToken" | "DeviceTokenNotForTopic"))
+                {
+                    forget(s, t).await;
+                } else {
+                    tracing::warn!("APNs rejected push: {code} {why}");
                 }
-                Err(e) => tracing::warn!("APNs error: {}", e.without_url()),
             }
+            Err(e) => tracing::warn!("APNs error: {}", crate::net_reason(&e)),
         }
-    });
-}
-
-pub async fn request_created(s: &AppState, id: &str) {
-    if s.cfg.apns.is_none() {
-        return;
-    }
-    if let (Ok(Some(r)), Some(cfg)) = (request_row(s, id).await, s.cfg.apns.as_ref()) {
-        let title = format!("{} wants to use your {} key", r.app_name(), r.vendor);
-        let body = format!("{} - est. ${:.2}", r.model, usd(r.estimated_micro));
-        send(
-            s,
-            &r.user_id,
-            alert_payload(cfg, "KEYALA_REQUEST", &title, &body, ("request_id", &r.id)),
-        );
     }
 }
 
-pub async fn spend_alert(s: &AppState, grant_id: &str) {
-    if let (Ok(Some(g)), Some(cfg)) = (
-        sqlx::query_as::<_, GrantRow>(&format!("{GRANT_SELECT} WHERE g.id=?"))
-            .bind(grant_id)
-            .fetch_optional(&s.db)
-            .await,
-        s.cfg.apns.as_ref(),
-    ) {
-        let title = format!("{} passed your daily spend alert", g.app_name_str());
-        send(
-            s,
-            &g.user_id,
-            alert_payload(
-                cfg,
-                "KEYALA_ALERT",
-                &title,
-                "Daily spend alert reached",
-                ("grant_id", &g.id),
-            ),
-        );
-    }
+/// APNs' documented `reason` values. Anything else is `other`: provider text never reaches the log.
+const REASONS: &[&str] = &[
+    "BadCollapseId",
+    "BadDeviceToken",
+    "BadExpirationDate",
+    "BadMessageId",
+    "BadPriority",
+    "BadTopic",
+    "DeviceTokenNotForTopic",
+    "DuplicateHeaders",
+    "IdleTimeout",
+    "InvalidPushType",
+    "MissingDeviceToken",
+    "MissingTopic",
+    "PayloadEmpty",
+    "TopicDisallowed",
+    "BadCertificate",
+    "BadCertificateEnvironment",
+    "ExpiredProviderToken",
+    "Forbidden",
+    "InvalidProviderToken",
+    "MissingProviderToken",
+    "UnrelatedKeyIdInToken",
+    "BadEnvironmentKeyIdInToken",
+    "BadPath",
+    "MethodNotAllowed",
+    "ExpiredToken",
+    "Unregistered",
+    "PayloadTooLarge",
+    "TooManyProviderTokenUpdates",
+    "TooManyRequests",
+    "InternalServerError",
+    "ServiceUnavailable",
+    "Shutdown",
+];
+
+fn reason(body: &str) -> &'static str {
+    let v: Value = serde_json::from_str(body).unwrap_or_default();
+    let r = v["reason"].as_str().unwrap_or_default();
+    REASONS.iter().copied().find(|k| *k == r).unwrap_or("other")
 }
 
 #[cfg(test)]
@@ -232,6 +223,13 @@ mod tests {
             "Demo wants to use your openai key"
         );
         assert_eq!(d["aps"]["alert"]["body"], "gpt-4o - est. $0.01");
+    }
+
+    #[test]
+    fn rejection_reasons_are_known_values_only() {
+        assert_eq!(reason(r#"{"reason":"BadDeviceToken"}"#), "BadDeviceToken");
+        assert_eq!(reason(r#"{"reason":"sk-LEAKED secret text"}"#), "other");
+        assert_eq!(reason("<html>sk-LEAKED</html>"), "other");
     }
 
     #[test]
