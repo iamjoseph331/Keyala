@@ -16,7 +16,7 @@ class ApiException(val status: Int, val code: String, message: String) : IOExcep
 class ApiClient(origin: String, private val token: String? = null, private val http: OkHttpClient = client) {
     val origin = canonicalOrigin(origin, BuildConfig.DEBUG)
     suspend fun call(method: String, path: String, body: JsonObject? = null): JsonElement {
-        require(path.startsWith("/v1/") && !path.contains("..") && !path.contains("#") && !path.contains("\\"))
+        require(path.startsWith("/v1/") && !path.substringBefore('?').contains("..") && !path.contains("#") && !path.contains("\\"))
         val request = Request.Builder().url(origin + path).header("Accept", "application/json")
         token?.let { request.header("Authorization", "Bearer $it") }
         request.method(method, if (method in listOf("POST", "PUT", "PATCH")) (body ?: buildJsonObject {}).toString().toRequestBody("application/json".toMediaType()) else null)
@@ -36,6 +36,35 @@ class ApiClient(origin: String, private val token: String? = null, private val h
                             }
                             if (continuation.isActive) continuation.resume(value)
                         } catch (e: Exception) { if (continuation.isActive) continuation.resumeWithException(e) }
+                    }
+                }
+            })
+        }
+    }
+    suspend fun download(path: String, mime: String): ByteArray {
+        require(Regex("/v1/me/statements/[A-Za-z0-9_-]+/files/(pdf|csv)").matches(path))
+        val request = Request.Builder().url(origin + path).header("Accept", mime)
+        token?.let { request.header("Authorization", "Bearer $it") }
+        return suspendCancellableCoroutine { continuation ->
+            val call = http.newCall(request.build())
+            continuation.invokeOnCancellation { call.cancel() }
+            call.enqueue(object : Callback {
+                override fun onFailure(call: Call, e: IOException) {
+                    if (continuation.isActive) continuation.resumeWithException(e)
+                }
+                override fun onResponse(call: Call, response: Response) {
+                    response.use {
+                        try {
+                            if (!it.isSuccessful) throw ApiException(it.code, "", "HTTP ${it.code}")
+                            val body = it.body ?: throw IOException("Missing file")
+                            if (body.contentType()?.let { type -> "${type.type}/${type.subtype}" } != mime) {
+                                throw IOException("Unexpected file type")
+                            }
+                            val bytes = body.bytes()
+                            if (continuation.isActive) continuation.resume(bytes)
+                        } catch (e: Exception) {
+                            if (continuation.isActive) continuation.resumeWithException(e)
+                        }
                     }
                 }
             })
