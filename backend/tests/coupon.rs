@@ -39,6 +39,7 @@ fn cfg(email_mock: bool) -> (Config, std::path::PathBuf) {
             backup_dir: None,
             backup_keep: 7,
             backup_interval: Duration::from_secs(86_400),
+            min_free_mb: 100,
             resend_api_key: None,
             email_from: None,
             email_mock,

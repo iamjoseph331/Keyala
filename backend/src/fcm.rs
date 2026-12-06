@@ -129,7 +129,7 @@ async fn access_token(s: &AppState, cfg: &FcmCfg) -> Option<String> {
             return None;
         }
         Err(e) => {
-            tracing::warn!("FCM token endpoint error: {}", e.without_url());
+            tracing::warn!("FCM token endpoint error: {}", crate::net_reason(&e));
             return None;
         }
     };
@@ -163,13 +163,27 @@ fn cache_for(expires_in: u64) -> Duration {
     Duration::from_secs(expires_in.min(3600).saturating_sub(120))
 }
 
-/// `error.details[].errorCode` of an FCM error body (`UNREGISTERED`, `INVALID_ARGUMENT`, ...).
-fn error_code(body: &str) -> Option<String> {
+/// FCM's documented errorCode values.
+const CODES: &[&str] = &[
+    "UNSPECIFIED_ERROR",
+    "INVALID_ARGUMENT",
+    "UNREGISTERED",
+    "SENDER_ID_MISMATCH",
+    "QUOTA_EXCEEDED",
+    "UNAVAILABLE",
+    "INTERNAL",
+    "THIRD_PARTY_AUTH_ERROR",
+];
+
+/// `error.details[].errorCode` of an FCM error body (`UNREGISTERED`, `INVALID_ARGUMENT`, ...), or `other` for a
+/// value FCM does not document: provider text never reaches the log.
+fn error_code(body: &str) -> Option<&'static str> {
     let v: Value = serde_json::from_str(body).ok()?;
-    v["error"]["details"]
+    let c = v["error"]["details"]
         .as_array()?
         .iter()
-        .find_map(|d| d["errorCode"].as_str().map(String::from))
+        .find_map(|d| d["errorCode"].as_str())?;
+    Some(CODES.iter().copied().find(|k| *k == c).unwrap_or("other"))
 }
 
 /// One attempt per device. A token FCM reports as UNREGISTERED is removed, but only the registration this
@@ -205,20 +219,17 @@ pub async fn deliver(
             Ok(r) => {
                 let code = r.status().as_u16();
                 let reason = error_code(&r.text().await.unwrap_or_default());
-                if reason.as_deref() == Some("UNREGISTERED") {
+                if reason == Some("UNREGISTERED") {
                     forget(s, t).await;
                 } else {
                     if code == 401 {
                         // the access token was refused: drop it so the next push signs in again
                         *s.fcm_token.lock().await = None;
                     }
-                    tracing::warn!(
-                        "FCM rejected push: {code} {}",
-                        reason.as_deref().unwrap_or("-")
-                    );
+                    tracing::warn!("FCM rejected push: {code} {}", reason.unwrap_or("-"));
                 }
             }
-            Err(e) => tracing::warn!("FCM error: {}", e.without_url()),
+            Err(e) => tracing::warn!("FCM error: {}", crate::net_reason(&e)),
         }
     }
 }
@@ -288,7 +299,9 @@ mod tests {
     #[test]
     fn error_codes_are_read_from_details() {
         let body = r#"{"error":{"code":404,"status":"NOT_FOUND","details":[{"@type":"x","errorCode":"UNREGISTERED"}]}}"#;
-        assert_eq!(error_code(body).as_deref(), Some("UNREGISTERED"));
+        assert_eq!(error_code(body), Some("UNREGISTERED"));
+        let hostile = r#"{"error":{"details":[{"errorCode":"sk-LEAKED secret text"}]}}"#;
+        assert_eq!(error_code(hostile), Some("other"));
         assert_eq!(error_code(r#"{"error":{"status":"INTERNAL"}}"#), None);
         assert_eq!(error_code("not json"), None);
     }

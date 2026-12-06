@@ -31,6 +31,7 @@ fn extra() -> Config {
         backup_dir: None,
         backup_keep: 7,
         backup_interval: Duration::from_secs(86_400),
+        min_free_mb: 100,
         resend_api_key: None,
         email_from: None,
         email_mock: false,
@@ -75,7 +76,35 @@ fn test_cfg() -> Config {
     }
 }
 
+/// Every server log line of this test binary, at the production level (info), so the log test can check what all
+/// of these flows wrote. Installed by the first `serve`.
+#[derive(Clone, Default)]
+struct Captured(std::sync::Arc<std::sync::Mutex<Vec<u8>>>);
+impl std::io::Write for Captured {
+    fn write(&mut self, b: &[u8]) -> std::io::Result<usize> {
+        self.0.lock().unwrap().extend_from_slice(b);
+        Ok(b.len())
+    }
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+static LOGS: std::sync::OnceLock<Captured> = std::sync::OnceLock::new();
+fn logs() -> &'static Captured {
+    LOGS.get_or_init(|| {
+        let c = Captured::default();
+        let w = c.clone();
+        let _ = tracing_subscriber::fmt()
+            .with_writer(move || w.clone())
+            .with_ansi(false)
+            .with_max_level(tracing::Level::INFO)
+            .try_init();
+        c
+    })
+}
+
 async fn serve(cfg: Config) -> (String, Client, AppState) {
+    logs();
     let state = build_state(cfg).await.unwrap();
     let app = router(state.clone());
     let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
@@ -1872,7 +1901,7 @@ async fn public_client_connect_and_cors() {
     assert_eq!(r.headers()["access-control-allow-origin"], "*");
     assert_eq!(
         r.headers()["access-control-expose-headers"],
-        "x-keyala-request-id"
+        "x-keyala-request-id, x-request-id"
     );
     // preflight on developer routes; none on user routes
     let pre = |p: &str| {
@@ -3128,6 +3157,30 @@ async fn pause_env_flag_blocks_proxy() {
     );
 }
 
+/// The restore-time replay (docs/ops/replay-deletions.sh) must name every table that points at a user, as
+/// delete_account does, so an account deleted after a backup stays deleted after a restore. Found from the schema.
+#[tokio::test]
+async fn replay_script_names_every_table_that_points_at_a_user() {
+    let (_, _, state) = server().await;
+    let tables: Vec<String> = sqlx::query_scalar("SELECT DISTINCT m.name FROM sqlite_master m, pragma_table_info(m.name) p WHERE m.type='table' AND (p.name='user_id' OR p.name LIKE '%\\_user\\_id' ESCAPE '\\')").fetch_all(&state.db).await.unwrap();
+    assert!(tables.len() >= 10, "schema query found {tables:?}");
+    let script = std::fs::read_to_string(
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../docs/ops/replay-deletions.sh"),
+    )
+    .unwrap();
+    let words: std::collections::HashSet<&str> = script
+        .split(|c: char| !(c.is_ascii_alphanumeric() || c == '_'))
+        .collect();
+    let missing: Vec<&String> = tables
+        .iter()
+        .filter(|t| !words.contains(t.as_str()))
+        .collect();
+    assert!(
+        missing.is_empty(),
+        "replay-deletions.sh does not handle {missing:?}"
+    );
+}
+
 /// every table that has a user_id column, found from the schema so a future table is caught
 async fn user_tables(t: &T) -> Vec<String> {
     sqlx::query_scalar("SELECT m.name FROM sqlite_master m, pragma_table_info(m.name) p WHERE m.type='table' AND p.name='user_id'").fetch_all(&t.state.db).await.unwrap()
@@ -3573,6 +3626,47 @@ async fn in_process_backup_runs_prunes_and_is_a_database() {
             0o600
         );
     }
+}
+
+/// Under KEYALA_MIN_FREE_MB free beside the database: new calls answer 503 storage_low (no request row) and backups
+/// are skipped. Here the headroom asked for (1 EiB) is more than any disk has.
+#[tokio::test]
+async fn low_disk_refuses_new_calls_and_skips_backups() {
+    let dir = std::env::temp_dir().join(format!("mk-bk-{}", keyala_server::rand_b64(6)));
+    let (base, c, state) = serve(Config {
+        min_free_mb: 1 << 40,
+        backup_dir: Some(dir.clone()),
+        backup_interval: Duration::from_secs(1),
+        ..test_cfg()
+    })
+    .await;
+    let sess = dev_session(&c, &base, "a@b.co").await;
+    let t = T {
+        base,
+        c,
+        sess,
+        state,
+    };
+    t.user_put(
+        "/v1/me/keys/openai",
+        json!({"api_key": "sk-test-SECRET1234"}),
+    )
+    .await;
+    let tok = t.grant("openai", json!({"mode": "trust"})).await;
+    let r = t.chat(&tok, 0, msg()).await;
+    assert_eq!(r.status(), 503);
+    assert_eq!(json_of(r).await["error"]["type"], "storage_low");
+    let n: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM requests")
+        .fetch_one(&t.state.db)
+        .await
+        .unwrap();
+    assert_eq!(n, 0);
+    tokio::time::sleep(Duration::from_millis(1500)).await;
+    assert_eq!(
+        std::fs::read_dir(&dir).map(|d| d.count()).unwrap_or(0),
+        0,
+        "no backup written"
+    );
 }
 
 #[tokio::test]
@@ -4275,6 +4369,56 @@ async fn plaintext_rows_from_before_encryption_are_sealed_at_startup() {
         .unwrap();
     assert!(row.payload.contains("LEGACY-PLAIN"));
     assert!(row.response.unwrap().contains("LEGACY-RESP"));
+}
+
+/// The purge drops body_hash (an unsalted hash can confirm a guessed prompt) but keeps idem_key: a repeat with the
+/// same key after 30 days still gets the original request and is never sent again, whatever its body.
+#[tokio::test]
+async fn idempotency_key_outlives_the_content_purge_without_the_body_hash() {
+    let t = T::new().await;
+    let tok = t.grant("openai", json!({"mode": "trust"})).await;
+    let send = |body: Value| {
+        t.c.post(format!("{}/v1/openai/chat/completions", t.base))
+            .bearer_auth(&tok)
+            .header("Idempotency-Key", "job-42")
+            .json(&body)
+            .send()
+    };
+    let r = send(msg()).await.unwrap();
+    assert_eq!(r.status(), 200);
+    let rid = r.headers()["x-keyala-request-id"]
+        .to_str()
+        .unwrap()
+        .to_string();
+    let old = chrono_days_ago(keyala_server::RETENTION_DAYS + 1);
+    sqlx::query("UPDATE requests SET completed_at=?, decided_at=?, created_at=?")
+        .bind(&old)
+        .bind(&old)
+        .bind(&old)
+        .execute(&t.state.db)
+        .await
+        .unwrap();
+    assert_eq!(
+        keyala_server::purge_expired_content(&t.state)
+            .await
+            .unwrap(),
+        1
+    );
+    let (hash, key): (Option<String>, Option<String>) =
+        sqlx::query_as("SELECT body_hash, idem_key FROM requests WHERE id=?")
+            .bind(&rid)
+            .fetch_one(&t.state.db)
+            .await
+            .unwrap();
+    assert_eq!(hash, None);
+    assert_eq!(key.as_deref(), Some("job-42"));
+    let r = send(secret_msg("A-DIFFERENT-BODY")).await.unwrap();
+    assert_eq!(r.headers()["x-keyala-request-id"], rid.as_str());
+    let n: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM requests")
+        .fetch_one(&t.state.db)
+        .await
+        .unwrap();
+    assert_eq!(n, 1, "nothing new created or sent");
 }
 
 #[tokio::test]
@@ -7038,6 +7182,122 @@ async fn fcm_server(cfg: keyala_server::fcm::FcmCfg) -> T {
         200
     );
     t
+}
+
+/// What the server logs (every flow in this binary, captured at the production level, info) holds no grant token,
+/// app secret, provider key, email, session, connect code, push token or prompt, nor a rejected model name, an
+/// unmatched path or query, an unknown method or a hostile provider error body. Route templates are there.
+#[tokio::test]
+async fn logs_hold_no_secrets_content_or_provider_text() {
+    let m = fcm_mock(decide(|_| -> Fut {
+        Box::pin(async {
+            (500, json!({"error": {"code": 500, "message": "LOGLEAK-FCM-TEXT", "details": [{"errorCode": "LOGLEAK-FCM-CODE"}]}}))
+        })
+    }))
+    .await;
+    let t = fcm_server(m.cfg.clone()).await;
+    assert_eq!(
+        reg(&t, &t.sess, json!({"fcm_token": FCM_A})).await.status(),
+        204
+    );
+    let app = json_of(
+        t.c.post(format!("{}/v1/apps", t.base))
+            .json(&json!({"name": "Demo"}))
+            .send()
+            .await
+            .unwrap(),
+    )
+    .await;
+    let secret = app["app_secret"].as_str().unwrap().to_string();
+    let conn = json_of(
+        t.c.post(format!("{}/v1/connect", t.base))
+            .bearer_auth(&secret)
+            .json(&json!({"vendor": "openai"}))
+            .send()
+            .await
+            .unwrap(),
+    )
+    .await;
+    let code = conn["connect_code"].as_str().unwrap().to_string();
+    assert_eq!(
+        t.c.get(format!("{}/connect/{code}", t.base))
+            .send()
+            .await
+            .unwrap()
+            .status(),
+        200
+    );
+    t.user_get(&format!("/v1/me/connect/{code}")).await;
+    t.user_post(
+        &format!("/v1/me/connect/{code}/approve"),
+        json!({"policy": {"mode": "ask"}}),
+    )
+    .await;
+    let p = json_of(
+        t.c.get(format!("{}/v1/connect/{code}", t.base))
+            .bearer_auth(&secret)
+            .send()
+            .await
+            .unwrap(),
+    )
+    .await;
+    let tok = p["grant_token"].as_str().unwrap().to_string();
+    assert_eq!(
+        t.chat(&tok, 0, secret_msg("PROMPT-LOGLEAK-77"))
+            .await
+            .status(),
+        202
+    );
+    wait_pushes(&m, 1).await;
+    let bad = t
+        .chat(&tok, 0, json!({"model": "LOGLEAK-MODEL", "messages": [{"role": "user", "content": "x"}], "max_tokens": 5}))
+        .await;
+    assert_eq!(bad.status(), 400);
+    let r =
+        t.c.get(format!("{}/nope/LOGLEAK-PATH?state=LOGLEAK-QUERY", t.base))
+            .send()
+            .await
+            .unwrap();
+    assert_eq!(r.status(), 404);
+    assert!(r.headers().contains_key("x-request-id"));
+    t.c.request(
+        reqwest::Method::from_bytes(b"LOGLEAK").unwrap(),
+        format!("{}/v1/status", t.base),
+    )
+    .send()
+    .await
+    .unwrap();
+    t.c.get(format!("{}/healthz", t.base)).send().await.unwrap();
+    tokio::time::sleep(Duration::from_millis(300)).await;
+
+    let out = String::from_utf8(logs().0.lock().unwrap().clone()).unwrap();
+    for want in [
+        "event=http",
+        "route=/connect/{code} status=200",
+        "route=/v1/openai/chat/completions status=202",
+        "route=/v1/openai/chat/completions status=400 error=",
+        "route=unmatched status=404",
+        "method=other",
+        "FCM rejected push: 500 other",
+    ] {
+        assert!(out.contains(want), "missing {want:?} in logs:\n{out}");
+    }
+    assert!(
+        !out.contains("route=/healthz"),
+        "health checks are not logged"
+    );
+    for leak in [
+        "LOGLEAK",
+        secret.as_str(),
+        code.as_str(),
+        tok.as_str(),
+        t.sess.as_str(),
+        "sk-test-SECRET1234",
+        "a@b.co",
+        FCM_A,
+    ] {
+        assert!(!out.contains(leak), "{leak:?} reached the logs:\n{out}");
+    }
 }
 
 #[tokio::test]

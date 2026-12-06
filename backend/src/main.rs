@@ -15,7 +15,11 @@ async fn main() {
         tracing::warn!("KEYALA_VENDOR_MOCK=1: upstream calls are faked");
     }
     let app = build_app(cfg).await.unwrap_or_else(|e| {
-        eprintln!("startup error: {e}");
+        // database errors as a bounded reason (their text can quote stored values); the rest are our own messages
+        match e.downcast_ref::<sqlx::Error>() {
+            Some(d) => eprintln!("startup error: {}", keyala_server::db_reason(d)),
+            None => eprintln!("startup error: {e}"),
+        }
         std::process::exit(1);
     });
     let port = std::env::var("PORT")

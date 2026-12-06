@@ -27,6 +27,40 @@ pub fn paused(s: &AppState) -> bool {
     s.cfg.pause_upstream || db_dir(&s.cfg).is_some_and(|d| d.join("PAUSE_UPSTREAM").exists())
 }
 
+/// Bytes free for an unprivileged writer on the filesystem holding `dir`; None where unknown (the guard is then off).
+#[cfg(unix)]
+#[allow(clippy::useless_conversion)] // statvfs field widths differ between Linux and macOS
+fn free_bytes(dir: &std::path::Path) -> Option<u64> {
+    use std::os::unix::ffi::OsStrExt;
+    let path = std::ffi::CString::new(dir.as_os_str().as_bytes()).ok()?;
+    // SAFETY: statvfs only writes into `st`; `path` is NUL-terminated and outlives the call.
+    let mut st: libc::statvfs = unsafe { std::mem::zeroed() };
+    (unsafe { libc::statvfs(path.as_ptr(), &mut st) } == 0)
+        .then(|| u64::from(st.f_bavail).saturating_mul(u64::from(st.f_frsize)))
+}
+#[cfg(not(unix))]
+fn free_bytes(_: &std::path::Path) -> Option<u64> {
+    None
+}
+
+/// Less than KEYALA_MIN_FREE_MB free beside the database. One error line when it starts, one info line when it ends.
+pub fn storage_low(s: &AppState) -> bool {
+    use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
+    static LOW: AtomicBool = AtomicBool::new(false);
+    let low = s.cfg.min_free_mb > 0
+        && db_dir(&s.cfg)
+            .and_then(|d| free_bytes(&d))
+            .is_some_and(|f| f < s.cfg.min_free_mb.saturating_mul(1 << 20));
+    if LOW.swap(low, Relaxed) != low {
+        if low {
+            tracing::error!("storage_low: under KEYALA_MIN_FREE_MB free beside the database; new calls are refused");
+        } else {
+            tracing::info!("storage ok again: new calls are accepted");
+        }
+    }
+    low
+}
+
 pub async fn status(State(s): State<AppState>) -> (StatusCode, Json<Value>) {
     let db = sqlx::query("SELECT 1").execute(&s.db).await.is_ok();
     let code = if db {
@@ -371,7 +405,7 @@ pub async fn delete_account(
     // nothing is deleted (503), so a restore can never resurrect an account we told the user was gone.
     // If the commit itself then fails, an `undeleted` line cancels the tombstone.
     tombstone(&s, "deleted", &u).map_err(|e| {
-        tracing::error!("deletion tombstone failed, account kept: {e}");
+        tracing::error!("deletion tombstone failed, account kept: {:?}", e.kind());
         api(
             503,
             "deletion_unavailable",
@@ -416,7 +450,22 @@ fn backups(dir: &std::path::Path) -> Vec<PathBuf> {
 }
 
 async fn backup_once(s: &AppState, dir: &std::path::Path) -> Result<PathBuf, String> {
-    std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
+    std::fs::create_dir_all(dir).map_err(|e| format!("io {:?}", e.kind()))?;
+    // a copy needs the database's size on top of the headroom; skip rather than fill the disk
+    if s.cfg.min_free_mb > 0 {
+        let size: i64 = sqlx::query_scalar(
+            "SELECT page_count * page_size FROM pragma_page_count(), pragma_page_size()",
+        )
+        .fetch_one(&s.db)
+        .await
+        .map_err(|e| crate::db_reason(&e))?;
+        let need = (size.max(0) as u64).saturating_add(s.cfg.min_free_mb.saturating_mul(1 << 20));
+        if free_bytes(dir).is_some_and(|f| f < need) {
+            return Err(
+                "storage_low: not enough free space for a copy plus KEYALA_MIN_FREE_MB".into(),
+            );
+        }
+    }
     let path = dir.join(format!(
         "masterkey-{}.db",
         chrono::Utc::now().format("%Y%m%dT%H%M%S%3fZ")
@@ -425,7 +474,7 @@ async fn backup_once(s: &AppState, dir: &std::path::Path) -> Result<PathBuf, Str
         .bind(path.to_string_lossy().to_string())
         .execute(&s.db)
         .await
-        .map_err(|e| e.to_string())?;
+        .map_err(|e| crate::db_reason(&e))?;
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;

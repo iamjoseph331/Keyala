@@ -59,8 +59,8 @@ fn jwt(s: &AppState, cfg: &ApnsCfg) -> Option<String> {
             *c = Some((Instant::now(), j.clone()));
             Some(j)
         }
-        Err(e) => {
-            tracing::error!("APNs provider token: {e}");
+        Err(_) => {
+            tracing::error!("APNs provider token could not be signed");
             None
         }
     }
@@ -105,20 +105,60 @@ pub async fn deliver(s: &AppState, cfg: &ApnsCfg, targets: &[Target], payload: &
             Ok(r) if r.status().is_success() => {}
             Ok(r) => {
                 let code = r.status().as_u16();
-                let body = r.text().await.unwrap_or_default();
+                let why = reason(&r.text().await.unwrap_or_default());
                 if code == 410
-                    || (code == 400
-                        && (body.contains("BadDeviceToken")
-                            || body.contains("DeviceTokenNotForTopic")))
+                    || (code == 400 && matches!(why, "BadDeviceToken" | "DeviceTokenNotForTopic"))
                 {
                     forget(s, t).await;
                 } else {
-                    tracing::warn!("APNs rejected push: {code} {body}");
+                    tracing::warn!("APNs rejected push: {code} {why}");
                 }
             }
-            Err(e) => tracing::warn!("APNs error: {}", e.without_url()),
+            Err(e) => tracing::warn!("APNs error: {}", crate::net_reason(&e)),
         }
     }
+}
+
+/// APNs' documented `reason` values. Anything else is `other`: provider text never reaches the log.
+const REASONS: &[&str] = &[
+    "BadCollapseId",
+    "BadDeviceToken",
+    "BadExpirationDate",
+    "BadMessageId",
+    "BadPriority",
+    "BadTopic",
+    "DeviceTokenNotForTopic",
+    "DuplicateHeaders",
+    "IdleTimeout",
+    "InvalidPushType",
+    "MissingDeviceToken",
+    "MissingTopic",
+    "PayloadEmpty",
+    "TopicDisallowed",
+    "BadCertificate",
+    "BadCertificateEnvironment",
+    "ExpiredProviderToken",
+    "Forbidden",
+    "InvalidProviderToken",
+    "MissingProviderToken",
+    "UnrelatedKeyIdInToken",
+    "BadEnvironmentKeyIdInToken",
+    "BadPath",
+    "MethodNotAllowed",
+    "ExpiredToken",
+    "Unregistered",
+    "PayloadTooLarge",
+    "TooManyProviderTokenUpdates",
+    "TooManyRequests",
+    "InternalServerError",
+    "ServiceUnavailable",
+    "Shutdown",
+];
+
+fn reason(body: &str) -> &'static str {
+    let v: Value = serde_json::from_str(body).unwrap_or_default();
+    let r = v["reason"].as_str().unwrap_or_default();
+    REASONS.iter().copied().find(|k| *k == r).unwrap_or("other")
 }
 
 #[cfg(test)]
@@ -183,6 +223,13 @@ mod tests {
             "Demo wants to use your openai key"
         );
         assert_eq!(d["aps"]["alert"]["body"], "gpt-4o - est. $0.01");
+    }
+
+    #[test]
+    fn rejection_reasons_are_known_values_only() {
+        assert_eq!(reason(r#"{"reason":"BadDeviceToken"}"#), "BadDeviceToken");
+        assert_eq!(reason(r#"{"reason":"sk-LEAKED secret text"}"#), "other");
+        assert_eq!(reason("<html>sk-LEAKED</html>"), "other");
     }
 
     #[test]

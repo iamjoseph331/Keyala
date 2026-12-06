@@ -1012,6 +1012,7 @@ dependencies = [
  "chrono",
  "ciborium",
  "jsonwebtoken",
+ "libc",
  "qrcode",
  "rand 0.8.8",
  "reqwest",
