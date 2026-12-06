@@ -7634,6 +7634,11 @@ async fn ops_stats_are_operator_only_aggregates() {
     assert_eq!(get(Some(t.sess.clone())).await.status(), 404);
     assert_eq!(me_of(&t, &t.sess).await["operator"], false);
     assert_eq!(me_of(&t, &op).await["operator"], true);
+    // the console shows this so an operator can find their own entry, Plaza on or off
+    let me = me_of(&t, &op).await;
+    assert_eq!(me["stable_id"], "google:op-sub");
+    assert_eq!(me["plaza_review_id"], Value::Null);
+    assert_eq!(me_of(&t, &t.sess).await["stable_id"], Value::Null);
     let stats = || async { json_of(get(Some(op.clone())).await).await };
     let v = stats().await;
     assert_eq!(v["users"]["total"], 2);

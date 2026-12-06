@@ -339,7 +339,7 @@ user; -> `{has_password:true}`), `DELETE /v1/me/password` (-> `{has_password:fal
 - `GET /v1/plaza` (public, `Access-Control-Allow-Origin: *`, `no-store`) -> `[{name, homepage}]`, newest approval first, max 200.
 - `GET /v1/me/apps` and `PUT` responses gain `plaza` (`null|"pending"|"approved"|"rejected"`); `GET /v1/me` gains `plaza_enabled`
   and `plaza_reviewer` (booleans), and `plaza_review_id` (the caller's own identity string above, or `null` when Plaza is off or the
-  account has none, e.g. dev login). The console shows it with a copy button while Plaza is on. No other field changes.
+  account has none, e.g. dev login). The console shows the same value as `stable_id` (see Operator dashboard). No other field changes.
 - `POST /v1/me/apps/{id}/plaza` -> `{status:"pending"}`. Owner only (else 404). The app needs an https homepage naming a public DNS
   host, as the WHATWG URL parser (`reqwest::Url`) reads it: valid port, no credentials, no IP in any spelling,
   no `localhost`/`.local`-style suffixes, no whitespace, control, backslash or `<>"'` characters, max 300 chars; Unicode paths and
@@ -373,8 +373,9 @@ Apple revocation: if the app also sends the `authorization_code` from that same 
 `KEYALA_MIN_FREE_MB` (default 100, `0` = off) free beside the database, new proxy calls answer `503 storage_low`
 (nothing stored) and in-process backups are skipped with an error line until space is back. `GET /v1/status` (public, no secrets) → `{ok, paused, db, version}`; `/healthz` stays `ok`. Consistent backup, restore drill and runbook: `docs/ops/`.
 **Operator dashboard (not user API):** `KEYALA_OPERATORS` lists stable identities in the `KEYALA_PLAZA_REVIEWERS` format
-(`google:<sub>`, `apple:<sub>`, `password:<operator username>`); empty = nobody. `GET /v1/me` gains `operator` (boolean) and
-the console shows an Ops tab when it is true. `GET /v1/ops/stats` (session, phone or web) answers operators only; anyone else
+(`google:<sub>`, `apple:<sub>`, `password:<operator username>`); empty = nobody. `GET /v1/me` gains `operator` (boolean; the console shows an Ops tab
+when it is true) and `stable_id` (the caller's own identity in that format whether or not Plaza is on, `null` for dev login;
+the console's Apps tab shows it with a copy button so an operator or reviewer can find their own entry). `GET /v1/ops/stats` (session, phone or web) answers operators only; anyone else
 gets the same `404 not_found` as an unknown route. It returns aggregates only, never an email, id, key or content:
 `{at, users:{total,new_24h,new_7d,with_ios_device,with_android_device}, online_5m, active:{"24h","7d"},
 requests:{"24h":{status:n},"7d":{status:n}}, apps, grants_active, keys, coupons:{batches_open,claimed},

@@ -38,7 +38,7 @@ const T = { en: {
   plazaConsent: 'I build this app, and Keyala may show its name and homepage publicly.', plazaSubmit: 'Submit for review',
   plazaListedWarn: 'This app is in Plaza. Changing its name or homepage takes it off Plaza until it is reviewed again. Allowed origins can change freely.',
   saveLeave: 'Save and leave Plaza',
-  plazaId: 'Your Plaza reviewer ID (add to KEYALA_PLAZA_REVIEWERS)', plazaTitle: 'Plaza review', plazaNone: 'Nothing here.', approve: 'Approve', reject: 'Reject', takeDown: 'Take down', openSite: 'Open site ↗',
+  stableId: 'Your stable ID (for KEYALA_OPERATORS or KEYALA_PLAZA_REVIEWERS)', plazaTitle: 'Plaza review', plazaNone: 'Nothing here.', approve: 'Approve', reject: 'Reject', takeDown: 'Take down', openSite: 'Open site ↗',
   plazaTabs: { pending: 'Pending', approved: 'Listed', rejected: 'Rejected' }, reload: 'Reload',
   plazaStale: 'This app changed since you loaded the list. Nothing was decided. Reload to review the new name or homepage.',
   plazaCheckTitle: 'Before approving, check', plazaCheck: ['The site opens and really uses Keyala', 'The name is not misleading or impersonating someone (look at the bold domain)', 'Nothing harmful, adult or scammy on the homepage'],
@@ -397,8 +397,8 @@ async function appsView(body, who) {
   const tips = h('div', { class: 'card tip' }, h('h3', {}, L.tipsTitle), h('ul', {}, L.tips.map(t => h('li', {}, t))));
   body.append(err, notice, h('h2', {}, L.myApps), list, h('div', { class: 'cols' }, create, h('div', { class: 'stack' }, claim, tips)), rep);
   if (who && who.plaza_reviewer) plazaReview(body);
-  if (who && who.plaza_review_id) body.append(h('details', { class: 'card' }, h('summary', {}, L.plazaId), h('p', {}, h('code', {}, who.plaza_review_id), ' ',
-    h('button', { onclick: ev => { navigator.clipboard.writeText(who.plaza_review_id).then(() => { ev.target.textContent = L.copied; }); } }, L.copy))));
+  if (who && who.stable_id) body.append(h('details', { class: 'card' }, h('summary', {}, L.stableId), h('p', {}, h('code', {}, who.stable_id), ' ',
+    h('button', { onclick: ev => { navigator.clipboard.writeText(who.stable_id).then(() => { ev.target.textContent = L.copied; }); } }, L.copy))));
   async function plaza(a) {
     err.textContent = '';
     if (!a.plaza || a.plaza === 'rejected') {
