@@ -94,7 +94,7 @@ const C = {
     preview: 'What people see on their iPhone', sponsor: '{app} sponsors you', credit: 'AI credit, valid {n} days after claiming', onlyFor: 'Only for {app}', claimBy: 'Claim by',
     cost: 'Cost estimate', perShort: 'Per coupon', maxClaims: 'People who can claim', fee: 'Keyala fee', cap: 'Budget cap',
     costNote: 'Your provider bills the real usage to your account. Credit nobody uses is never charged.',
-    claimedOf: '{a} / {b} claimed', perEach: '{v} each', validShort: 'valid {n} days after claiming',
+    claimedOf: '{a} claimed · {b} left', perEach: '{v} each', validShort: 'valid {n} days after claiming',
     state: { active: 'Active', full: 'Fully claimed', closed: 'Claims closed', stopped: 'Stopped', revoked: 'Revoked' },
     link: 'Claim page', qr: 'Claim QR code', downloadQr: 'Download QR', copy: 'Copy', copied: 'Copied', copyFailed: 'Could not copy the link.',
     revoke: 'Revoke batch', revokeAsk: 'Revoke this batch? Unused balances return, waiting calls are denied and the key is wiped.',
@@ -114,7 +114,7 @@ const C = {
     preview: '使用者在 iPhone 上會看到', sponsor: '{app} 贊助你', credit: 'AI 試用額度 · 領取後 {n} 天內有效', onlyFor: '只能用在 {app}', claimBy: '領取期限',
     cost: '成本試算', perShort: '每張', maxClaims: '最多領取人數', fee: 'Keyala 手續費', cap: '預算上限',
     costNote: '由供應商依實際用量向你的帳戶收費。沒人使用的額度不會被收費。',
-    claimedOf: '已領 {a} / {b} 張', perEach: '每張 {v}', validShort: '領取後 {n} 天有效',
+    claimedOf: '已領 {a} 張 · 剩 {b} 張', perEach: '每張 {v}', validShort: '領取後 {n} 天有效',
     state: { active: '進行中', full: '已領完', closed: '已截止領取', stopped: '已停止', revoked: '已撤銷' },
     link: '領取頁面', qr: '領取用 QR 碼', downloadQr: '下載 QR', copy: '複製', copied: '已複製', copyFailed: '無法複製連結。',
     revoke: '撤銷批次', revokeAsk: '撤銷此批次？未用餘額會退回，等待中的呼叫會被拒絕，金鑰會被清除。',
@@ -134,7 +134,7 @@ const C = {
     preview: 'iPhone での表示', sponsor: '{app} からのプレゼント', credit: 'AI クレジット · 受け取りから {n} 日間有効', onlyFor: '{app} 専用', claimBy: '受け取り期限',
     cost: '費用の見積もり', perShort: '1枚あたり', maxClaims: '受け取れる人数', fee: 'Keyala 手数料', cap: '予算上限',
     costNote: 'プロバイダが実際の利用分をあなたのアカウントに請求します。使われなかったクレジットは請求されません。',
-    claimedOf: '{a} / {b} 枚受け取り済み', perEach: '1枚 {v}', validShort: '受け取りから {n} 日間有効',
+    claimedOf: '{a} 枚受け取り済み · 残り {b} 枚', perEach: '1枚 {v}', validShort: '受け取りから {n} 日間有効',
     state: { active: '受付中', full: '受け取り終了', closed: '期限切れ', stopped: '停止', revoked: '取り消し済み' },
     link: '受け取りページ', qr: '受け取り用 QR コード', downloadQr: 'QR をダウンロード', copy: 'コピー', copied: 'コピーしました', copyFailed: 'リンクをコピーできませんでした。',
     revoke: 'バッチを取り消す', revokeAsk: 'このバッチを取り消しますか？未使用の残高は戻り、待機中の呼び出しは拒否され、キーは消去されます。',
@@ -448,7 +448,7 @@ async function appsView(body, who) {
         const st = couponState(x);
         return h('button', { class: 'bitem', 'aria-current': x.id === b.id ? 'true' : null, onclick: () => manage(x) },
           h('span', { class: 'bline' }, h('b', { class: 'mono' }, x.coupon_code), h('span', { class: 'st st-' + st }, CL.state[st])),
-          h('span', { class: 'muted' }, vendorName(x.vendor) + ' · ' + fill(CL.claimedOf, { a: x.claimed, b: couponSlots(x) })));
+          h('span', { class: 'muted' }, vendorName(x.vendor) + ' · ' + fill(CL.claimedOf, { a: x.claimed, b: couponSlotsOf(x.available_usd, x.per_coupon_usd) })));
       }));
       const out = h('div', { class: 'stack', 'aria-live': 'polite' });
       const v = draw(h('div', { class: 'cpanes' }, list, h('div', { class: 'stack' }, batchCard(b), out)));
@@ -582,7 +582,6 @@ async function appsView(body, who) {
 const fill = (s, o) => s.replace(/\{(\w+)\}/g, (_, k) => String(o[k]));
 const vendorName = v => ({ openai: 'OpenAI', anthropic: 'Anthropic', openrouter: 'OpenRouter' })[v] || v;
 const couponSlotsOf = (total, per) => Math.floor(total / per + 1e-9);
-const couponSlots = b => couponSlotsOf(b.total_usd, b.per_coupon_usd);
 function couponState(b) {
   if (b.revoked_at) return 'revoked';
   if (b.stopped_at) return 'stopped';
