@@ -136,7 +136,8 @@ const errType = (j) => j?.error?.type || j?.error?.code || '';
 // a coupon error then shows its type and status. A 200 creates a code that simply expires.
 async function precheck() {
   const body = { app_id: $('app').value.trim(), vendor: $('vendor').value };
-  if ($('coupon').value) body.coupon_code = $('coupon').value;
+  if (coupon()) body.coupon_code = coupon();
+  if (coupon() && !/^KC-[A-Za-z0-9_-]{22}$/.test(coupon())) { log('Pre-check', 'bad code', 'Sending ' + JSON.stringify(coupon()) + ': a code is KC- plus 22 letters, digits, - or _. Check for a different dash or a hidden character.', 'bad'); }
   let r, j;
   try { r = await fetch(server() + '/v1/connect', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }); j = await r.json().catch(() => ({})); }
   catch (e) { log('Pre-check', 'unreachable', String(e), 'bad'); return false; }
@@ -144,6 +145,9 @@ async function precheck() {
   log('Pre-check POST /v1/connect', r.status + ' ok', 'The app, origin and coupon were accepted. Opening the pairing dialog…', 'ok');
   return true;
 }
+
+// copy-paste can bring spaces or line breaks (the claim URL wraps); the code itself is matched exactly
+function coupon() { $('coupon').value = $('coupon').value.replace(/\s+/g, ''); return $('coupon').value; }
 
 let sdkFor = null;
 function loadSdk() {
@@ -165,7 +169,7 @@ $('connect').onclick = async () => {
     if (!(await precheck())) return;
     await loadSdk();
     const opts = { app: $('app').value.trim(), vendor: $('vendor').value, server: server() };
-    if ($('coupon').value) opts.coupon = $('coupon').value;
+    if (coupon()) opts.coupon = coupon();
     const g = await window.Keyala.connect(opts);
     setGrant({ token: g.grant_token, coupon: $('coupon').value || null });
     log('Connect', 'approved', 'Grant received' + ($('coupon').value ? ' for the coupon.' : ' for your own key.'), 'ok');
