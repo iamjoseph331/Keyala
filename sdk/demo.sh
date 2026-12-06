@@ -39,9 +39,9 @@ if [[ $READY != 1 ]] || ! kill -0 "$SERVER" 2>/dev/null; then
 fi
 
 SESS=$(curl -s "$B/v1/auth/dev" -d '{"email":"demo@keyala.dev"}' | jq -r .session_token)
-curl -s -o /dev/null -X PUT "$B/v1/me/keys/openai" -H "Authorization: Bearer $SESS" -d '{"api_key":"sk-FAKE-demo-key-0000"}'
-curl -s -o /dev/null -X PUT "$B/v1/me/keys/anthropic" -H "Authorization: Bearer $SESS" -d '{"api_key":"sk-ant-FAKE-demo-key-0000"}'
-curl -s -o /dev/null -X PUT "$B/v1/me/keys/openrouter" -H "Authorization: Bearer $SESS" -d '{"api_key":"sk-or-v1-FAKE-demo-key-0000"}'
+curl -s -o /dev/null -X POST "$B/v1/me/keys" -H "Authorization: Bearer $SESS" -d '{"vendor":"openai","name":"Demo openai","api_key":"sk-FAKE-demo-key-0000"}'
+curl -s -o /dev/null -X POST "$B/v1/me/keys" -H "Authorization: Bearer $SESS" -d '{"vendor":"anthropic","name":"Demo anthropic","api_key":"sk-ant-FAKE-demo-key-0000"}'
+curl -s -o /dev/null -X POST "$B/v1/me/keys" -H "Authorization: Bearer $SESS" -d '{"vendor":"openrouter","name":"Demo openrouter","api_key":"sk-or-v1-FAKE-demo-key-0000"}'
 APP=$(curl -s "$B/v1/apps" -d '{"name":"Chat with your key"}' | jq -r .app_secret)
 
 cat <<EOF

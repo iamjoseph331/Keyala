@@ -5,6 +5,7 @@ mod console;
 mod coupons;
 mod enroll;
 pub mod fcm;
+mod keys;
 mod oauth;
 mod ops;
 mod passkey;
@@ -13,6 +14,8 @@ pub mod pricing;
 mod proxy;
 mod push;
 mod routes;
+mod statements;
+mod usage;
 
 use aes_gcm::{
     aead::{Aead, AeadCore, KeyInit, OsRng, Payload},
@@ -331,6 +334,8 @@ pub async fn build_state(cfg: Config) -> Result<AppState, Box<dyn std::error::Er
         .connect_with(opts)
         .await?;
     sqlx::migrate!("./migrations").run(&db).await?;
+    // one transaction: every old (user, vendor) key becomes a keys row with its own id, or nothing changes
+    keys::migrate_legacy_keys(&db, &cfg.master_key).await?;
     // a crash mid-send means we cannot know whether the vendor got it: never retry.
     sqlx::query("UPDATE requests SET status='uncertain' WHERE status='sending'")
         .execute(&db)
@@ -355,6 +360,7 @@ pub async fn build_state(cfg: Config) -> Result<AppState, Box<dyn std::error::Er
     coupons::startup(&state).await?;
     // retention first (nothing to encrypt that is due anyway), then encrypt rows written before 0013
     proxy::purge_expired_content(&state).await?;
+    statements::sweep(&state).await?;
     if encrypt_legacy_requests(&state).await? > 0 {
         // one-time: rewrite the file so the old plaintext pages are gone too
         sqlx::query("VACUUM").execute(&state.db).await?;
@@ -473,6 +479,7 @@ pub fn router(state: AppState) -> Router {
         .route("/v1/app/report", get(app_report))
         .route("/connect/{code}/qr.svg", get(enroll::connect_qr))
         .route("/v1/plaza", get(plaza::list))
+        .route("/v1/providers", get(keys::providers))
         .layer(middleware::from_fn(cors));
     Router::new()
         .merge(developer)
@@ -583,8 +590,25 @@ pub fn router(state: AppState) -> Router {
         .route("/examples/", get(plaza::page))
         .route("/examples/plaza.js", get(plaza::script))
         .route("/v1/me/preferences", get(get_prefs).patch(patch_prefs))
-        .route("/v1/me/keys", get(list_keys))
-        .route("/v1/me/keys/{vendor}", put(put_key).delete(delete_key))
+        .route("/v1/me/keys", get(keys::list).post(keys::create))
+        .route("/v1/me/keys/{id}", patch(keys::patch).delete(keys::remove))
+        .route("/v1/me/keys/{id}/secret", put(keys::replace_secret))
+        .route("/v1/me/keys/{id}/check", post(keys::check))
+        .route("/v1/me/grants/{id}/key", put(rebind_grant_key))
+        .route("/v1/me/usage", get(usage::usage))
+        .route("/v1/me/statements/options", get(statements::options))
+        .route(
+            "/v1/me/statements",
+            get(statements::list).post(statements::create),
+        )
+        .route(
+            "/v1/me/statements/{id}",
+            get(statements::get).delete(statements::remove),
+        )
+        .route(
+            "/v1/me/statements/{id}/files/{format}",
+            get(statements::file),
+        )
         .route("/v1/me/devices", post(add_device))
         .route("/v1/me/connect/{code}", get(preview_connect))
         .route("/v1/me/connect/{code}/approve", post(approve_connect))
@@ -729,13 +753,16 @@ pub fn usd(micro: i64) -> f64 {
 }
 
 pub fn encrypt(master: &[u8; 32], aad: &str, plain: &str) -> (Vec<u8>, Vec<u8>) {
+    encrypt_bytes(master, aad, plain.as_bytes())
+}
+pub fn encrypt_bytes(master: &[u8; 32], aad: &str, plain: &[u8]) -> (Vec<u8>, Vec<u8>) {
     let c = Aes256Gcm::new(Key::<Aes256Gcm>::from_slice(master));
     let nonce = Aes256Gcm::generate_nonce(&mut OsRng);
     let ct = c
         .encrypt(
             &nonce,
             Payload {
-                msg: plain.as_bytes(),
+                msg: plain,
                 aad: aad.as_bytes(),
             },
         )
@@ -743,27 +770,32 @@ pub fn encrypt(master: &[u8; 32], aad: &str, plain: &str) -> (Vec<u8>, Vec<u8>) 
     (ct, nonce.to_vec())
 }
 pub fn decrypt(master: &[u8; 32], aad: &str, ct: &[u8], nonce: &[u8]) -> Option<String> {
+    String::from_utf8(decrypt_bytes(master, aad, ct, nonce)?).ok()
+}
+pub fn decrypt_bytes(master: &[u8; 32], aad: &str, ct: &[u8], nonce: &[u8]) -> Option<Vec<u8>> {
     if nonce.len() != 12 {
         return None;
     }
     let c = Aes256Gcm::new(Key::<Aes256Gcm>::from_slice(master));
-    let p = c
-        .decrypt(
-            Nonce::from_slice(nonce),
-            Payload {
-                msg: ct,
-                aad: aad.as_bytes(),
-            },
-        )
-        .ok()?;
-    String::from_utf8(p).ok()
+    c.decrypt(
+        Nonce::from_slice(nonce),
+        Payload {
+            msg: ct,
+            aad: aad.as_bytes(),
+        },
+    )
+    .ok()
 }
 /// AAD of a coupon batch's dedicated key: bound to the batch and its vendor, never to a user.
 pub fn batch_key_aad(batch: &str, vendor: &str) -> String {
     format!("batch|{batch}|{vendor}")
 }
-/// AAD binds a ciphertext to its (user, vendor) row.
-pub fn key_aad(user: &str, vendor: &str) -> String {
+/// AAD binds a key ciphertext to its (user, vendor, key id) row.
+pub fn key_aad(user: &str, vendor: &str, key_id: &str) -> String {
+    format!("{user}|{vendor}|{key_id}")
+}
+/// AAD of the single-key-per-vendor ciphertexts written before migration 0021 (moved by `migrate_legacy_keys`).
+pub fn legacy_key_aad(user: &str, vendor: &str) -> String {
     format!("{user}|{vendor}")
 }
 
@@ -1099,8 +1131,30 @@ macro_rules! coupon_json_sql {
     };
 }
 
-pub const GRANT_SELECT: &str = concat!("SELECT g.id, g.user_id, g.app_id, g.vendor, COALESCE(g.billing_vendor, g.vendor) AS billing_vendor, g.mode, g.remaining_count, g.remaining_micro, g.alert_micro, g.expires_at, g.created_at, g.last_used_at, g.spent_micro, g.request_count, g.coupon_id, a.name AS app_name, a.homepage AS app_homepage, a.icon_url AS app_icon_url, ", coupon_json_sql!(), " AS coupon_json FROM grants g JOIN apps a ON a.id=g.app_id LEFT JOIN coupons c ON c.id=g.coupon_id LEFT JOIN coupon_batches b ON b.id=c.batch_id");
-pub const REQUEST_SELECT: &str = concat!("SELECT r.id, r.grant_id, r.user_id, r.app_id, r.vendor, COALESCE(r.billing_vendor, r.vendor) AS billing_vendor, r.upstream_model, r.model, r.endpoint, r.status, r.estimated_micro, r.actual_micro, r.reserved_micro, r.reserved_count, r.policy_gen, r.payload, r.response, r.http_status, r.purged, r.created_at, r.decided_at, r.completed_at, r.coupon_id, a.name AS app_name, a.homepage AS app_homepage, a.icon_url AS app_icon_url, ", coupon_json_sql!(), " AS coupon_json FROM requests r JOIN apps a ON a.id=r.app_id LEFT JOIN coupons c ON c.id=r.coupon_id LEFT JOIN coupon_batches b ON b.id=c.batch_id");
+/// JSON of a `KeyLabel` for the keys alias `$a`: survives removal of the key (`removed: true`). NULL = no key.
+#[macro_export]
+macro_rules! key_label_sql {
+    ($a:literal) => {
+        concat!(
+            "CASE WHEN ",
+            $a,
+            ".id IS NULL THEN NULL ELSE json_object('id', ",
+            $a,
+            ".id, 'name', ",
+            $a,
+            ".name, 'vendor', ",
+            $a,
+            ".vendor, 'last4', ",
+            $a,
+            ".last4, 'removed', json(CASE WHEN ",
+            $a,
+            ".status='removed' THEN 'true' ELSE 'false' END)) END"
+        )
+    };
+}
+
+pub const GRANT_SELECT: &str = concat!("SELECT g.id, g.user_id, g.app_id, g.vendor, COALESCE(g.billing_vendor, g.vendor) AS billing_vendor, g.mode, g.remaining_count, g.remaining_micro, g.alert_micro, g.expires_at, g.created_at, g.last_used_at, g.spent_micro, g.request_count, g.coupon_id, g.key_id, ", key_label_sql!("gk"), " AS key_json, a.name AS app_name, a.homepage AS app_homepage, a.icon_url AS app_icon_url, ", coupon_json_sql!(), " AS coupon_json FROM grants g JOIN apps a ON a.id=g.app_id LEFT JOIN keys gk ON gk.id=g.key_id LEFT JOIN coupons c ON c.id=g.coupon_id LEFT JOIN coupon_batches b ON b.id=c.batch_id");
+pub const REQUEST_SELECT: &str = concat!("SELECT r.id, r.grant_id, r.user_id, r.app_id, r.vendor, COALESCE(r.billing_vendor, r.vendor) AS billing_vendor, r.upstream_model, r.model, r.endpoint, r.status, r.estimated_micro, r.actual_micro, r.reserved_micro, r.reserved_count, r.policy_gen, r.payload, r.response, r.http_status, r.purged, r.created_at, r.decided_at, r.completed_at, r.coupon_id, r.key_id, r.key_version, r.input_tokens, r.output_tokens, ", key_label_sql!("rk"), " AS key_json, a.name AS app_name, a.homepage AS app_homepage, a.icon_url AS app_icon_url, ", coupon_json_sql!(), " AS coupon_json FROM requests r JOIN apps a ON a.id=r.app_id LEFT JOIN keys rk ON rk.id=r.key_id LEFT JOIN coupons c ON c.id=r.coupon_id LEFT JOIN coupon_batches b ON b.id=c.batch_id");
 
 pub fn app_json(id: &str, name: &str, homepage: &Option<String>, icon: &Option<String>) -> Value {
     json!({"id": id, "name": name, "homepage": homepage, "icon_url": icon})
@@ -1125,6 +1179,8 @@ pub struct GrantRow {
     request_count: i64,
     /// funding coupon (None = the user's own key); never changes after approval
     pub coupon_id: Option<String>,
+    pub key_id: Option<String>,
+    key_json: Option<String>,
     app_name: String,
     app_homepage: Option<String>,
     app_icon_url: Option<String>,
@@ -1145,7 +1201,8 @@ impl GrantRow {
                "policy": policy_json(&self.mode, self.remaining_count, self.remaining_micro, self.alert_micro, &self.expires_at),
                "created_at": self.created_at, "last_used_at": self.last_used_at,
                "spent_usd": usd(self.spent_micro), "request_count": self.request_count,
-               "coupon": coupon_value(&self.coupon_json)})
+               "coupon": coupon_value(&self.coupon_json),
+               "key_id": self.key_id, "key": coupon_value(&self.key_json)})
     }
 }
 
@@ -1176,6 +1233,11 @@ pub struct RequestRow {
     decided_at: Option<String>,
     completed_at: Option<String>,
     pub coupon_id: Option<String>,
+    key_id: Option<String>,
+    key_version: Option<i64>,
+    input_tokens: Option<i64>,
+    output_tokens: Option<i64>,
+    key_json: Option<String>,
     app_name: String,
     app_homepage: Option<String>,
     app_icon_url: Option<String>,
@@ -1192,7 +1254,9 @@ impl RequestRow {
             "endpoint": self.endpoint, "status": self.status,
             "estimated_usd": usd(self.estimated_micro), "actual_usd": self.actual_micro.map(usd),
             "created_at": self.created_at, "decided_at": self.decided_at, "completed_at": self.completed_at,
-            "purged": self.purged != 0, "coupon": coupon_value(&self.coupon_json)});
+            "purged": self.purged != 0, "coupon": coupon_value(&self.coupon_json),
+            "key_id": self.key_id, "key_version": self.key_version, "key": coupon_value(&self.key_json),
+            "input_tokens": self.input_tokens, "output_tokens": self.output_tokens});
         if detail && self.purged != 0 {
             // content removed by the retention sweep; only metadata is left
             v["payload"] = Value::Null;

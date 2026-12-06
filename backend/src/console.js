@@ -273,7 +273,7 @@ async function accountView(body) {
   try {
     const keys = await api('GET', '/v1/me/keys');
     keysBox.replaceChildren(...(keys.length ? keys.map(k => h('div', { class: 'row' },
-      h('div', {}, h('b', {}, k.vendor), ' …', k.last4), h('div', { class: 'muted' }, L.added + ' ' + when(k.created_at)))) : [h('span', { class: 'muted' }, L.noKeys)]));
+      h('div', {}, h('b', {}, k.name || k.vendor), ' ', k.vendor, ' …', k.last4), h('div', { class: 'muted' }, L.added + ' ' + when(k.created_at)))) : [h('span', { class: 'muted' }, L.noKeys)]));
     const loadGrants = async () => {
       const gs = await api('GET', '/v1/me/grants');
       grantsBox.replaceChildren(...(gs.length ? gs.map(g => h('div', { class: 'row' },

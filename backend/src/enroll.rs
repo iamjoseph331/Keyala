@@ -3,7 +3,8 @@
 //! the browser uploads the key; the phone confirms provider + last4; only then is it saved.
 //! The browser never gets a session, can never read a key back, and the row is single use.
 //! Also: QR images and the universal-link association file.
-use crate::routes::{check_key, last4, not_found, rate_limit, store_key, vendor_ok};
+use crate::keys::{check_key, insert_key, key_value, last4, KeyCheck, Meta};
+use crate::routes::{not_found, rate_limit, vendor_ok};
 use crate::*;
 use axum::{
     extract::{ConnectInfo, Path, State},
@@ -30,10 +31,11 @@ struct Row {
     user_id: Option<String>,
     last4: Option<String>,
     expires_at: String,
+    key_id: Option<String>,
 }
 impl Row {
     fn json(&self, id: &str) -> Value {
-        json!({"id": id, "vendor": self.vendor, "status": self.status, "last4": self.last4, "expires_at": self.expires_at})
+        json!({"id": id, "vendor": self.vendor, "status": self.status, "last4": self.last4, "expires_at": self.expires_at, "key_id": self.key_id})
     }
 }
 
@@ -43,7 +45,7 @@ async fn row(s: &AppState, id: &str, extra: &'static str, bind: Option<&str>) ->
         return Err(not_found("enrollment"));
     }
     let sql = format!(
-        "SELECT vendor,status,user_id,last4,expires_at FROM enrollments WHERE id=? {extra}"
+        "SELECT vendor,status,user_id,last4,expires_at,key_id FROM enrollments WHERE id=? {extra}"
     );
     let mut q = sqlx::query_as::<_, Row>(&sql).bind(id);
     if let Some(b) = bind {
@@ -74,6 +76,10 @@ async fn notify(s: &AppState, id: &str) {
 #[derive(Deserialize)]
 pub struct NewEnroll {
     vendor: String,
+    /// metadata of the key this enrollment will create (`name` defaults to "{Provider} ••••{last4}")
+    name: Option<String>,
+    purpose: Option<String>,
+    project: Option<String>,
 }
 
 pub async fn create(
@@ -83,6 +89,7 @@ pub async fn create(
     J(b): J<NewEnroll>,
 ) -> R<Json<Value>> {
     vendor_ok(&b.vendor)?;
+    let (name, purpose, project) = Meta::parse(b.name, b.purpose, b.project)?;
     rate_limit(&s, peer, &headers, "enroll", 10, 600, "key enrollments")?;
     // 16 random bytes: unguessable, so nobody can claim someone else's enrollment by trying codes
     let (id, secret, expires) = (
@@ -91,13 +98,16 @@ pub async fn create(
         after(TTL_SECS),
     );
     sqlx::query(
-        "INSERT INTO enrollments (id,secret_hash,vendor,created_at,expires_at) VALUES (?,?,?,?,?)",
+        "INSERT INTO enrollments (id,secret_hash,vendor,created_at,expires_at,name,purpose,project) VALUES (?,?,?,?,?,?,?,?)",
     )
     .bind(&id)
     .bind(hash_token(&secret))
     .bind(&b.vendor)
     .bind(now())
     .bind(&expires)
+    .bind(name)
+    .bind(purpose)
+    .bind(project)
     .execute(&s.db)
     .await?;
     let url = format!("{}/enroll/{id}", s.cfg.public_url);
@@ -152,15 +162,15 @@ pub async fn upload(
     }
     let (key, checked) = check_key(&s, &r.vendor, &b.api_key).await?;
     let (ct, nonce) = encrypt(&s.cfg.master_key, &format!("{AAD}|{id}"), &key);
-    let u = sqlx::query("UPDATE enrollments SET status='submitted', ciphertext=?, nonce=?, last4=? WHERE id=? AND status='claimed' AND expires_at>?")
-        .bind(ct).bind(nonce).bind(last4(&key)).bind(&id).bind(now())
+    let u = sqlx::query("UPDATE enrollments SET status='submitted', ciphertext=?, nonce=?, last4=?, check_result=? WHERE id=? AND status='claimed' AND expires_at>?")
+        .bind(ct).bind(nonce).bind(last4(&key)).bind(checked.result).bind(&id).bind(now())
         .execute(&s.db).await?;
     if u.rows_affected() != 1 {
         return Err(api(409, "not_claimed", "enrollment is no longer open"));
     }
     notify(&s, &id).await;
     let mut v = row(&s, &id, "", None).await?.json(&id);
-    v["checked"] = checked.into();
+    v["checked"] = (checked.result == "valid").into();
     Ok(Json(v))
 }
 
@@ -174,15 +184,7 @@ pub async fn preview(
 ) -> R<Json<Value>> {
     let u = auth_session(&s, &h).await?;
     let r = row(&s, &id, "AND (status='pending' OR user_id=?)", Some(&u)).await?;
-    let current: Option<String> =
-        sqlx::query_scalar("SELECT last4 FROM api_keys WHERE user_id=? AND vendor=?")
-            .bind(&u)
-            .bind(&r.vendor)
-            .fetch_optional(&s.db)
-            .await?;
-    let mut v = r.json(&id);
-    v["current_last4"] = current.into();
-    Ok(Json(v))
+    Ok(Json(r.json(&id)))
 }
 
 pub async fn claim(
@@ -204,20 +206,28 @@ pub async fn claim(
     Ok(Json(row(&s, &id, "", None).await?.json(&id)))
 }
 
-/// One transaction: claim the submitted candidate (status guard) and save it, or neither.
+/// One transaction: claim the submitted candidate (status guard) and save it as a NEW key, or neither. Confirming
+/// never overwrites an existing key; the new key's id is returned (and kept on the enrollment).
 pub async fn confirm(
     State(s): State<AppState>,
     h: HeaderMap,
     Path(id): Path<String>,
-) -> R<Json<Value>> {
+) -> R<(StatusCode, Json<Value>)> {
     let u = auth_session(&s, &h).await?;
     let r = row(&s, &id, "AND user_id=?", Some(&u)).await?;
     let mut tx = s.db.begin().await?;
-    let (ct, nonce): (Option<Vec<u8>>, Option<Vec<u8>>) =
-        sqlx::query_as("SELECT ciphertext, nonce FROM enrollments WHERE id=?")
-            .bind(&id)
-            .fetch_one(&mut *tx)
-            .await?;
+    #[allow(clippy::type_complexity)]
+    let (ct, nonce, name, purpose, project, check): (
+        Option<Vec<u8>>,
+        Option<Vec<u8>>,
+        Option<String>,
+        Option<String>,
+        Option<String>,
+        Option<String>,
+    ) = sqlx::query_as("SELECT ciphertext, nonce, name, purpose, project, check_result FROM enrollments WHERE id=?")
+        .bind(&id)
+        .fetch_one(&mut *tx)
+        .await?;
     let f = sqlx::query("UPDATE enrollments SET status='saved', ciphertext=NULL, nonce=NULL WHERE id=? AND user_id=? AND status='submitted' AND expires_at>?").bind(&id).bind(&u).bind(now()).execute(&mut *tx).await?;
     if f.rows_affected() != 1 {
         return Err(api(
@@ -233,10 +243,19 @@ pub async fn confirm(
         .zip(nonce)
         .and_then(|(c, n)| decrypt(&s.cfg.master_key, &format!("{AAD}|{id}"), &c, &n))
         .ok_or_else(|| api(500, "internal", "could not read the uploaded key"))?;
-    let k = store_key(&s, &mut tx, &u, &r.vendor, &key).await?;
+    let m = Meta::resolve((name, purpose, project), &r.vendor, &key);
+    let chk = KeyCheck::stored(&r.vendor, check.as_deref());
+    let kid = insert_key(&s, &mut tx, &u, &r.vendor, &key, &m, &chk).await?;
+    sqlx::query("UPDATE enrollments SET key_id=? WHERE id=?")
+        .bind(&kid)
+        .bind(&id)
+        .execute(&mut *tx)
+        .await?;
     tx.commit().await?;
     notify(&s, &id).await;
-    Ok(Json(k))
+    let k = key_value(&s, &u, &kid).await?;
+    emit(&s, &u, "key.updated", &k);
+    Ok((StatusCode::CREATED, Json(k)))
 }
 
 pub async fn cancel(

@@ -1256,7 +1256,7 @@ pub async fn issuer_create(
         )));
     }
     // same shape and liveness check as personal keys (admin keys refused, rejected keys refused)
-    let (key, _checked) = crate::routes::check_key(&s, &b.vendor, &b.api_key).await?;
+    let (key, _checked) = crate::keys::check_key(&s, &b.vendor, &b.api_key).await?;
     let id = new_id("cpb");
     let (ct, nonce) = encrypt(&s.cfg.master_key, &batch_key_aad(&id, &b.vendor), &key);
     let row = NewRow {
@@ -1267,7 +1267,7 @@ pub async fn issuer_create(
         models: serde_json::to_string(&models).unwrap_or_default(),
         key_ct: ct,
         key_nonce: nonce,
-        key_last4: crate::routes::last4(&key),
+        key_last4: crate::keys::last4(&key),
         per,
         total,
         days,
