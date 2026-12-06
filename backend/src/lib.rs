@@ -108,6 +108,9 @@ pub struct Config {
     /// Stable identities allowed to review Plaza submissions (KEYALA_PLAZA_REVIEWERS, comma separated):
     /// `google:<sub>`, `apple:<sub>` or `password:<operator username>`; never emails or user ids. Empty = nobody can review, so nothing ever becomes public.
     pub plaza_reviewers: Vec<String>,
+    /// Stable identities allowed to see the operator dashboard (KEYALA_OPERATORS, same format as
+    /// KEYALA_PLAZA_REVIEWERS). Empty = nobody.
+    pub operators: Vec<String>,
 }
 
 #[derive(Deserialize, Clone)]
@@ -286,6 +289,7 @@ impl Config {
             },
             plaza_enabled: env("KEYALA_PLAZA_ENABLED").as_deref() == Some("1"),
             plaza_reviewers: list("KEYALA_PLAZA_REVIEWERS"),
+            operators: list("KEYALA_OPERATORS"),
             public_url,
         })
     }
@@ -308,6 +312,7 @@ pub struct Inner {
 pub type AppState = Arc<Inner>;
 
 pub use coupons::{process_outbox, reconcile_hold, sweep_coupons, MailMock, SentMail};
+pub use ops::snapshot_metrics;
 pub use proxy::{purge_expired_content, send_request, RETENTION_DAYS};
 
 pub async fn build_app(cfg: Config) -> Result<Router, Box<dyn std::error::Error>> {
@@ -477,6 +482,7 @@ pub fn router(state: AppState) -> Router {
             get(|| async { axum::response::Redirect::to(routes::GET_APP_URL) }),
         )
         .route("/v1/status", get(ops::status))
+        .route("/v1/ops/stats", get(ops::stats))
         .route("/v1/me/sessions/revoke-all", post(ops::revoke_sessions))
         .route("/v1/me/stop-all", post(ops::stop_all))
         .route("/v1/me/delete", post(ops::delete_account))

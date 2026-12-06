@@ -2,6 +2,7 @@
 //! status, in-process backups.
 use crate::{proxy::refund, routes::rate_limit, *};
 use axum::extract::{ConnectInfo, State};
+use sqlx::Row;
 use std::{net::SocketAddr, path::PathBuf};
 
 // ---------- pause switch & status ----------
@@ -75,6 +76,149 @@ pub async fn status(State(s): State<AppState>) -> (StatusCode, Json<Value>) {
                    "coupon_email": if s.cfg.email_mock { "mock" } else if s.cfg.resend_api_key.is_some() && s.cfg.email_from.is_some() { "resend" } else { "off" }}),
         ),
     )
+}
+
+// ---------- operator dashboard ----------
+
+/// The caller's stable identity is in KEYALA_OPERATORS.
+pub async fn is_operator(s: &AppState, uid: &str) -> R<bool> {
+    if s.cfg.operators.is_empty() {
+        return Ok(false);
+    }
+    Ok(crate::plaza::stable_id(s, uid)
+        .await?
+        .is_some_and(|id| s.cfg.operators.contains(&id)))
+}
+
+fn file_len(p: &std::path::Path) -> u64 {
+    std::fs::metadata(p).map_or(0, |m| m.len())
+}
+
+/// Aggregates for the operator: counts and sizes only, never an email, id, key or content.
+/// Everyone else gets the same 404 as an unknown route.
+pub async fn stats(State(s): State<AppState>, h: HeaderMap) -> R<Json<Value>> {
+    let u = auth_level(&s, &h, READ).await?;
+    if !is_operator(&s, &u).await? {
+        return Err(crate::routes::not_found("page"));
+    }
+    let (d1, d7, m5) = (after(-86_400), after(-7 * 86_400), after(-300));
+    let c = sqlx::query(
+        "SELECT (SELECT COUNT(*) FROM users), \
+           (SELECT COUNT(*) FROM users WHERE created_at>=?1), (SELECT COUNT(*) FROM users WHERE created_at>=?2), \
+           (SELECT COUNT(DISTINCT user_id) FROM devices WHERE platform='apns'), \
+           (SELECT COUNT(DISTINCT user_id) FROM devices WHERE platform='fcm'), \
+           (SELECT COUNT(DISTINCT user_id) FROM requests WHERE created_at>=?3), \
+           (SELECT COUNT(DISTINCT user_id) FROM requests WHERE created_at>=?1), \
+           (SELECT COUNT(DISTINCT user_id) FROM requests WHERE created_at>=?2), \
+           (SELECT COUNT(*) FROM apps WHERE deleted_at IS NULL), \
+           (SELECT COUNT(*) FROM grants WHERE revoked_at IS NULL AND (expires_at IS NULL OR expires_at>?4)), \
+           (SELECT COUNT(*) FROM api_keys), \
+           (SELECT COUNT(*) FROM coupon_batches WHERE revoked_at IS NULL AND stopped_at IS NULL), \
+           (SELECT COUNT(*) FROM coupons)",
+    )
+    .bind(&d1)
+    .bind(&d7)
+    .bind(&m5)
+    .bind(now())
+    .fetch_one(&s.db)
+    .await?;
+    let by_status: Vec<(String, i64, i64)> = sqlx::query_as(
+        "SELECT status, SUM(created_at>=?1), COUNT(*) FROM requests WHERE created_at>=?2 GROUP BY status ORDER BY status",
+    )
+    .bind(&d1)
+    .bind(&d7)
+    .fetch_all(&s.db)
+    .await?;
+    let (mut day, mut week) = (serde_json::Map::new(), serde_json::Map::new());
+    for (st, n1, n7) in by_status {
+        day.insert(st.clone(), n1.into());
+        week.insert(st, n7.into());
+    }
+    let (db_file, db_bytes): (String, i64) = sqlx::query_as(
+        "SELECT (SELECT file FROM pragma_database_list WHERE name='main'), page_count * page_size \
+         FROM pragma_page_count(), pragma_page_size()",
+    )
+    .fetch_one(&s.db)
+    .await?;
+    let wal =
+        (!db_file.is_empty()).then(|| file_len(std::path::Path::new(&format!("{db_file}-wal"))));
+    let bk = s.cfg.backup_dir.as_deref().map(backups).unwrap_or_default();
+    const DAILY: [&str; 10] = [
+        "users",
+        "new_users",
+        "active_users",
+        "requests",
+        "completed",
+        "denied",
+        "expired",
+        "failed",
+        "uncertain",
+        "db_bytes",
+    ];
+    let daily: Vec<Value> = sqlx::query("SELECT * FROM metrics_daily ORDER BY day DESC LIMIT 30")
+        .fetch_all(&s.db)
+        .await?
+        .iter()
+        .map(|r| {
+            let mut m = serde_json::Map::new();
+            m.insert("day".into(), r.get::<String, _>("day").into());
+            for k in DAILY {
+                m.insert(k.into(), r.get::<i64, _>(k).into());
+            }
+            Value::Object(m)
+        })
+        .collect();
+    let n = |i: usize| c.get::<i64, _>(i);
+    Ok(Json(json!({
+        "at": now(),
+        "users": {"total": n(0), "new_24h": n(1), "new_7d": n(2), "with_ios_device": n(3), "with_android_device": n(4)},
+        // "online" = made a call in the last 5 minutes (Joseph, KEYALA-39); active = made a call in the window
+        "online_5m": n(5),
+        "active": {"24h": n(6), "7d": n(7)},
+        "requests": {"24h": day, "7d": week},
+        "apps": n(8), "grants_active": n(9), "keys": n(10),
+        "coupons": {"batches_open": n(11), "claimed": n(12)},
+        "storage": {"db_bytes": db_bytes, "wal_bytes": wal, "free_bytes": db_dir(&s.cfg).and_then(|d| free_bytes(&d)),
+                    "min_free_mb": s.cfg.min_free_mb, "backups": bk.len(), "backup_bytes": bk.iter().map(|p| file_len(p)).sum::<u64>()},
+        "service": {"version": env!("CARGO_PKG_VERSION"), "paused": paused(&s), "plaza": s.cfg.plaza_enabled},
+        "daily": daily,
+    })))
+}
+
+/// Writes the totals of one finished UTC day into metrics_daily, once (true when it wrote the row).
+/// The sweeper calls it for yesterday on every tick; after the first write it is a primary-key lookup.
+/// Status counts are as of writing, so a call still pending at midnight counts in `requests` only.
+pub async fn snapshot_metrics(s: &AppState, day: chrono::NaiveDate) -> Result<bool, sqlx::Error> {
+    let d = day.format("%Y-%m-%d").to_string();
+    let exists: Option<i64> = sqlx::query_scalar("SELECT 1 FROM metrics_daily WHERE day=?")
+        .bind(&d)
+        .fetch_optional(&s.db)
+        .await?;
+    if exists.is_some() {
+        return Ok(false);
+    }
+    let end = day
+        .succ_opt()
+        .unwrap_or(day)
+        .format("%Y-%m-%dT00:00:00.000Z")
+        .to_string();
+    let r = sqlx::query(
+        "INSERT OR IGNORE INTO metrics_daily SELECT ?1, \
+           (SELECT COUNT(*) FROM users WHERE created_at<?3), \
+           (SELECT COUNT(*) FROM users WHERE created_at>=?2 AND created_at<?3), \
+           COUNT(DISTINCT user_id), COUNT(*), \
+           COALESCE(SUM(status='completed'),0), COALESCE(SUM(status='denied'),0), COALESCE(SUM(status='expired'),0), \
+           COALESCE(SUM(status='failed'),0), COALESCE(SUM(status='uncertain'),0), \
+           (SELECT page_count * page_size FROM pragma_page_count(), pragma_page_size()), ?4 \
+         FROM requests WHERE created_at>=?2 AND created_at<?3",
+    )
+    .bind(&d)
+    .bind(format!("{d}T00:00:00.000Z"))
+    .bind(end)
+    .bind(now())
+    .execute(&s.db)
+    .await?;
+    Ok(r.rows_affected() == 1)
 }
 
 // ---------- sessions & stop-all ----------
