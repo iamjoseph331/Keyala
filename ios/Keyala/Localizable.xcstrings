@@ -4877,24 +4877,24 @@
       },
       "extractionState": "manual"
     },
-    "This account has already claimed this coupon.": {
+    "No coupons are left in this batch.": {
       "localizations": {
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "這個帳號已經領取這張優惠券。"
+            "value": "這批優惠券已經領完了。"
           }
         },
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "このアカウントはすでにクーポンを受け取っています。"
+            "value": "このクーポンはすべて受け取られました。"
           }
         },
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "This account has already claimed this coupon."
+            "value": "No coupons are left in this batch."
           }
         }
       },
