@@ -1,0 +1,1233 @@
+import UniformTypeIdentifiers
+import Charts
+import PDFKit
+import SwiftUI
+
+extension KeyRecord {
+    var selectionTitle: String {
+        [project, label, "••••\(lastFour)"].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " / ")
+    }
+}
+
+struct VaultView: View {
+    var returnConnectCode: String? = nil
+    var suggestedProvider: Provider? = nil
+    @EnvironmentObject private var store: AppStore
+    @State private var showAdd = false
+    @State private var walletUsage: UsageReport?
+    @State private var selectedGrant: GrantRecord?
+    @State private var usageUnavailable = false
+    @State private var walletLoading = false
+
+    private var providers: [Provider] {
+        Set(store.keys.map(\.provider)).sorted { $0.title.localizedStandardCompare($1.title) == .orderedAscending }
+    }
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 16) {
+                ModeBanner()
+                InfoBanner()
+                NavigationLink {
+                    KeyUsageView()
+                } label: {
+                    VStack(alignment: .leading, spacing: 8) {
+                        Label("Keyala usage", systemImage: "wallet.bifold").font(.headline)
+                        if let totals = walletUsage?.totals {
+                            if let amount = totals.costMicro {
+                                Text(usageUSD(amount)).font(.largeTitle.bold()).monospacedDigit()
+                            } else { Text("No known amount").font(.headline) }
+                            if totals.unmetered > 0 {
+                                LabeledContent("Unmetered requests", value: totals.unmetered.formatted()).font(.footnote)
+                            }
+                            if totals.uncertain > 0 {
+                                LabeledContent("Uncertain requests", value: totals.uncertain.formatted()).font(.footnote)
+                            }
+                        } else if walletLoading {
+                            ProgressView().tint(.white)
+                        } else if usageUnavailable {
+                            Text("Usage unavailable").font(.headline)
+                        } else {
+                            Text("No known amount").font(.headline)
+                        }
+                        Label("Past 30 UTC days", systemImage: "chart.xyaxis.line")
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(20)
+                    .foregroundStyle(.white)
+                    .background(Color(red: 0.13, green: 0.34, blue: 0.23), in: RoundedRectangle(cornerRadius: 22))
+                }.buttonStyle(.plain)
+                NavigationLink {
+                    StatementHistoryView()
+                } label: {
+                    Card { Label("Usage statements", systemImage: "doc.text") }.foregroundStyle(KeyalaStyle.cream)
+                }.buttonStyle(.plain)
+                attention
+                if !providers.isEmpty {
+                    Text("Providers").font(.title2.bold()).accessibilityAddTraits(.isHeader)
+                    ForEach(providers) { provider in
+                        let count = store.keys.filter { $0.provider == provider }.count
+                        let group = walletUsage?.groups.first { $0.id == provider.rawValue || $0.vendor == provider.rawValue }
+                        NavigationLink {
+                            ProviderKeysView(provider: provider)
+                        } label: {
+                            Card {
+                                HStack(spacing: 12) {
+                                    providerTile(provider)
+                                    VStack(alignment: .leading) {
+                                        Text(store.providers.first { $0.provider == provider }?.name ?? provider.title).font(.headline)
+                                        VStack(alignment: .leading, spacing: 4) {
+                                            LabeledContent("Stored keys", value: count.formatted())
+                                            if let amount = group?.totals.costMicro {
+                                                LabeledContent("Calculated usage", value: usageUSD(amount))
+                                            } else if walletUsage != nil { Text("No known amount") }
+                                        }.font(.subheadline).foregroundStyle(KeyalaStyle.muted)
+                                    }
+                                    Image(systemName: "chevron.right").foregroundStyle(KeyalaStyle.muted).accessibilityHidden(true)
+                                }
+                            }.foregroundStyle(KeyalaStyle.cream)
+                        }.buttonStyle(.plain)
+                    }
+                }
+                if let report = walletUsage {
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text("Keyala records for the past 30 UTC days")
+                        LabeledContent("Updated", value: report.generatedAt.asDate)
+                    }
+                    .font(.footnote).foregroundStyle(KeyalaStyle.muted)
+                }
+                Card {
+                    VStack(alignment: .leading, spacing: 15) {
+                        Button { showAdd = true } label: { Label("Paste a key on this iPhone", systemImage: "doc.on.clipboard") }
+                        Button {
+                            NotificationCenter.default.post(name: .keyalaAddFromComputer, object: returnConnectCode)
+                        } label: { Label("Paste from your computer", systemImage: "desktopcomputer") }
+                        Button {
+                            Task { await store.connectOpenRouter() }
+                        } label: {
+                            Label("Connect OpenRouter", systemImage: "link")
+                        }.disabled(store.isConnectingOpenRouter)
+                        Text("Connect your OpenRouter account without copying a key. Requests use your OpenRouter balance.")
+                            .font(.footnote).foregroundStyle(KeyalaStyle.muted)
+                        Text("A $10 spending cap is suggested on the consent page. You can change it there.")
+                            .font(.footnote).foregroundStyle(KeyalaStyle.muted)
+                    }
+                    .buttonStyle(.borderless)
+                    .disabled(store.demoMode)
+                }
+            }.padding(16)
+        }
+        .background(KeyalaStyle.navy)
+        .localizedNavigationTitle("Keys").navigationBarTitleDisplayMode(.large)
+        .sheet(isPresented: $showAdd) { KeyEditorView(provider: suggestedProvider ?? .openAI) }
+        .sheet(item: $selectedGrant) { GrantDetailView(grant: $0) }
+        .onChange(of: store.contextGeneration) { _, _ in
+            showAdd = false
+            selectedGrant = nil
+            walletUsage = nil
+        }
+        .task(id: store.contextGeneration) { await loadWallet() }
+        .refreshable { await store.refresh(); await loadWallet() }
+    }
+
+    private func providerTile(_ provider: Provider) -> some View {
+        let definition = store.providers.first { $0.provider == provider }
+        let name = definition?.name ?? provider.title
+        let logo = definition?.logoURL.flatMap { URL(string: $0) }
+        return Group {
+            if let logo, logo.scheme == "https" {
+                AsyncImage(url: logo) { phase in
+                    if let image = phase.image { image.resizable().scaledToFit().frame(width: 24, height: 24) }
+                    else { Text(String(name.prefix(2)).uppercased()).font(.subheadline.bold()) }
+                }
+            } else { Text(String(name.prefix(2)).uppercased()).font(.subheadline.bold()) }
+        }
+        .padding(10).foregroundStyle(KeyalaStyle.teal)
+        .background(KeyalaStyle.teal.opacity(0.14), in: RoundedRectangle(cornerRadius: 10))
+        .accessibilityHidden(true)
+    }
+
+    @ViewBuilder private var attention: some View {
+        let flagged = store.keys.filter { key in
+            ["invalid", "unverified", "unreachable"].contains(key.check?.result ?? "")
+        }
+        let activeIDs = Set(store.keys.map(\.id))
+        let unbound = store.grants.filter { grant in
+            grant.coupon == nil && grant.keyID.map { !activeIDs.contains($0) } == true
+        }
+        if !flagged.isEmpty || !unbound.isEmpty {
+            Text("Needs attention").font(.title2.bold()).accessibilityAddTraits(.isHeader)
+            ForEach(unbound) { grant in
+                Button {
+                    selectedGrant = grant
+                } label: {
+                    Card {
+                        Label {
+                            VStack(alignment: .leading) {
+                                Text(grant.appName).foregroundStyle(KeyalaStyle.cream)
+                                Text("This app needs a key").font(.subheadline)
+                            }
+                        } icon: { Image(systemName: "exclamationmark.triangle") }
+                        .foregroundStyle(KeyalaStyle.warning)
+                    }
+                }.buttonStyle(.plain)
+            }
+            ForEach(flagged) { key in
+                NavigationLink {
+                    KeyDetailsView(keyID: key.id)
+                } label: {
+                    Card {
+                        Label {
+                            VStack(alignment: .leading) {
+                                Text(key.selectionTitle).foregroundStyle(KeyalaStyle.cream)
+                                Text("Provider check did not verify this key").font(.subheadline)
+                            }
+                        } icon: { Image(systemName: "exclamationmark.triangle") }
+                        .foregroundStyle(KeyalaStyle.warning)
+                    }
+                }.buttonStyle(.plain)
+            }
+        }
+    }
+
+    private func loadWallet() async {
+        walletUsage = nil
+        usageUnavailable = false
+        guard store.account != nil, !store.demoMode else { return }
+        let generation = store.contextGeneration
+        walletLoading = true
+        defer { if generation == store.contextGeneration { walletLoading = false } }
+        do {
+            let dates = UsageRange.month.dates
+            let report = try await store.usage(from: dates.from, to: dates.to, provider: nil, groupBy: "vendor")
+            guard !Task.isCancelled, generation == store.contextGeneration else { return }
+            walletUsage = report
+        } catch {
+            guard !Task.isCancelled, generation == store.contextGeneration else { return }
+            usageUnavailable = true
+        }
+    }
+}
+
+private struct ProviderKeysView: View {
+    let provider: Provider
+    @EnvironmentObject private var store: AppStore
+    @State private var showAdd = false
+    private var groups: [String: [KeyRecord]] {
+        Dictionary(grouping: store.keys.filter { $0.provider == provider }) { $0.project ?? "" }
+    }
+
+    var body: some View {
+        List {
+            Section {
+                NavigationLink {
+                    KeyUsageView(provider: provider)
+                } label: { Label("Keyala usage", systemImage: "chart.xyaxis.line") }
+                Button { showAdd = true } label: { Label("Add a key", systemImage: "plus") }.disabled(store.demoMode)
+            }
+            ForEach(groups.keys.sorted(by: { $0.localizedStandardCompare($1) == .orderedAscending }), id: \.self) { project in
+                Section {
+                    ForEach(groups[project, default: []]) { key in
+                        NavigationLink {
+                            KeyDetailsView(keyID: key.id)
+                        } label: {
+                            VStack(alignment: .leading, spacing: 4) {
+                                Text(key.label)
+                                Text("Key ending \(key.lastFour)").font(.subheadline).foregroundStyle(KeyalaStyle.muted)
+                            }
+                        }
+                    }
+                } header: {
+                    if project.isEmpty { Text("No project") } else { Text(project) }
+                }
+            }
+        }
+        .scrollContentBackground(.hidden).background(KeyalaStyle.navy)
+        .navigationTitle(provider.title)
+        .sheet(isPresented: $showAdd) { KeyEditorView(provider: provider, fixedProvider: true) }
+    }
+}
+
+private struct KeyEditorView: View {
+    enum Mode { case add, metadata(KeyRecord), rotate(KeyRecord) }
+    @EnvironmentObject private var store: AppStore
+    @Environment(\.dismiss) private var dismiss
+    @State private var provider: Provider
+    @State private var label: String
+    @State private var project: String
+    @State private var purpose: String
+    @State private var secret = ""
+    @State private var errorMessage: String?
+    @State private var saving = false
+    let mode: Mode
+    let fixedProvider: Bool
+
+    init(provider: Provider, fixedProvider: Bool = false, mode: Mode = .add) {
+        self.mode = mode
+        self.fixedProvider = fixedProvider
+        _provider = State(initialValue: provider)
+        if case .metadata(let key) = mode {
+            _label = State(initialValue: key.label)
+            _project = State(initialValue: key.project ?? "")
+            _purpose = State(initialValue: key.purpose ?? "")
+        } else {
+            _label = State(initialValue: "")
+            _project = State(initialValue: "")
+            _purpose = State(initialValue: "")
+        }
+    }
+
+    private var definition: ProviderDefinition? { store.providers.first { $0.provider == provider } }
+    private var eligibleProviders: [Provider] {
+        let providers = store.providers.filter { $0.capabilities.contains("proxy") }.map(\.provider)
+        return providers.isEmpty ? Provider.allCases : providers
+    }
+
+    private var title: String {
+        switch mode {
+        case .add: "Paste provider key"
+        case .metadata: "Edit key details"
+        case .rotate: "Replace key secret"
+        }
+    }
+    private var requiresSecret: Bool { if case .metadata = mode { false } else { true } }
+    private var showsMetadata: Bool { if case .rotate = mode { false } else { true } }
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                if case .add = mode, !fixedProvider {
+                    Picker("Provider", selection: $provider) {
+                        ForEach(eligibleProviders) { Text($0.title).tag($0) }
+                    }
+                } else { LabeledContent("Provider", value: provider.title) }
+                if showsMetadata {
+                    Section {
+                        TextField("Key name", text: $label)
+                        TextField("Project (optional)", text: $project)
+                        TextField("Purpose (optional)", text: $purpose)
+                    }
+                }
+                if requiresSecret {
+                    Section {
+                        if case .add = mode {
+                            let url = definition.flatMap { URL(string: $0.consoleURL) } ?? provider.keysURL
+                            if url.scheme == "https" { Link(destination: url) { Label("Create a key at \(provider.title)", systemImage: "arrow.up.right.square") } }
+                        }
+                        HStack {
+                            SecureField(definition?.keyPatternHint ?? provider.keyPlaceholder, text: $secret)
+                                .textInputAutocapitalization(.never).autocorrectionDisabled().privacySensitive()
+                            PasteButton(payloadType: String.self) { values in
+                                if let value = values.first { secret = value.trimmingCharacters(in: .whitespacesAndNewlines) }
+                            }.labelStyle(.iconOnly)
+                        }
+                        Text("Sent to your Keyala server over HTTPS and encrypted there. Saving does not make a billable model call.")
+                            .font(.footnote).foregroundStyle(KeyalaStyle.muted)
+                        if case .rotate = mode {
+                            Text("Apps bound to this key use the new secret for future requests. Revoke the old secret at the provider if needed.")
+                                .font(.footnote).foregroundStyle(KeyalaStyle.warning)
+                        }
+                    }
+                }
+                if let errorMessage { Text(errorMessage).foregroundStyle(KeyalaStyle.warning) }
+                if saving { ProgressView() }
+            }
+            .disabled(saving)
+            .scrollContentBackground(.hidden).background(KeyalaStyle.navy)
+            .localizedNavigationTitle(title).navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() }.disabled(saving) }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Save key") { save() }
+                        .disabled(saving || store.demoMode || (requiresSecret && secret.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty))
+                }
+            }
+            .interactiveDismissDisabled(saving)
+            .onChange(of: provider) { _, _ in secret = "" }
+            .onChange(of: store.contextGeneration) { _, _ in secret = ""; dismiss() }
+            .onDisappear { secret = "" }
+        }
+    }
+
+    private func save() {
+        let value = secret.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !saving, !requiresSecret || !value.isEmpty else { return }
+        let generation = store.contextGeneration
+        saving = true
+        errorMessage = nil
+        Task {
+            defer { saving = false }
+            do {
+                switch mode {
+                case .add:
+                    guard await store.addKey(provider: provider, value: value, label: label, purpose: purpose, project: project) else {
+                        guard generation == store.contextGeneration else { return }
+                        errorMessage = store.infoMessage ?? store.errorMessage
+                        return
+                    }
+                case .metadata(let key):
+                    try await store.updateKey(key, name: label, purpose: purpose, project: project)
+                case .rotate(let key):
+                    try await store.replaceKey(key, secret: value)
+                }
+                guard generation == store.contextGeneration else { return }
+                secret = ""
+                dismiss()
+            } catch {
+                guard generation == store.contextGeneration else { return }
+                errorMessage = error.localizedDescription
+            }
+        }
+    }
+}
+
+private struct KeyDetailsView: View {
+    let keyID: String
+    @EnvironmentObject private var store: AppStore
+    @Environment(\.dismiss) private var dismiss
+    @State private var selectedGrant: GrantRecord?
+    @State private var edit = false
+    @State private var rotate = false
+    @State private var confirmRemoval = false
+    @State private var busy = false
+    @State private var errorMessage: String?
+
+    var body: some View {
+        Group {
+            if let key = store.keys.first(where: { $0.id == keyID }) {
+                Form {
+                    Section {
+                        LabeledContent("Provider", value: key.provider.title)
+                        LabeledContent("Key ending", value: key.lastFour)
+                        if let project = key.project, !project.isEmpty { LabeledContent("Project", value: project) }
+                        if let purpose = key.purpose, !purpose.isEmpty { LabeledContent("Purpose", value: purpose) }
+                        if let created = key.createdAt { LabeledContent("Added", value: created.asDate) }
+                        if let used = key.lastUsedViaKeyalaAt { LabeledContent("Last used in Keyala", value: used.asDate) }
+                        Text("The full key cannot be viewed or exported.").font(.footnote).foregroundStyle(KeyalaStyle.muted)
+                    }
+                    Section("Provider check") {
+                        switch key.check?.result {
+                        case "valid": Text("Verified at last check")
+                        case "invalid": Text("Provider rejected this key")
+                        case "unverified": Text("Provider could not verify this key’s permissions")
+                        case "unreachable": Text("Provider could not be reached")
+                        default: Text("No provider check recorded")
+                        }
+                        if let checkedAt = key.check?.checkedAt { LabeledContent("Last checked", value: checkedAt.asDate) }
+                        Button("Check key") { perform { try await store.checkKey(key) } }
+                            .disabled(busy || store.demoMode || store.providers.first { $0.provider == key.provider }?.capabilities.contains("key_check") == false)
+                    }
+                    Section("Connected apps") {
+                        let apps = store.grants.filter { $0.keyID == key.id }
+                        if apps.isEmpty { Text("No apps use this key.").foregroundStyle(KeyalaStyle.muted) }
+                        ForEach(apps) { app in
+                            Button { selectedGrant = app } label: { Label(app.appName, systemImage: "app") }
+                        }
+                    }
+                    Section {
+                        Button("Edit key details") { edit = true }
+                        Button("Replace key secret") { rotate = true }
+                        Button("Remove key", role: .destructive) { confirmRemoval = true }
+                    }.disabled(busy || store.demoMode)
+                    if let errorMessage { Text(errorMessage).foregroundStyle(KeyalaStyle.warning) }
+                    if busy { ProgressView() }
+                }
+                .scrollContentBackground(.hidden)
+                .navigationTitle(key.label)
+                .sheet(item: $selectedGrant) { GrantDetailView(grant: $0) }
+                .sheet(isPresented: $edit) { KeyEditorView(provider: key.provider, mode: .metadata(key)) }
+                .sheet(isPresented: $rotate) { KeyEditorView(provider: key.provider, mode: .rotate(key)) }
+                .confirmationDialog("Remove this key?", isPresented: $confirmRemoval, titleVisibility: .visible) {
+                    Button("Remove key", role: .destructive) {
+                        perform {
+                            await store.removeKey(key)
+                            if store.keys.contains(where: { $0.id == keyID }) { errorMessage = store.infoMessage ?? store.errorMessage }
+                            else { dismiss() }
+                        }
+                    }
+                } message: {
+                    Text("Apps bound to this key need another key before they can make new requests. Revoke the secret at the provider separately.")
+                }
+            } else {
+                ContentUnavailableView("Key unavailable", systemImage: "key.slash")
+            }
+        }
+        .background(KeyalaStyle.navy)
+        .onChange(of: store.contextGeneration) { _, _ in dismiss() }
+    }
+
+    private func perform(_ operation: @escaping () async throws -> Void) {
+        guard !busy else { return }
+        let generation = store.contextGeneration
+        busy = true
+        errorMessage = nil
+        Task {
+            defer { busy = false }
+            do { try await operation() }
+            catch {
+                guard generation == store.contextGeneration else { return }
+                errorMessage = error.localizedDescription
+            }
+        }
+    }
+}
+
+private enum UsageRange: String, CaseIterable, Identifiable {
+    case week, month, halfYear
+    var id: Self { self }
+    var title: LocalizedStringKey {
+        switch self {
+        case .week: "7 days"
+        case .month: "30 days"
+        case .halfYear: "6 months"
+        }
+    }
+
+    var dates: (from: String, to: String) {
+        let calendar = usageCalendar
+        let today = calendar.startOfDay(for: .now)
+        let end = calendar.date(byAdding: .day, value: 1, to: today) ?? today
+        let start: Date
+        switch self {
+        case .week: start = calendar.date(byAdding: .day, value: -7, to: end) ?? today
+        case .month: start = calendar.date(byAdding: .day, value: -30, to: end) ?? today
+        case .halfYear: start = calendar.date(byAdding: .month, value: -6, to: end) ?? today
+        }
+        return (utcDay(start), utcDay(end))
+    }
+}
+
+private var usageCalendar: Calendar {
+    var calendar = Calendar(identifier: .gregorian)
+    calendar.timeZone = .gmt
+    return calendar
+}
+
+private func utcDay(_ date: Date) -> String {
+    UsagePeriod.dateString(date)
+}
+
+private func utcDate(_ day: String) -> Date? {
+    ISO8601DateFormatter().date(from: "\(day)T00:00:00Z")
+}
+
+private func usageUSD(_ value: Int64) -> String {
+    (Decimal(value) / 1_000_000).formatted(.currency(code: "USD").precision(.fractionLength(2...6)).locale(AppLanguage.selected.locale))
+}
+
+private struct KeyUsageView: View {
+    var provider: Provider? = nil
+    @EnvironmentObject private var store: AppStore
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @State private var period = UsageRange.month
+    @State private var showTable = false
+    @State private var showOther = false
+    @State private var selectedDay: String?
+    @State private var selectedDate: Date?
+    @State private var report: UsageReport?
+    @State private var errorMessage: String?
+    @State private var reload = 0
+    private var days: [String] { report?.series.map(\.date) ?? [] }
+    private var dayIndex: Int? { days.firstIndex(of: selectedDay ?? "") }
+
+    var body: some View {
+        List {
+            Section {
+                if dynamicTypeSize.isAccessibilitySize { periodPicker }
+                else { periodPicker.pickerStyle(.segmented) }
+                Text("Usage calculated by Keyala in UTC. Provider bills may differ. Missing costs are left blank.")
+                    .font(.footnote).foregroundStyle(KeyalaStyle.muted)
+            }
+            if let errorMessage {
+                Section {
+                    Text(errorMessage).foregroundStyle(KeyalaStyle.warning)
+                    Button("Retry") { reload += 1 }
+                }
+            } else if let report {
+                Section {
+                    if let amount = report.totals.costMicro {
+                        LabeledContent("Calculated usage", value: usageUSD(amount)).font(.headline)
+                    }
+                    Toggle("Show usage table", isOn: $showTable)
+                    if !showTable && report.groups.contains(where: { $0.totals.costMicro != nil }) { chart(report) }
+                    dayControls
+                    if provider != nil && report.unattributed.requests > 0 {
+                        LabeledContent("Requests without a key recorded", value: report.unattributed.requests.formatted())
+                        if let unattributed = report.unattributed.costMicro {
+                            LabeledContent("Usage without a key recorded", value: usageUSD(unattributed))
+                        }
+                    }
+                }
+                if let selectedDay {
+                    Section {
+                        ForEach(Array(report.groups.prefix(5))) { group in
+                            usageRow(group, on: selectedDay)
+                        }
+                        if report.groups.count > 5 {
+                            DisclosureGroup("Other", isExpanded: $showOther) {
+                                ForEach(Array(report.groups.dropFirst(5))) { group in
+                                    usageRow(group, on: selectedDay)
+                                }
+                            }
+                        }
+                        if report.groups.isEmpty { Text("No Keyala requests in this period.") }
+                    } header: { Text(selectedDay) }
+                }
+            } else { ProgressView("Loading usage…") }
+        }
+        .scrollContentBackground(.hidden).background(KeyalaStyle.navy)
+        .localizedNavigationTitle("Keyala usage").navigationBarTitleDisplayMode(.inline)
+        .task(id: "\(period):\(store.contextGeneration):\(reload)") { await load() }
+        .onChange(of: store.contextGeneration) { _, _ in report = nil; dismiss() }
+        .onChange(of: selectedDate) { _, date in
+            guard let date, let closest = days.compactMap(utcDate).min(by: {
+                abs($0.timeIntervalSince(date)) < abs($1.timeIntervalSince(date))
+            }) else { return }
+            selectedDay = utcDay(closest)
+        }
+    }
+
+    private func usageRow(_ group: UsageGroup, on day: String) -> some View {
+        let point = group.series.first { $0.date == day }?.stats
+        return VStack(alignment: .leading, spacing: 6) {
+            Text(group.label).font(.headline)
+            if let amount = point?.costMicro { LabeledContent("Calculated usage", value: usageUSD(amount)) }
+            else { Text("No cost recorded").foregroundStyle(KeyalaStyle.muted) }
+            if let point {
+                LabeledContent("Requests", value: point.requests.formatted())
+                if point.unmetered > 0 {
+                    LabeledContent("Unmetered requests", value: point.unmetered.formatted())
+                }
+                if point.uncertain > 0 {
+                    LabeledContent("Uncertain requests", value: point.uncertain.formatted())
+                }
+                LabeledContent("Input tokens", value: point.inputTokens.formatted())
+                LabeledContent("Output tokens", value: point.outputTokens.formatted())
+            }
+        }
+    }
+
+    private var periodPicker: some View {
+        Picker("Usage period", selection: $period) {
+            ForEach(UsageRange.allCases) { Text($0.title).tag($0) }
+        }
+    }
+
+    private var dayControls: some View {
+        HStack {
+            Button { move(-1) } label: {
+                Image(systemName: "chevron.left").frame(minWidth: 44, minHeight: 44)
+            }.accessibilityLabel("Previous day").disabled((dayIndex ?? 0) == 0)
+            Picker("UTC day", selection: $selectedDay) {
+                ForEach(days, id: \.self) { Text($0).tag(Optional($0)) }
+            }.labelsHidden().accessibilityLabel("UTC day").frame(maxWidth: .infinity)
+            Button { move(1) } label: {
+                Image(systemName: "chevron.right").frame(minWidth: 44, minHeight: 44)
+            }.accessibilityLabel("Next day").disabled((dayIndex ?? days.count) >= days.count - 1)
+        }.buttonStyle(.borderless)
+    }
+
+    private func move(_ offset: Int) {
+        guard let dayIndex, days.indices.contains(dayIndex + offset) else { return }
+        selectedDay = days[dayIndex + offset]
+    }
+
+    private struct ChartSample: Identifiable {
+        let series: String
+        let run: String
+        let date: Date
+        let lower: Double
+        let upper: Double
+        var id: String { "\(run)-\(date.timeIntervalSince1970)" }
+    }
+
+    private func chart(_ report: UsageReport) -> some View {
+        let colors: [Color] = [KeyalaStyle.teal, .blue, .orange, .purple, .pink, KeyalaStyle.muted]
+        let groups = Array(report.groups.prefix(5).enumerated())
+        let chartCount = min(report.groups.count, colors.count)
+        let samples = samples(report)
+        let start = utcDate(report.period.from) ?? .now
+        let end = utcDate(report.period.to) ?? start.addingTimeInterval(86_400)
+        return VStack(alignment: .leading, spacing: 12) {
+            Chart {
+                ForEach(samples) { sample in
+                    AreaMark(
+                        x: .value("UTC day", sample.date),
+                        yStart: .value("Lower usage", sample.lower),
+                        yEnd: .value("Calculated usage", sample.upper),
+                        series: .value("Series", sample.run)
+                    )
+                    .foregroundStyle(by: .value("Group", sample.series))
+                    PointMark(x: .value("UTC day", sample.date), y: .value("Calculated usage", sample.upper))
+                        .foregroundStyle(by: .value("Group", sample.series))
+                        .symbolSize(8)
+                }
+                if let selectedDay, let date = utcDate(selectedDay) {
+                    RuleMark(x: .value("UTC day", date)).foregroundStyle(KeyalaStyle.muted)
+                }
+            }
+            .chartXScale(domain: start...max(end, start.addingTimeInterval(86_400)))
+            .chartXAxis {
+                AxisMarks(values: .automatic(desiredCount: 4)) {
+                    AxisGridLine()
+                    AxisValueLabel(format: .dateTime.month(.abbreviated).day())
+                }
+            }
+            .chartForegroundStyleScale(
+                domain: (0..<chartCount).map { String($0) },
+                range: Array(colors.prefix(chartCount))
+            )
+            .environment(\.timeZone, .gmt)
+            .chartLegend(.hidden)
+            .chartXSelection(value: $selectedDate)
+            .frame(minHeight: 180)
+            .accessibilityHidden(true)
+            ForEach(groups, id: \.offset) { index, group in
+                Label {
+                    Text(group.label)
+                } icon: {
+                    Image(systemName: "circle.fill").foregroundStyle(colors[index])
+                }.font(.footnote)
+            }
+            if report.groups.count > 5 {
+                Label { Text("Other") } icon: { Image(systemName: "circle.fill").foregroundStyle(KeyalaStyle.muted) }
+                    .font(.footnote)
+            }
+        }
+    }
+
+    private func samples(_ report: UsageReport) -> [ChartSample] {
+        var totals: [String: Double] = [:]
+        var samples: [ChartSample] = []
+        var layers = report.groups.prefix(5).map { group in
+            Dictionary(group.series.compactMap { point in
+                point.stats.costMicro.map { (point.date, Double($0) / 1_000_000) }
+            }, uniquingKeysWith: { first, _ in first })
+        }
+        if report.groups.count > 5 {
+            var other: [String: Double] = [:]
+            for point in report.groups.dropFirst(5).flatMap(\.series) {
+                if let amount = point.stats.costMicro { other[point.date, default: 0] += Double(amount) / 1_000_000 }
+            }
+            layers.append(other)
+        }
+        for (index, layer) in layers.enumerated() {
+            var run = 0
+            for day in days {
+                guard let amount = layer[day], let date = utcDate(day) else {
+                    run += 1
+                    continue
+                }
+                let lower = totals[day, default: 0]
+                let upper = lower + amount
+                totals[day] = upper
+                samples.append(ChartSample(series: String(index), run: "\(index)-\(run)", date: date, lower: lower, upper: upper))
+            }
+        }
+        return samples
+    }
+
+    private func load() async {
+        let dates = period.dates
+        let generation = store.contextGeneration
+        errorMessage = nil
+        report = nil
+        selectedDate = nil
+        selectedDay = nil
+        do {
+            let loaded = try await store.usage(from: dates.from, to: dates.to, provider: provider, groupBy: provider == nil ? "vendor" : "key")
+            guard !Task.isCancelled, generation == store.contextGeneration else { return }
+            selectedDay = loaded.series.last?.date
+            report = loaded
+        } catch {
+            guard !Task.isCancelled, generation == store.contextGeneration else { return }
+            errorMessage = error.localizedDescription
+        }
+    }
+}
+
+private struct StatementHistoryView: View {
+    @EnvironmentObject private var store: AppStore
+    @Environment(\.dismiss) private var dismiss
+    @State private var records: [StatementRecord] = []
+    @State private var nextCursor: String?
+    @State private var drafting = false
+    @State private var loading = false
+    @State private var errorMessage: String?
+    @State private var reload = 0
+
+    var body: some View {
+        List {
+            Section {
+                Button { drafting = true } label: { Label("Create statement", systemImage: "plus") }
+                    .disabled(store.demoMode || store.account == nil)
+                Text("Statements use Keyala’s calculated usage and are kept for 90 days.")
+                    .font(.footnote).foregroundStyle(KeyalaStyle.muted)
+            }
+            Section("Statement history") {
+                ForEach(records) { record in
+                    NavigationLink {
+                        StatementDetailView(id: record.id) { reload += 1 }
+                    } label: {
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text(record.userLabel ?? (record.number ?? record.id)).font(.headline)
+                            Text(record.issuedAt.asDate).font(.subheadline).foregroundStyle(KeyalaStyle.muted)
+                        }
+                    }
+                }
+                if let nextCursor {
+                    Button("Load more") { Task { await load(before: nextCursor) } }.disabled(loading)
+                }
+                if loading { ProgressView() }
+                if let errorMessage {
+                    Text(errorMessage).foregroundStyle(KeyalaStyle.warning)
+                    Button("Retry") { reload += 1 }
+                } else if !loading && records.isEmpty {
+                    Text("No statements yet.").foregroundStyle(KeyalaStyle.muted)
+                }
+            }
+        }
+        .scrollContentBackground(.hidden).background(KeyalaStyle.navy)
+        .localizedNavigationTitle("Usage statements").navigationBarTitleDisplayMode(.inline)
+        .sheet(isPresented: $drafting, onDismiss: { reload += 1 }) { StatementCreateView() }
+        .task(id: "\(store.contextGeneration):\(reload)") { await load() }
+        .refreshable { await load() }
+        .onChange(of: store.contextGeneration) { _, _ in records = []; drafting = false; dismiss() }
+    }
+
+    private func load(before: String? = nil) async {
+        guard store.account != nil, !store.demoMode else { return }
+        let generation = store.contextGeneration
+        loading = true
+        errorMessage = nil
+        defer { if generation == store.contextGeneration { loading = false } }
+        do {
+            let page = try await store.statements(before: before)
+            guard !Task.isCancelled, generation == store.contextGeneration else { return }
+            if before == nil { records = page.items }
+            else {
+                let seen = Set(records.map(\.id))
+                records.append(contentsOf: page.items.filter { !seen.contains($0.id) })
+            }
+            nextCursor = page.nextCursor
+        } catch {
+            guard !Task.isCancelled, generation == store.contextGeneration else { return }
+            errorMessage = error.localizedDescription
+        }
+    }
+}
+
+private struct StatementCreateView: View {
+    private enum Scope: String, CaseIterable, Identifiable {
+        case all, vendor, project, key, app
+        var id: Self { self }
+        var title: LocalizedStringKey {
+            switch self {
+            case .all: "All Keyala usage"
+            case .vendor: "Provider"
+            case .project: "Project"
+            case .key: "Key"
+            case .app: "App"
+            }
+        }
+    }
+    @EnvironmentObject private var store: AppStore
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.locale) private var locale
+    @State private var start: Date
+    @State private var end: Date
+    @State private var scope = Scope.all
+    @State private var scopeID: String?
+    @State private var scopedApps: [StatementApp] = []
+    @State private var availableApps: [StatementApp] = []
+    @State private var selectedApps: Set<String> = []
+    @State private var loadedQuery: ScopeQuery?
+    @State private var loadingOptions = true
+    @State private var optionsError: String?
+    @State private var optionsRetry = 0
+    @State private var includeCSV = false
+    @State private var language = "en"
+    @State private var granularity = "key_app_model"
+    @State private var userLabel = ""
+    @State private var issueError: String?
+    @State private var issuing = false
+    @State private var issuedID: String?
+    @State private var showIssued = false
+
+    init() {
+        let calendar = usageCalendar
+        let today = calendar.startOfDay(for: .now)
+        let monthStart = calendar.dateInterval(of: .month, for: today)?.start ?? today
+        _start = State(initialValue: calendar.date(byAdding: .month, value: -1, to: monthStart) ?? monthStart)
+        _end = State(initialValue: calendar.date(byAdding: .day, value: -1, to: monthStart) ?? today)
+    }
+
+    private struct ScopeQuery: Equatable {
+        let generation: Int
+        let from: String
+        let to: String
+        let scope: Scope
+        let id: String?
+        let retry: Int
+    }
+
+    private var todayUTC: Date { usageCalendar.startOfDay(for: .now) }
+    private var lastAllowedDay: Date {
+        let last = usageCalendar.date(byAdding: .day, value: 365, to: start) ?? start
+        return min(todayUTC, last)
+    }
+
+    private var query: ScopeQuery {
+        let exclusiveEnd = usageCalendar.date(byAdding: .day, value: 1, to: end) ?? end
+        return ScopeQuery(generation: store.contextGeneration, from: utcDay(start), to: utcDay(exclusiveEnd),
+                          scope: scope, id: scope == .all ? nil : scopeID, retry: optionsRetry)
+    }
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section("Statement period (UTC)") {
+                    DatePicker("First day", selection: $start, in: ...todayUTC, displayedComponents: .date)
+                    DatePicker("Last day", selection: $end, in: start...lastAllowedDay, displayedComponents: .date)
+                }
+                Section("Statement scope") {
+                    Picker("Scope", selection: $scope) {
+                        ForEach(Scope.allCases) { Text($0.title).tag($0) }
+                    }
+                    if scope != .all {
+                        Picker(scope.title, selection: $scopeID) {
+                            Text("Choose a scope").tag(nil as String?)
+                            ForEach(scopeChoices, id: \.id) { choice in
+                                Text(choice.name).tag(Optional(choice.id))
+                            }
+                        }
+                    }
+                }
+                appChecklist
+                Section("Statement format") {
+                    LabeledContent("PDF", value: localized("Required", locale: locale))
+                    Toggle("Include CSV", isOn: $includeCSV)
+                    Picker("Language", selection: $language) {
+                        Text("English").tag("en")
+                        Text("繁體中文").tag("zh-Hant")
+                        Text("日本語").tag("ja")
+                    }
+                    Picker("Detail level", selection: $granularity) {
+                        Text("Key, app and model").tag("key_app_model")
+                        Text("Daily").tag("day")
+                        Text("Per request").tag("request")
+                    }
+                    TextField("Statement label (optional)", text: $userLabel)
+                }
+                Section {
+                    Button("Generate statement") { issue() }
+                        .disabled(issuing || loadingOptions || loadedQuery != query || selectedApps.isEmpty || selectedApps.count > 100)
+                    if issuing { ProgressView() }
+                    if let issueError { Text(issueError).foregroundStyle(KeyalaStyle.warning) }
+                }
+            }
+            .disabled(issuing)
+            .environment(\.calendar, usageCalendar).environment(\.timeZone, .gmt)
+            .scrollContentBackground(.hidden).background(KeyalaStyle.navy)
+            .localizedNavigationTitle("Create statement").navigationBarTitleDisplayMode(.inline)
+            .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Done") { dismiss() }.disabled(issuing) } }
+            .interactiveDismissDisabled(issuing)
+            .onChange(of: scope) { _, _ in scopeID = nil }
+            .onChange(of: start) { _, value in end = min(max(end, value), lastAllowedDay) }
+            .onChange(of: store.contextGeneration) { _, _ in issuedID = nil; showIssued = false; dismiss() }
+            .onAppear { language = locale.language.languageCode?.identifier == "ja" ? "ja" : (locale.language.languageCode?.identifier == "zh" ? "zh-Hant" : "en") }
+            .task(id: query) { await loadOptions(query) }
+            .navigationDestination(isPresented: $showIssued) {
+                if let issuedID {
+                    StatementDetailView(id: issuedID) { showIssued = false }
+                }
+            }
+        }
+    }
+
+    private var scopeChoices: [(id: String, name: String)] {
+        switch scope {
+        case .all: []
+        case .vendor:
+            Set(Provider.allCases + store.keys.map(\.provider)).sorted { $0.title < $1.title }.map { ($0.rawValue, $0.title) }
+        case .project:
+            Set(store.keys.compactMap(\.project)).filter { !$0.isEmpty }.sorted().map { ($0, $0) }
+        case .key:
+            store.keys.map { ($0.id, $0.selectionTitle) }
+        case .app:
+            scopedApps.map { ($0.id, $0.name) }
+        }
+    }
+
+    private var appChecklist: some View {
+        Section("Apps to include") {
+            if loadingOptions {
+                ProgressView("Loading apps…")
+            } else if let optionsError {
+                Text(optionsError).foregroundStyle(KeyalaStyle.warning)
+                Button("Retry") { optionsRetry += 1 }
+            } else if scope != .all && scopeID == nil {
+                Text("Choose a scope").foregroundStyle(KeyalaStyle.muted)
+            } else if availableApps.isEmpty {
+                Text("No apps have Keyala usage for this scope and period.").foregroundStyle(KeyalaStyle.muted)
+            } else {
+                Button("Select all") { selectedApps = Set(availableApps.map(\.id)) }
+                Button("Clear all") { selectedApps = [] }
+                ForEach(availableApps) { app in
+                    Toggle(isOn: Binding(get: { selectedApps.contains(app.id) }, set: { selected in
+                        if selected { selectedApps.insert(app.id) } else { selectedApps.remove(app.id) }
+                    })) { Text(app.name) }
+                }
+                let included = availableApps.filter { selectedApps.contains($0.id) }
+                let costs = included.compactMap(\.costMicro)
+                if !costs.isEmpty {
+                    LabeledContent("Selected apps’ calculated usage", value: usageUSD(costs.reduce(0, +)))
+                }
+                LabeledContent("Selected apps’ requests", value: included.compactMap(\.requests).reduce(0, +).formatted())
+                if selectedApps.count > 100 {
+                    Text("Choose up to 100 apps.").foregroundStyle(KeyalaStyle.warning)
+                }
+                Text("Choose at least one app. Only selected apps appear in the statement.")
+                    .font(.footnote).foregroundStyle(KeyalaStyle.muted)
+            }
+        }
+    }
+
+    private func draft(_ query: ScopeQuery, apps: [String] = []) -> StatementDraft {
+        let label = userLabel.trimmingCharacters(in: .whitespacesAndNewlines)
+        return StatementDraft(period: UsagePeriod(from: query.from, to: query.to),
+                              scope: StatementScope(type: query.scope.rawValue, id: query.id),
+                              appIDs: apps, formats: includeCSV ? ["pdf", "csv"] : ["pdf"],
+                              language: language, granularity: granularity, userLabel: label.isEmpty ? nil : label)
+    }
+
+    private func loadOptions(_ query: ScopeQuery) async {
+        loadingOptions = true
+        optionsError = nil
+        selectedApps = []
+        availableApps = []
+        loadedQuery = nil
+        defer { if self.query == query && !Task.isCancelled { loadingOptions = false } }
+        do {
+            if query.scope == .app {
+                let all = ScopeQuery(generation: query.generation, from: query.from, to: query.to, scope: .all, id: nil, retry: query.retry)
+                let apps = try await store.statementOptions(draft(all))
+                guard !Task.isCancelled, self.query == query else { return }
+                scopedApps = apps.apps
+            }
+            guard query.scope == .all || query.id != nil else { return }
+            let apps = try await store.statementOptions(draft(query))
+            guard !Task.isCancelled, self.query == query else { return }
+            availableApps = apps.apps
+            selectedApps = Set(apps.apps.map(\.id))
+            loadedQuery = query
+        } catch {
+            guard !Task.isCancelled, self.query == query else { return }
+            optionsError = error.localizedDescription
+        }
+    }
+
+    private func issue() {
+        guard !issuing, loadedQuery == query, (1...100).contains(selectedApps.count) else { return }
+        let request = draft(query, apps: selectedApps.sorted())
+        let generation = store.contextGeneration
+        issuing = true
+        issueError = nil
+        Task {
+            defer { issuing = false }
+            do {
+                let result = try await store.issueStatement(request)
+                guard generation == store.contextGeneration else { return }
+                issuedID = result.id
+                showIssued = true
+            } catch {
+                guard generation == store.contextGeneration else { return }
+                issueError = error.localizedDescription
+            }
+        }
+    }
+}
+
+private struct StatementDetailView: View {
+    let id: String
+    let onDelete: () -> Void
+    @EnvironmentObject private var store: AppStore
+    @Environment(\.dismiss) private var dismiss
+    @State private var record: StatementRecord?
+    @State private var pdf: Data?
+    @State private var csv: Data?
+    @State private var showingFiles = false
+    @State private var export: ExportedStatement?
+    @State private var confirmRemoval = false
+    @State private var busy = false
+    @State private var errorMessage: String?
+    @State private var retry = 0
+
+    var body: some View {
+        List {
+            if let record = record {
+                Section {
+                    LabeledContent("Statement number", value: (record.number ?? record.id))
+                    if let label = record.userLabel { LabeledContent("Statement label", value: label) }
+                    LabeledContent("Issued", value: record.issuedAt.asDate)
+                    LabeledContent("Expires", value: record.expiresAt.asDate)
+                    if record.totals.metered > 0 {
+                        LabeledContent("Calculated usage", value: usageUSD(record.totals.knownCostMicro))
+                    }
+                    if record.provisional { Text("Includes an unfinished UTC day").foregroundStyle(KeyalaStyle.warning) }
+                }
+                if let pdf {
+                    Section("PDF preview") {
+                        StatementPDFPreview(data: pdf)
+                            .frame(height: 440)
+                            .accessibilityLabel("Usage statement PDF")
+                        ShareLink(item: StatementPDF(data: pdf, name: (record.number ?? record.id)),
+                                  preview: SharePreview((record.number ?? record.id))) {
+                            Label("Share PDF", systemImage: "square.and.arrow.up")
+                        }
+                        Button("Save PDF to Files") { save(pdf, format: .pdf) }
+                    }
+                }
+                if record.formats.contains("csv") {
+                    Section("CSV") {
+                        if let csv {
+                            ShareLink(item: StatementCSV(data: csv, name: (record.number ?? record.id)),
+                                      preview: SharePreview((record.number ?? record.id))) {
+                                Label("Share CSV", systemImage: "square.and.arrow.up")
+                            }
+                            Button("Save CSV to Files") { save(csv, format: .commaSeparatedText) }
+                        } else {
+                            Button("Download CSV") { run { csv = try await store.statementFile(id: id, format: "csv") } }
+                                .disabled(busy)
+                        }
+                    }
+                }
+                Section {
+                    Button("Delete statement", role: .destructive) { confirmRemoval = true }.disabled(busy)
+                }
+            }
+            if busy { ProgressView() }
+            if let errorMessage {
+                Text(errorMessage).foregroundStyle(KeyalaStyle.warning)
+                if pdf == nil { Button("Retry") { retry += 1 } }
+            }
+        }
+        .scrollContentBackground(.hidden).background(KeyalaStyle.navy)
+        .localizedNavigationTitle("Usage statement").navigationBarTitleDisplayMode(.inline)
+        .task(id: retry) { await load() }
+        .fileExporter(isPresented: $showingFiles, document: export, contentType: export?.format ?? .pdf,
+                      defaultFilename: record.map { $0.number ?? $0.id }) { result in
+            if case .failure(let error) = result { errorMessage = error.localizedDescription }
+            export = nil
+        }
+        .confirmationDialog("Delete this statement?", isPresented: $confirmRemoval, titleVisibility: .visible) {
+            Button("Delete statement", role: .destructive) {
+                run {
+                    try await store.deleteStatement(id: id)
+                    onDelete()
+                    dismiss()
+                }
+            }
+        } message: { Text("The saved PDF and CSV will be removed from Keyala.") }
+        .onChange(of: store.contextGeneration) { _, _ in
+            record = nil
+            pdf = nil
+            csv = nil
+            export = nil
+            showingFiles = false
+            dismiss()
+        }
+    }
+
+    private func save(_ data: Data, format: UTType) {
+        export = ExportedStatement(data: data, format: format)
+        showingFiles = true
+    }
+
+    private func load() async {
+        guard !busy else { return }
+        let generation = store.contextGeneration
+        busy = true
+        errorMessage = nil
+        defer { busy = false }
+        do {
+            let summary = try await store.statement(id: id)
+            guard !Task.isCancelled, generation == store.contextGeneration else { return }
+            record = summary
+            let data = try await store.statementFile(id: id, format: "pdf")
+            guard !Task.isCancelled, generation == store.contextGeneration else { return }
+            guard PDFDocument(data: data) != nil else { throw CocoaError(.fileReadCorruptFile) }
+            pdf = data
+        } catch {
+            guard !Task.isCancelled, generation == store.contextGeneration else { return }
+            errorMessage = error.localizedDescription
+        }
+    }
+
+    private func run(_ operation: @escaping () async throws -> Void) {
+        guard !busy else { return }
+        let generation = store.contextGeneration
+        busy = true
+        errorMessage = nil
+        Task {
+            defer { busy = false }
+            do { try await operation() }
+            catch {
+                guard generation == store.contextGeneration else { return }
+                errorMessage = error.localizedDescription
+            }
+        }
+    }
+}
+
+private struct StatementPDFPreview: UIViewRepresentable {
+    let data: Data
+
+    func makeUIView(context: Context) -> PDFView {
+        let view = PDFView()
+        view.autoScales = true
+        view.displayMode = .singlePageContinuous
+        view.document = PDFDocument(data: data)
+        return view
+    }
+
+    func updateUIView(_ view: PDFView, context: Context) {}
+}
+
+private struct StatementPDF: Transferable {
+    let data: Data
+    let name: String
+    static var transferRepresentation: some TransferRepresentation {
+        DataRepresentation(exportedContentType: .pdf) { $0.data }.suggestedFileName { $0.name }
+    }
+}
+
+private struct StatementCSV: Transferable {
+    let data: Data
+    let name: String
+    static var transferRepresentation: some TransferRepresentation {
+        DataRepresentation(exportedContentType: .commaSeparatedText) { $0.data }.suggestedFileName { $0.name }
+    }
+}
+
+private struct ExportedStatement: FileDocument {
+    static var readableContentTypes: [UTType] { [.pdf, .commaSeparatedText] }
+    let data: Data
+    let format: UTType
+
+    init(data: Data, format: UTType) {
+        self.data = data
+        self.format = format
+    }
+
+    init(configuration: ReadConfiguration) throws {
+        guard let data = configuration.file.regularFileContents else { throw CocoaError(.fileReadCorruptFile) }
+        self.data = data
+        format = configuration.contentType
+    }
+
+    func fileWrapper(configuration: WriteConfiguration) throws -> FileWrapper {
+        FileWrapper(regularFileWithContents: data)
+    }
+}
