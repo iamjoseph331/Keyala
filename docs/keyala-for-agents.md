@@ -1,7 +1,12 @@
 # Keyala For Agents：Agent 提交、手機批准、Keyala 執行
 
-> 狀態：**提案 v2（KEYALA-29 會後規劃），Codex 3 輪審查無 blocker，待 Joseph 審閱**。尚未寫入 `docs/PLAN.md`，未實作。契約變更依 AGENTS.md
-> 在實作的同一個 commit 更新 PLAN。作者：Claude（backend owner）；Codex 審查紀錄見 §21。2026-12-06。
+> 狀態：**提案 v2.1（KEYALA-29 會後規劃），待 Joseph 審閱**。v2 經 Codex 3 輪審查無 blocker；v2.1
+> （2026-12-07）對齊〈Keyala Logs 與紀錄設計〉並寫入 Agent 介面決定（§14），經 Codex 第 4 輪審查
+> 無 blocker／major，5 項 minor 已採納。
+> 尚未寫入 `docs/PLAN.md`，未實作。契約變更依 AGENTS.md 在實作的同一個 commit 更新 PLAN。
+> 作者：Claude（backend owner）；審查與修訂紀錄見 §21。
+>
+> 目前階段：前置的 Logs Phase 0（KEYALA-37）已於 2026-12-06 上線 production；本案 P1 尚未開始。
 >
 > 前身：KEYALA-29 初版設計（Claude Code + MCP、OpenAI 專用），已於 2026-12-05 Clark 會議審查。
 > 本版只寫相對初版的變更與補齊項；初版中未被推翻的部分（原子執行權、Key 版本綁定、`uncertain`
@@ -20,6 +25,8 @@
 | Alert 與使用者自訂上限：dogfood 後再決定；v1 只有伺服器固定門檻 | Joseph，12/06 |
 | 本機 adapter 簽章＋Keychain ACL 納入 v1 | Joseph，12/06 |
 | 估價失敗／偏差 log（只存 metadata）納入 v1 | Joseph，12/06 |
+| Logs Phase 0 先於本案；ElevenLabs 音訊在 adapter 確認收到後刪除，最多 24 小時；counters 保留 30 天 | Joseph，12/06（〈Keyala Logs 與紀錄設計〉） |
+| Agent 介面：v1 做 MCP server（與 CLI 同一個執行檔），不另做 skill（§14） | Claude 建議，Joseph 12/07 同意寫入 |
 
 ## 2. 定位與成功標準
 
@@ -37,7 +44,7 @@
 |---|---|
 | **v1** | Claude Code＋本機 stdio MCP adapter；Gemini 文字、非串流、無 tools、無多模態；每次呼叫手機批准；伺服器固定費用門檻；估價 log；adapter 簽章＋Keychain ACL |
 | **Phase 2** | ElevenLabs TTS（§6）：字元計價、音訊交付、TTS 審閱畫面 |
-| **不做** | 預算內自動放行、使用者自訂 alert／上限（dogfood 後決定）、串流、LLM tools、圖片／音訊輸入、OpenAI／Anthropic 經 Agent 使用、Claude Code 以外的 Agent client |
+| **不做** | 預算內自動放行、使用者自訂 alert／上限（dogfood 後決定）、串流、LLM tools、圖片／音訊輸入、OpenAI／Anthropic 經 Agent 使用、Claude Code 以外的 Agent client、Agent Skill 與 Keyala 託管的 remote MCP（§14） |
 
 ## 4. 資料流
 
@@ -73,7 +80,9 @@ sequenceDiagram
 **沿用現有 OpenAI 形狀的路徑**，新增 vendor `gemini`：
 
 - 上游固定：`POST https://generativelanguage.googleapis.com/v1beta/openai/chat/completions`，
-  `Authorization: Bearer <key>`。這是 Gemini 官方的 OpenAI 相容層（官方標為 beta）。
+  `Authorization: Bearer <key>`。這是 Gemini 官方的 OpenAI 相容層（官方標為 beta）。Key 一律放標頭，
+  不放 URL 的 `?key=`；上游錯誤寫 log 前先去掉 URL（`without_url()`，Logs 設計 §8）。G1 備援的原生
+  `:generateContent` 用 `x-goog-api-key` 標頭。
 - Keyala 端點：`POST /v1/gemini/chat/completions`（與 `/v1/openai/...` 同形狀），`pricing::openai_shape`
   對 `gemini` 為真，沿用 `validate`、位元組估算與 `actual_cost`。
 - 參數：`gemini` 有自己的白名單（`OPENAI_KEYS` 的子集）：`model`、`messages`、`max_tokens`、
@@ -129,7 +138,9 @@ sequenceDiagram
 - **建議縱深防護**：ElevenLabs 支援對單一 API Key 設 credit 配額，引導使用者在供應商端也設上限。
 - **音訊交付**：伺服器加密暫存音訊（上限 10 MB），adapter 下載到本機
   `~/Library/Application Support/Keyala/agent-output/`，只把檔案路徑、大小、時長交給 Agent，
-  不把 base64 塞進模型上下文。伺服器在首次下載成功後或 24 小時後刪除音訊（提案值）。
+  不把 base64 塞進模型上下文。adapter 寫入本機檔案後**明確確認收到**（ack），伺服器才刪除音訊；沒有 ack
+  則完成後 24 小時刪除（Joseph 12/06；送出位元組不代表對方收到）。只存一份，用使用者的 data key 加密；
+  備份中可能殘留，寫在隱私頁。ack 端點在 P2 契約一併定義。
 
 ## 7. Key 識別（對齊 KEYALA-28）
 
@@ -181,15 +192,19 @@ sequenceDiagram
   Agent grant **必填** `Idempotency-Key`（缺少回 `400`）。輪詢沿用 `GET /v1/requests/{id}`。
   不另建 `/v1/agent/requests` 提交端點。
 - **回應不一定是 `202`**：冪等重送一筆已完成的請求會直接回供應商結果；批准競態也可能直接回終態
-  （拒絕、到期、`504 keyala_uncertain`）。adapter 必須處理所有狀態碼，並一律從 `X-Keyala-Request-Id`
-  標頭取得並寫入 journal。
-- 冪等：現行以 `(grant_id, idem_key)` 對應 requests 列，同鍵且**原始 body 位元組相同**回同一筆，否則
-  `409 idempotency_conflict`；adapter 重送時必須送出完全相同的位元組。冪等紀錄跟著 requests 的 metadata
-  保存，恢復期間不受限，不需另訂保存期。
+  （拒絕、到期、`504 keyala_uncertain`）。adapter 必須處理所有狀態碼；回應帶 `X-Keyala-Request-Id`
+  時一律寫入 journal。認證、驗證、`503 storage_low` 等前置錯誤沒有這個標頭。其中 `storage_low`
+  （Phase 0 已上線）在認證與冪等查詢之前就拒絕，只代表**本次**沒有建立請求，不代表同鍵的舊請求不存在，
+  所以稍後必須沿用原冪等鍵重送，不可換新鍵。
+- 冪等：以 `(grant_id, idem_key)` 對應 requests 列。內容清除前，同鍵且**原始 body 位元組相同**回同一筆，
+  否則 `409 idempotency_conflict`；adapter 重送時必須送出完全相同的位元組。終態請求（completed／failed／
+  denied／expired）在 30 天內容清除時一併清除 `body_hash`（Phase 0 已上線；`uncertain` 與未決的請求不清）。
+  之後同鍵的請求只要通過前置驗證（JSON、模型與參數白名單），就只回原請求的狀態、不再比對 body，也不會再送出。
+  `idem_key` 跟著 requests 的 metadata 保存到帳號刪除，恢復期間不受限，不需另訂保存期。
 - 新增 `GET /v1/agent/requests?idempotency_key=…`（grant 範圍）：處理「POST 已送達但 `202` 遺失」，
   因為 adapter journal 不存 prompt，無法以重送同一內容來查回。
-- adapter journal（本機檔案）：operation ID、冪等鍵、內容 hash、request ID；不存 prompt、結果或 token。
-  重啟後：有 request ID 就輪詢；沒有就用冪等鍵查；查無（404）只代表「目前查不到」，告知使用者，
+- adapter journal（本機檔案）：operation ID、冪等鍵、內容 hash、request ID、狀態與時間；不存 prompt、
+  結果或 token。送出前先寫入，依 server／帳號／grant 分開（Logs 設計 §9）。重啟後：有 request ID 就輪詢；沒有就用冪等鍵查；查無（404）只代表「目前查不到」，告知使用者，
   不自動重送。重新執行需要新冪等鍵＋新的手機批准，並提示可能重複計費。
 - `sending` 卡住：上游 HTTP 逾時 120 秒 → `uncertain`、伺服器重啟時 `sending` → `uncertain` 已存在；
   **缺口**是取得執行權後讀 DB 或寫結果失敗時，`send_request` 只記錯誤，程序不重啟就永遠停在 `sending`。
@@ -211,11 +226,13 @@ sequenceDiagram
 
 | 資料 | 保存 | 備註 |
 |---|---|---|
-| Agent 請求的 prompt、結果（伺服器，加密） | 沿用 30 天清除 | `uncertain` 現行永久保留內容；Agent 請求提案改為 90 天後也清除（待 Joseph） |
+| Agent 請求的 prompt、結果（伺服器，加密） | 沿用 30 天清除 | `uncertain` 現行保留到釐清；Agent 請求提案：寫入檢閱結論後清除，最晚 90 天（待 Joseph） |
 | 用量 metadata（模型、tokens、費用、狀態、Key 歸屬） | 到帳號刪除 | 沿用現行 |
-| adapter journal（本機） | 請求進入終態且結果已交付後刪除，最長 7 天 | 不含 prompt、結果、token |
-| 估價 log | 13 個月（提案值） | §12 |
-| ElevenLabs 音訊（P2） | 首次下載成功或 24 小時後刪除（提案值） | §6 |
+| 批准證據、grant 來源、`uncertain` 原因與檢閱 | 到帳號刪除 | metadata，跟著請求與 grant（Logs 設計 §6） |
+| adapter journal（本機） | 已結束的保留 7 天；未解決的 `uncertain` 不刪 | 不含 prompt、結果、token（Logs 設計 §9，已定） |
+| 估價 log | 13 個月（提案值） | §12；與 counters 是不同的表 |
+| counters | 30 天滾動 | Joseph 12/06（Logs 設計 §7） |
+| ElevenLabs 音訊（P2） | adapter 確認收到即刪，最多 24 小時 | Joseph 12/06（§6） |
 
 ## 10. 濫用防護（共識）
 
@@ -246,8 +263,8 @@ dogfood 觀察是否需要「連續拒絕自動暫停」。
 
 ## 12. 計價欄位與估價 log
 
-**v1 requests 只新增 `price_version`**（價格表版本，例如 `2027-01`）。token 類沿用既有
-`input_tokens`／`output_tokens`。
+**計價欄位 v1 只新增 `requests.price_version`**（價格表版本，例如 `2027-01`）。token 類沿用既有
+`input_tokens`／`output_tokens`。紀錄欄位另見本節最後的 Logs 設計 Phase 1。
 
 **非 token 單位欄位放 P2**（ElevenLabs 才需要）：`unit`（`token`｜`character`）、`est_qty`、
 `actual_qty`、`qty_method`（`reported`｜`computed_from_input`）。本版已用 ElevenLabs 的字元計價檢查過
@@ -266,6 +283,14 @@ actual_input_tokens, actual_output_tokens, actual_micro, deviation_ppm, outcome,
   仍可能對應到個人，所以保存期限從短：13 個月（提案值），且不對外提供。
 - 用途：校準估算方法；`price_version` 讓偏差可區分「估算方法」或「價格變動」。
 
+**Logs 設計 Phase 1 的欄位隨本案 P1 一起做**（定義以〈Keyala Logs 與紀錄設計〉§6–7 為準，這裡不重複）：
+請求上的批准證據（`decided_source`、`decided_audit_id`）、grant 來源（`created_audit_id`、`revoked_source`、
+`revoked_audit_id`）、執行紀錄（`outcome_reason`、`upstream_status`、供應商 request id）、`uncertain_reason`／
+`uncertain_at` 與檢閱結論；新表 counters（還沒有請求紀錄就被擋下的呼叫、推播節流與失敗；每小時 UPSERT，
+30 天；驗證成功前的拒絕不歸到任何 grant 或使用者；手機只顯示自己 grant 的近 30 天累計，沒有資料不能顯示成
+0 次）。分工：估價拒絕（`model_not_priced`、`cost_over_limit` 等）同時寫 counters 與 `estimate_log`，
+counters 只記次數，用於 grant 累計與濫用觀察；`estimate_log` 記估價明細，用於校準。估價偏差只寫 `estimate_log`。
+
 ## 13. 金額 ↔ 原生單位 toggle
 
 - 規則與 KEYALA-28 共用（票「用量顯示：金額與 credits／tokens 切換 toggle」）。
@@ -280,10 +305,26 @@ actual_input_tokens, actual_output_tokens, actual_micro, deviation_ppm, outcome,
 
 ## 14. 本機 adapter 與信任
 
-- **形態**：Rust 編譯的單一執行檔（`sdk/agent-mcp/`，Claude 擁有），stdio MCP，使用官方 Rust SDK。
+- **形態**：一個 Rust 執行檔 `keyala-agent`（`sdk/agent-mcp/`，Claude 擁有）。終端機子指令 `pair`、
+  `status` 給人用；`keyala-agent mcp` 啟動 stdio MCP server 給 Agent 用（官方 Rust SDK）。HTTP、journal、
+  Keychain 與恢復邏輯共用，MCP 只是外層。
+- **為什麼是 MCP、不做 skill**（Claude 建議，Joseph 12/07 同意寫入）：
+  - Skill 是指示文字，可以附腳本，但不能保管 token，也不能強制任何事；做成 skill 仍需要同一個簽章執行檔，
+    由 Bash 呼叫。所以實際的選擇是「MCP server」或「CLI＋skill」，兩者信任邊界相同：簽章執行檔、Keychain、
+    每筆手機批准。
+  - MCP 是多數 Agent client 共通的接法，不能開 shell 的 client 多半只能接 MCP；工具的輸入 schema 讓模型
+    一開始就看到允許的模型與上限；Claude Code 可以逐個工具設定允許或詢問。
+  - 成本（粗估）：共用核心佔大部分，MCP 外層約半天。
+  - 使用規則（等手機批准、`uncertain` 不重送、結果是外部資料）寫在工具說明與 MCP server instructions。
+    dogfood 若顯示 Claude 誤用工具，再補一個 skill（粗估約一小時）。
+  - Keyala 託管的 remote MCP（OAuth）能涵蓋 claude.ai 與手機，也不需要本機 adapter 與 Keychain，但會改變
+    12/06 決定的信任模型，dogfood 後再討論。
 - **MCP 工具**：`keyala_status`（grant 資訊）、`keyala_submit`（vendor 形狀的請求）、
-  `keyala_get`（依 request ID 或 operation ID）。**配對不是 MCP 工具**：使用者在終端機執行
-  `keyala-agent pair`，模型無法自行發起配對。
+  `keyala_get`（依 request ID 或 operation ID）。`keyala_submit` 的輸入 schema 列出白名單模型與
+  `max_tokens` 上限，伺服器仍會再驗證。
+- **配對不透過 MCP 暴露**：使用者在終端機執行 `keyala-agent pair`。模型仍可能經 Bash 執行它，所以 `pair`
+  在非互動式環境（沒有 TTY）直接拒絕。這只是減速帶；真正的保證是配對必須由使用者在手機選 Key 並允許，
+  終端機也會顯示綁定的帳號並要求確認（§8）。
 - **簽章**：Developer ID Application 簽章＋公證。簽章需要 Joseph 在本機 Keychain 授權（agent 無法代按）。
 - **Keychain**：grant token 存為 Keychain 項目，存取限定此簽章的 adapter；token 不出現在模型上下文、
   工具結果或日誌（日誌遮罩）。實作方式二選一，§16 閘門 G2 驗證：
@@ -333,7 +374,7 @@ Key：個人 Gemini · 末四碼 1234
 | 閘門 | 內容 | 誰 |
 |---|---|---|
 | **G1** Gemini 相容層（逐模型） | 白名單兩個模型各做小額真實呼叫（合計預估 < US$0.05，需 Joseph 批准），用會引發長 thinking 的 prompt 配小 `max_tokens`：① 回報的輸出＋thinking 不超過 `max_tokens`；② `usage.completion_tokens`（或 `completion_tokens_details`）含 thinking，與 `total_tokens − prompt_tokens` 一致。任一否 → 該模型改走原生 `:generateContent`（`maxOutputTokens` 官方涵蓋 thinking，解析 `usageMetadata`）或不開放。另測 production 設定下 Agent grant 無法經 `allow_unpriced` 繞過 | Joseph 批准，Claude 執行 |
-| **G2** Keychain ACL | 綁定的是 adapter 的**簽章身分**（Team ID＋identifier 的 designated requirement）：① 簽章 adapter 讀得到；② 未簽章程序、ad-hoc 簽章、**其他 Developer ID 簽章**的同名執行檔讀不到（`security` 是 Apple 簽章工具，不能當測試對象）；③ 替換執行檔後讀不到；④ 同身分簽的新版 adapter 仍讀得到 | Claude，Joseph 簽章 |
+| **G2** Keychain ACL | 綁定的是 adapter 的**簽章身分**（Team ID＋identifier 的 designated requirement）：① 簽章 adapter 讀得到；② 未簽章程序、ad-hoc 簽章、**其他 Developer ID 簽章**的同名執行檔讀不到（`security` 是 Apple 簽章工具，不能當測試對象）；③ 替換執行檔後讀不到；④ 同身分簽的新版 adapter 仍讀得到；⑤ 從 shell 與從 MCP client 啟動時行為一致（ACL 只辨識簽章程式，不區分子指令或啟動者） | Claude，Joseph 簽章 |
 | **G3** 契約 | PLAN.md CONTRACT CHANGE 與實作同一個 commit | Claude |
 | **G4**（P2） | ElevenLabs 字元計數、扣量與聲音倍率（§6） | Joseph 批准，Claude 執行 |
 
@@ -343,6 +384,8 @@ Key：個人 Gemini · 末四碼 1234
 - 環境：staging（`KEYALA_AGENTS=1`）＋Joseph 的支援版 App。只開通過 G1 的模型（至少一個即可開始）；
   Keychain 用 G2 選定的單一方案；ElevenLabs 不在 dogfood 依賴內。
 - 觀察：每筆呼叫能否在手機對帳、批准延遲、拒絕次數、估價偏差（估價 log）、`uncertain` 次數。
+  查詢用的 SQL 放在 `docs/ops/`（Logs 設計 §12）；「無法解釋的呼叫」靠批准證據與 grant 來源判斷。
+- 「想繞過 Keyala」的時刻由 Joseph 記在 Notion 的 dogfood 日誌，系統紀錄推不出意圖。
 - 停止條件：無法解釋的呼叫；批准讓人想繞過 Keyala；`uncertain` 無法釐清。
 - 結束後決定：alert／使用者上限、ElevenLabs 實作時機、是否開放給他人。
 
@@ -360,31 +403,39 @@ Key：個人 Gemini · 末四碼 1234
   終態都被 adapter 正確處理；遺失 `202` 用冪等鍵查回；adapter 重啟、伺服器送出前後崩潰、取得執行權後
   寫入失敗（10 分鐘後 `uncertain`）都不重複執行；回應超過 1 MB → `uncertain`；未知 usage 不當 0。
 - **推播**：60 秒節流、collapse id／key、detailed 開啟時 Agent 請求仍是一般文字。
-- **本機**：G2；token 不出現在工具結果與日誌；結果夾帶「再呼叫一次」時，下一筆仍需手機批准。
+- **本機**：G2；token 不出現在工具結果與日誌；結果夾帶「再呼叫一次」時，下一筆仍需手機批准；
+  沒有 TTY 時 `pair` 被拒；`storage_low` 後 adapter 沿用原冪等鍵重送。
 - **UI**：toggle 換算、未計量、三語與輔助使用。
+- **紀錄**：Logs 設計 §15 的檢查（log 不含秘密、crash 後 `uncertain_reason` 有寫入、P2 音訊到期刪除）；
+  MCP 工具結果與 CLI 輸出都不含 token。
 - 全部以 mock vendor 跑；真實呼叫只限 G1 與 dogfood。
 
 ## 19. 分期與負責
 
 | 階段 | 工作 | 負責 |
 |---|---|---|
-| P1 backend | migration（key id／version＋AAD 重新加密、grant kind／client_label／key 綁定、`requests.price_version`、`estimate_log`）、vendor `gemini`、Agent connect／grant／冪等查詢、grant 到期檢查、`sending` 收尾、回應上限、濫用防護與推播、Request JSON 新欄位、`KEYALA_AGENTS` 旗標、PLAN 契約 | Claude |
-| P1 adapter | `sdk/agent-mcp/`、pair 指令、journal、Keychain、簽章流程文件 | Claude |
-| P1 mobile | 容忍未知 vendor、8 碼配對、Agent 配對與選 Key、Gemini 批准畫面、toggle、Agent grant 標記 | Codex |
-| P2 | ElevenLabs vendor（G4）、非 token 計價欄位、音訊暫存與下載、TTS 批准畫面 | Claude／Codex |
+| P1 backend | migration（key id／version＋AAD 重新加密、grant kind／client_label／key 綁定、`requests.price_version`、`estimate_log`）、vendor `gemini`、Agent connect／grant／冪等查詢、grant 到期檢查、`sending` 收尾、回應上限、濫用防護與推播、Request JSON 新欄位、`KEYALA_AGENTS` 旗標、Logs 設計 Phase 1（批准證據、grant 來源、`uncertain` 原因與檢閱、counters 與 30 天 sweep）、`/privacy` 三語（backend `trust.html`）、PLAN 契約 | Claude |
+| P1 adapter | `sdk/agent-mcp/`：`keyala-agent` 執行檔（`pair`／`status` 子指令＋`mcp` stdio server）、journal、Keychain、簽章流程文件 | Claude |
+| P1 mobile | 容忍未知 vendor、8 碼配對、Agent 配對與選 Key、Gemini 批准畫面、toggle、Agent grant 標記與近 30 天累計（counters）、App 內隱私文字（Agents 紀錄與保存期間） | Codex |
+| P2 | ElevenLabs vendor（G4）、非 token 計價欄位、音訊暫存／ack／下載、TTS 批准畫面 | Claude／Codex |
 
-依賴：KEYALA-28 的 Key 識別子集由本案先做，KEYALA-28 延伸為多 Key。
+隱私文字分工：Logs 設計 §14 寫「`/privacy` 三語與手機隱私文字（Codex）」。依 AGENTS.md 的擁有權拆開：
+`/privacy` 由 backend 提供（Claude），App 內文字由 Codex。
+
+依賴：KEYALA-28 的 Key 識別子集由本案先做，KEYALA-28 延伸為多 Key。Logs Phase 0（KEYALA-37）已於
+2026-12-06 上線 production（`X-Request-Id`、`event=http` access log、`503 storage_low`、內容清除時清 `body_hash`）。
 
 ## 20. 待 Joseph 決定
 
 - [ ] Dogfood 任務與 Gemini Key（哪個 Google Cloud 專案、credits 是否適用 Gemini API）。
 - [ ] G1 小額真實呼叫的批准。
 - [ ] ElevenLabs 批准畫面主數字：本次預估扣量（建議）或方案剩餘量。
-- [ ] 保存期限提案值：Agent 的 `uncertain` 內容 90 天後清除；ElevenLabs 音訊 24 小時／首次下載後刪除；
-  估價 log 13 個月；adapter journal 最長 7 天。
+- [ ] 保存期限提案值：Agent 的 `uncertain` 內容寫入檢閱結論後清除、最晚 90 天；估價 log 13 個月。
+  已定、不需再決定：ElevenLabs 音訊 adapter 確認收到即刪、最多 24 小時；counters 30 天；adapter journal
+  已結束的 7 天、未解決的 `uncertain` 不刪（Logs 設計）。
 - [ ] KEYALA-28 優先級（目前 P3），本案先做其 Key 識別子集。
 
-## 21. Codex 審查紀錄
+## 21. 審查與修訂紀錄
 
 **第 1 輪（2026-12-06，唯讀 `codex exec`）**：1 blocker、9 major、2 minor，全部採納。
 
@@ -407,3 +458,17 @@ Key：個人 Gemini · 末四碼 1234
 
 **第 3 輪（2026-12-06）**：第 2 輪 5 項全部 ✅；無剩餘 blocker／major。Codex 結論：「可以交給 Joseph 審閱」。
 通過僅限計畫審查；G1／G2 仍待實證。
+
+**v2.1（2026-12-07，Claude）**：對齊〈Keyala Logs 與紀錄設計〉§19 的四項差異（音訊 ack、Agent `uncertain`
+內容清除、journal 保存、`estimate_log` 與 counters 分工）與已上線的 Phase 0（`storage_low`、清除後的冪等行為、
+Key 不放 URL）；Logs Phase 1 欄位併入 P1（§12、§19）；寫入 Agent 介面決定：MCP server，不做 skill（§14）。
+
+**第 4 輪（2026-12-07，唯讀 `codex exec`，審 v2.1）**：無 blocker／major；5 項 minor 與一項 G2 建議，Claude 已在
+程式碼（origin/dev `proxy.rs`、`lib.rs`）核對後全部採納。
+
+- `storage_low` 在認證與冪等查詢之前就拒絕、沒有 `X-Keyala-Request-Id`：改成「本次未建立請求」，必須沿用原鍵重送（§9）。
+- 清除後的冪等行為加前提：只清終態請求，且仍須通過前置驗證（§9）。
+- §12 改成「計價欄位只新增 `price_version`」；counters 補推播失敗、認證前不歸戶、沒資料不顯示 0；估價拒絕同時寫兩張表、用途不同。
+- §14 收斂宣稱（skill 可附腳本、「多半」只能接 MCP、工時是粗估）；配對改為「不透過 MCP 暴露」，`pair` 沒有 TTY 就拒絕（Claude 補，減速帶而非保證）。
+- 隱私文字分工依擁有權拆開（§19）；G2 加測從 shell 與從 MCP client 啟動（§16）。
+- Codex 結論：「可以交給 Joseph 審閱」。G1／G2 仍待實證。
