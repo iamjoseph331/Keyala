@@ -440,6 +440,7 @@ pub async fn sweeper(s: AppState) {
             let _ = crate::ops::snapshot_metrics(&s, y).await;
         }
         let _ = crate::statements::sweep(&s).await;
+        let _ = crate::usage_connections::sweep(&s).await;
         // key enrollments never outlive their 10 minutes, and neither does an uploaded key
         let _ = sqlx::query("UPDATE enrollments SET status='expired', ciphertext=NULL, nonce=NULL WHERE expires_at<=? AND status IN ('pending','claimed','submitted')").bind(now()).execute(&s.db).await;
         // flows stay readable for a day after their 10 minutes, then go

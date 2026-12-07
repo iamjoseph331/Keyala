@@ -532,6 +532,8 @@ pub async fn delete_account(
         "DELETE FROM requests WHERE user_id=?1",
         "DELETE FROM grants WHERE user_id=?1",
         "DELETE FROM coupons WHERE user_id=?1",
+        "DELETE FROM usage_snapshots WHERE user_id=?1",
+        "DELETE FROM usage_connections WHERE user_id=?1",
         "DELETE FROM statement_files WHERE user_id=?1",
         "DELETE FROM statements WHERE user_id=?1",
         "DELETE FROM statement_counters WHERE user_id=?1",

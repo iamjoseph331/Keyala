@@ -16,6 +16,7 @@ mod push;
 mod routes;
 mod statements;
 mod usage;
+mod usage_connections;
 
 use aes_gcm::{
     aead::{Aead, AeadCore, KeyInit, OsRng, Payload},
@@ -317,6 +318,7 @@ pub type AppState = Arc<Inner>;
 pub use coupons::{process_outbox, reconcile_hold, sweep_coupons, MailMock, SentMail};
 pub use ops::snapshot_metrics;
 pub use proxy::{purge_expired_content, send_request, RETENTION_DAYS};
+pub use usage_connections::sweep as sweep_usage_snapshots;
 
 pub async fn build_app(cfg: Config) -> Result<Router, Box<dyn std::error::Error>> {
     Ok(router(build_state(cfg).await?))
@@ -361,6 +363,7 @@ pub async fn build_state(cfg: Config) -> Result<AppState, Box<dyn std::error::Er
     // retention first (nothing to encrypt that is due anyway), then encrypt rows written before 0013
     proxy::purge_expired_content(&state).await?;
     statements::sweep(&state).await?;
+    usage_connections::sweep(&state).await?;
     if encrypt_legacy_requests(&state).await? > 0 {
         // one-time: rewrite the file so the old plaintext pages are gone too
         sqlx::query("VACUUM").execute(&state.db).await?;
@@ -596,6 +599,24 @@ pub fn router(state: AppState) -> Router {
         .route("/v1/me/keys/{id}/check", post(keys::check))
         .route("/v1/me/grants/{id}/key", put(rebind_grant_key))
         .route("/v1/me/usage", get(usage::usage))
+        .merge(
+            // every response of these routes (errors, 204, 429) is no-store
+            Router::new()
+                .route(
+                    "/v1/me/usage-connections",
+                    get(usage_connections::list).post(usage_connections::create),
+                )
+                .route(
+                    "/v1/me/usage-connections/{id}/sync",
+                    post(usage_connections::sync),
+                )
+                .route(
+                    "/v1/me/usage-connections/{id}",
+                    axum::routing::delete(usage_connections::remove),
+                )
+                .route("/v1/me/inbox-summary", get(usage::inbox_summary))
+                .layer(middleware::from_fn(no_store)),
+        )
         .route("/v1/me/statements/options", get(statements::options))
         .route(
             "/v1/me/statements",
@@ -625,6 +646,15 @@ pub fn router(state: AppState) -> Router {
         .route("/v1/me/events", get(events))
         .layer(middleware::from_fn(access_log))
         .with_state(state)
+}
+
+async fn no_store(req: Request, next: Next) -> Response {
+    let mut r = next.run(req).await;
+    r.headers_mut().insert(
+        axum::http::header::CACHE_CONTROL,
+        HeaderValue::from_static("no-store"),
+    );
+    r
 }
 
 // ---------- errors ----------

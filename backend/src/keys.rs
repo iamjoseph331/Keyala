@@ -12,8 +12,9 @@ const MAX_ROWS: i64 = 500;
 
 // ---------- provider registry ----------
 
-/// (id, name, key pattern hint, capabilities, console URL). Only the vendors the proxy already supports.
-const PROVIDERS: [(&str, &str, &str, &[&str], &str); 3] = [
+/// (id, name, key pattern hint, capabilities, console URL). Only `proxy` vendors may carry calls; ElevenLabs is
+/// storable and usage-only (see `storable_ok`).
+const PROVIDERS: [(&str, &str, &str, &[&str], &str); 4] = [
     (
         "openai",
         "OpenAI",
@@ -32,8 +33,21 @@ const PROVIDERS: [(&str, &str, &str, &[&str], &str); 3] = [
         "openrouter",
         "OpenRouter",
         "sk-or-…",
-        &["proxy", "key_check", "oauth", "routing_target"],
+        &[
+            "proxy",
+            "key_check",
+            "oauth",
+            "routing_target",
+            "usage_connection",
+        ],
         "https://openrouter.ai/keys",
+    ),
+    (
+        "elevenlabs",
+        "ElevenLabs",
+        "sk_…",
+        &["key_check", "usage_connection"],
+        "https://elevenlabs.io/app/settings/api-keys",
     ),
 ];
 
@@ -62,6 +76,7 @@ pub fn endpoint(vendor: &str) -> &'static str {
     match vendor {
         "openai" => "https://api.openai.com/v1/models",
         "openrouter" => "https://openrouter.ai/api/v1/key",
+        "elevenlabs" => "https://api.elevenlabs.io/v1/user/subscription",
         _ => "https://api.anthropic.com/v1/models",
     }
 }
@@ -90,7 +105,7 @@ impl KeyCheck {
         KeyCheck {
             result: match status {
                 200 => "valid",
-                401 => "invalid",
+                401 | MANAGEMENT => "invalid",
                 403 => "unverified",
                 _ => "unreachable",
             },
@@ -128,9 +143,19 @@ impl KeyCheck {
     }
 }
 
+/// Vendors whose key may be stored: the proxy vendors plus usage-only ElevenLabs. Every other caller of
+/// `vendor_ok` (connect, grants, coupons, enroll, usage filters) keeps rejecting ElevenLabs.
+pub fn storable_ok(v: &str) -> R<()> {
+    if v == "elevenlabs" {
+        Ok(())
+    } else {
+        vendor_ok(v)
+    }
+}
+
 /// Shape check only (no network): admin keys and other vendors' keys are refused.
-pub fn shape_check(vendor: &str, raw: &str) -> R<String> {
-    vendor_ok(vendor)?;
+fn shape_check_storable(vendor: &str, raw: &str) -> R<String> {
+    storable_ok(vendor)?;
     let key = raw.trim();
     if key.len() < 8 || key.len() > 512 || !key.bytes().all(|b| b.is_ascii_graphic()) {
         return Err(bad("api_key looks invalid"));
@@ -143,12 +168,14 @@ pub fn shape_check(vendor: &str, raw: &str) -> R<String> {
                 && !key.starts_with("sk-admin-")
         }
         "openrouter" => key.starts_with("sk-or-"),
+        "elevenlabs" => !key.starts_with("sk-"), // OpenAI/Anthropic/OpenRouter keys use a hyphen; ElevenLabs sk_
         _ => key.starts_with("sk-ant-") && !key.starts_with("sk-ant-admin"),
     };
     if !shape {
         let msg = match vendor {
             "openai" => "This is not an OpenAI API key. It starts with sk-proj- or sk- (admin keys are not accepted).",
             "openrouter" => "This is not an OpenRouter API key. It starts with sk-or-.",
+            "elevenlabs" => "This is not an ElevenLabs API key. It starts with sk_.",
             _ => "This is not an Anthropic API key. It starts with sk-ant-api (admin keys are not accepted).",
         };
         return Err(api(400, "invalid_key", msg));
@@ -159,7 +186,9 @@ pub fn shape_check(vendor: &str, raw: &str) -> R<String> {
 /// HTTP status of the provider's free model list for this key (0 = no answer). No inference, no cost.
 async fn probe(s: &AppState, vendor: &str, key: &str) -> u16 {
     if s.cfg.vendor_mock {
-        return if key.contains("KEYALA_MOCK_INVALID") {
+        return if key.contains("KEYALA_MOCK_MGMT") {
+            MANAGEMENT
+        } else if key.contains("KEYALA_MOCK_INVALID") {
             401
         } else if key.contains("KEYALA_MOCK_RESTRICTED") {
             403
@@ -170,6 +199,7 @@ async fn probe(s: &AppState, vendor: &str, key: &str) -> u16 {
         };
     }
     let req = match vendor {
+        "elevenlabs" => s.http.get(endpoint(vendor)).header("xi-api-key", key),
         "anthropic" => s
             .http
             .get(endpoint(vendor))
@@ -178,16 +208,39 @@ async fn probe(s: &AppState, vendor: &str, key: &str) -> u16 {
         _ => s.http.get(endpoint(vendor)).bearer_auth(key),
     };
     match req.timeout(Duration::from_secs(10)).send().await {
+        // OpenRouter's key endpoint says what kind of key this is: a management key is not an ordinary key
+        Ok(r) if vendor == "openrouter" && r.status().as_u16() == 200 => {
+            match crate::usage_connections::read_capped(r).await {
+                Some(b) if crate::usage_connections::is_management(&b) => MANAGEMENT,
+                _ => 200,
+            }
+        }
         Ok(r) => r.status().as_u16(),
         Err(_) => 0,
     }
 }
 
+/// Pseudo status of `probe`: the provider says this is a management/provisioning key.
+const MANAGEMENT: u16 = 1000;
+
 /// Shape check, then the provider check. Only a 401 rejects (400 `invalid_key`); a 403 can be a restricted key
 /// and the provider may be down, so those keys are kept and say so in `check`.
 pub async fn check_key(s: &AppState, vendor: &str, raw: &str) -> R<(String, KeyCheck)> {
-    let key = shape_check(vendor, raw)?;
+    vendor_ok(vendor)?;
+    check_key_storable(s, vendor, raw).await
+}
+
+/// Same, for the key routes: ElevenLabs allowed.
+async fn check_key_storable(s: &AppState, vendor: &str, raw: &str) -> R<(String, KeyCheck)> {
+    let key = shape_check_storable(vendor, raw)?;
     let st = probe(s, vendor, &key).await;
+    if st == MANAGEMENT {
+        return Err(api(
+            400,
+            "invalid_key",
+            "this is a management key; Keyala only accepts ordinary API keys",
+        ));
+    }
     if st == 401 {
         return Err(api(
             400,
@@ -378,7 +431,7 @@ pub async fn create(
 ) -> R<(StatusCode, Json<Value>)> {
     let u = auth_level(&s, &h, ACT).await?;
     let (name, purpose, project) = Meta::parse(Some(b.name), b.purpose, b.project)?;
-    let (key, chk) = check_key(&s, &b.vendor, &b.api_key).await?;
+    let (key, chk) = check_key_storable(&s, &b.vendor, &b.api_key).await?;
     let m = Meta::resolve((name, purpose, project), &b.vendor, &key);
     let mut tx = s.db.begin().await?;
     let id = insert_key(&s, &mut tx, &u, &b.vendor, &key, &m, &chk).await?;
@@ -464,15 +517,19 @@ pub async fn replace_secret(
             .fetch_optional(&s.db)
             .await?
             .ok_or_else(|| not_found("key"))?;
-    let (key, chk) = check_key(&s, &vendor, &b.api_key).await?;
+    let (key, chk) = check_key_storable(&s, &vendor, &b.api_key).await?;
     let (ct, nonce) = encrypt(&s.cfg.master_key, &key_aad(&u, &vendor, &id), &key);
     let t = now();
+    let mut tx = s.db.begin().await?;
     let r = sqlx::query("UPDATE keys SET ciphertext=?, nonce=?, last4=?, key_version=key_version+1, check_result=?, check_endpoint=?, checked_at=?, secret_updated_at=?, updated_at=? WHERE id=? AND user_id=? AND status='active'")
         .bind(ct).bind(nonce).bind(last4(&key)).bind(chk.result).bind(chk.endpoint).bind(&chk.at).bind(&t).bind(&t).bind(&id).bind(&u)
-        .execute(&s.db).await?;
+        .execute(&mut *tx).await?;
     if r.rows_affected() != 1 {
         return Err(not_found("key")); // removed while the provider was being asked
     }
+    // a snapshot read with the old secret may belong to another account
+    crate::usage_connections::forget_key(&mut tx, &u, &id, true).await?;
+    tx.commit().await?;
     let k = key_value(&s, &u, &id).await?;
     emit(&s, &u, "key.updated", &k);
     Ok(Json(k))
@@ -509,11 +566,14 @@ pub async fn remove(
 ) -> R<StatusCode> {
     let u = auth_level(&s, &h, ACT).await?;
     let t = now();
+    let mut tx = s.db.begin().await?;
     let r = sqlx::query("UPDATE keys SET status='removed', ciphertext=NULL, nonce=NULL, purpose=NULL, removed_at=?, updated_at=? WHERE id=? AND user_id=? AND status='active'")
-        .bind(&t).bind(&t).bind(&id).bind(&u).execute(&s.db).await?;
+        .bind(&t).bind(&t).bind(&id).bind(&u).execute(&mut *tx).await?;
     if r.rows_affected() != 1 {
         return Err(not_found("key"));
     }
+    crate::usage_connections::forget_key(&mut tx, &u, &id, false).await?;
+    tx.commit().await?;
     Ok(StatusCode::NO_CONTENT)
 }
 

@@ -385,3 +385,18 @@ pub async fn apply_scope(
         _ => Err(bad("scope.type must be all, vendor, project, key or app")),
     }
 }
+
+/// `GET /v1/me/inbox-summary`: how many of the caller's requests wait for approval right now (pending and not
+/// yet expired at `as_of`, coupon-funded included, any provider). One count, no content.
+pub async fn inbox_summary(State(s): State<AppState>, h: HeaderMap) -> R<Json<Value>> {
+    let u = auth_level(&s, &h, ACT).await?;
+    let as_of = now();
+    let n: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM requests WHERE user_id=? AND status='pending' AND expires_at>?",
+    )
+    .bind(&u)
+    .bind(&as_of)
+    .fetch_one(&s.db)
+    .await?;
+    Ok(Json(json!({"pending_count": n, "as_of": as_of})))
+}
