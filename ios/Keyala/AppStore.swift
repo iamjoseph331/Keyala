@@ -6,6 +6,7 @@ import AuthenticationServices
 import LocalAuthentication
 import CryptoKit
 import Security
+import WidgetKit
 
 @MainActor final class AppStore: ObservableObject {
     @Published var requests: [RequestRecord] = []
@@ -14,6 +15,10 @@ import Security
     @Published var olderRequestsError: String?
     @Published var keys: [KeyRecord] = []
     @Published var providers: [ProviderDefinition] = []
+    @Published private(set) var usageConnections: [UsageConnection] = []
+    private var usageConnectionRevision = 0
+    private var usageConnectionLifecycleRevision = 0
+    private var widgetRefresh = WidgetRefreshState()
     @Published private(set) var routingPreferences = RoutingPreferences()
     @Published private(set) var routingPreferencesLoaded = false
     @Published private(set) var updatingRoutingPreferences = false
@@ -73,6 +78,10 @@ import Security
         if demoMode { loadDemo(); return }
         session = vault.read(origin: origin)
         if session != nil { await refresh(); await restorePushRegistration() }
+        else {
+            WidgetSnapshotCache.clear(WidgetSnapshotCache.file)
+            WidgetCenter.shared.reloadAllTimelines()
+        }
     }
     func saveSettings() {
         UserDefaults.standard.set(demoMode, forKey: "developerSampleData")
@@ -256,6 +265,9 @@ import Security
         approvalAuthentication?.invalidate()
         approvalAuthentication = nil
         contextGeneration += 1
+        widgetRefresh.invalidate()
+        WidgetSnapshotCache.clear(WidgetSnapshotCache.file)
+        WidgetCenter.shared.reloadAllTimelines()
         registeredDeviceToken = nil
         try? vault.write(nil, origin: origin)
         session = nil
@@ -267,6 +279,8 @@ import Security
         connected = false
         resetRequestPaging()
         keys = []; providers = []
+        usageConnections = []
+        usageConnectionRevision += 1
         grants = []
     }
     func signOutRemotely() async {
@@ -476,6 +490,94 @@ import Security
         let value = try await api.usage(from: from, to: to, provider: provider, groupBy: groupBy, keyID: keyID)
         try requireReportContext(generation); return value
     }
+    func refreshWidgetSnapshot() async {
+        guard !demoMode, account != nil, !Task.isCancelled,
+              let file = WidgetSnapshotCache.file,
+              let refresh = widgetRefresh.begin(at: .now, context: contextGeneration) else { return }
+        let hasInstalledWidget = await withCheckedContinuation { continuation in
+            WidgetCenter.shared.getCurrentConfigurations { result in
+                let installed = (try? result.get())?.contains { $0.kind == "KeyalaSpending" || $0.kind == "KeyalaInbox" } ?? false
+                continuation.resume(returning: installed)
+            }
+        }
+        guard hasInstalledWidget, !Task.isCancelled,
+              widgetRefresh.isCurrent(refresh, context: contextGeneration) else { return }
+        let api = client
+        let now = Date.now
+        let month = UsagePeriod.days(30, now: now)
+        let trend = UsagePeriod.days(14, now: now)
+        async let spending = api.usage(from: month.from, to: month.to, groupBy: "vendor")
+        async let daily = api.usage(from: trend.from, to: trend.to, groupBy: nil)
+        async let inbox = api.inboxSummary()
+        do {
+            let (spending, daily, inbox) = try await (spending, daily, inbox)
+            guard !Task.isCancelled, widgetRefresh.isCurrent(refresh, context: contextGeneration),
+                  spending.source == "keyala", daily.source == "keyala",
+                  spending.period == month, daily.period == trend,
+                  let spendingAsOf = widgetDate(spending.generatedAt), let dailyAsOf = widgetDate(daily.generatedAt),
+                  let pendingAsOf = widgetDate(inbox.asOf),
+                  let breakdown = WidgetSnapshot.breakdown(total: spending.totals.costMicro,
+                    groups: spending.groups.compactMap { group in
+                        group.id.map { ($0, group.totals.costMicro) }
+                    }),
+                  spending.groups.allSatisfy({ $0.id != nil }) else { return }
+            let snapshot = WidgetSnapshot(spendingAsOf: min(spendingAsOf, dailyAsOf), pendingAsOf: pendingAsOf,
+                totalMicro: spending.totals.costMicro, topProvider: breakdown.top, otherCount: breakdown.otherCount,
+                otherMicro: breakdown.otherMicro, dailyMicro: daily.series.map { $0.stats.costMicro },
+                unmetered: spending.totals.unmetered, uncertain: spending.totals.uncertain,
+                pendingCount: inbox.pendingCount, language: AppLanguage.selected.rawValue)
+            try WidgetSnapshotCache.write(snapshot, to: file)
+            WidgetCenter.shared.reloadAllTimelines()
+        } catch {
+            // Keep the last successful, complete widget snapshot.
+        }
+    }
+
+    private func widgetDate(_ timestamp: String) -> Date? {
+        let formatter = ISO8601DateFormatter()
+        formatter.formatOptions.insert(.withFractionalSeconds)
+        if let date = formatter.date(from: timestamp) { return date }
+        formatter.formatOptions.remove(.withFractionalSeconds)
+        return formatter.date(from: timestamp)
+    }
+
+    func loadUsageConnections() async throws {
+        guard !demoMode, account != nil else { return }
+        usageConnectionRevision += 1
+        let generation = contextGeneration, revision = usageConnectionRevision
+        let result = try await client.usageConnections()
+        try requireReportContext(generation)
+        guard revision == usageConnectionRevision else { return }
+        usageConnections = result
+    }
+    func enableUsageConnection(keyID: String) async throws {
+        try await changeUsageConnection { try await $0.enableUsageConnection(keyID: keyID) }
+    }
+    func syncUsageConnection(id: String) async throws {
+        try await changeUsageConnection { try await $0.syncUsageConnection(id: id) }
+    }
+    func disconnectUsageConnection(id: String) async throws {
+        guard !demoMode, account != nil else { throw APIError.missingSession }
+        let generation = contextGeneration
+        try await client.disconnectUsageConnection(id: id)
+        try requireReportContext(generation)
+        usageConnectionRevision += 1
+        usageConnectionLifecycleRevision += 1
+        usageConnections.removeAll { $0.id == id }
+    }
+    private func changeUsageConnection(_ operation: (APIClient) async throws -> UsageConnection) async throws {
+        guard !demoMode, account != nil else { throw APIError.missingSession }
+        let generation = contextGeneration, lifecycle = usageConnectionLifecycleRevision
+        let row = try await operation(client)
+        try requireReportContext(generation)
+        guard lifecycle == usageConnectionLifecycleRevision else {
+            try await loadUsageConnections()
+            return
+        }
+        usageConnectionRevision += 1
+        if let index = usageConnections.firstIndex(where: { $0.id == row.id }) { usageConnections[index] = row }
+        else { usageConnections.append(row) }
+    }
     func statementOptions(_ draft: StatementDraft) async throws -> StatementOptions {
         guard !demoMode else { throw APIError.http(0, "Sample data is offline.") }
         let generation = contextGeneration, api = client
@@ -524,6 +626,11 @@ import Security
         let generation = contextGeneration, api = client
         let updated = try await api.replaceKey(id: key.id, secret: secret)
         try acceptKey(updated, generation: generation)
+        usageConnectionRevision += 1
+        usageConnectionLifecycleRevision += 1
+        for index in usageConnections.indices where usageConnections[index].keyID == key.id {
+            usageConnections[index].latest = nil
+        }
     }
     func checkKey(_ key: KeyRecord) async throws {
         guard !demoMode else { throw APIError.http(0, "Sample data is offline.") }
@@ -599,7 +706,15 @@ import Security
     func removeKey(_ key: KeyRecord) async {
         if demoMode { keys.removeAll { $0.id == key.id }; infoMessage = "Demo key metadata removed from this device."; return }
         let generation = contextGeneration; let api = client
-        do { try await api.deleteKey(id: key.id); guard generation == contextGeneration else { return }; keys.removeAll { $0.id == key.id }; infoMessage = "Key removed." }
+        do {
+            try await api.deleteKey(id: key.id)
+            guard generation == contextGeneration else { return }
+            keys.removeAll { $0.id == key.id }
+            usageConnectionRevision += 1
+            usageConnectionLifecycleRevision += 1
+            usageConnections.removeAll { $0.keyID == key.id }
+            infoMessage = "Key removed."
+        }
         catch { if generation == contextGeneration { report(error) } }
     }
     func revoke(_ grant: GrantRecord) async -> Bool {

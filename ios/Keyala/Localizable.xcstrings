@@ -15052,6 +15052,742 @@
         }
       },
       "extractionState": "manual"
+    },
+    "Provider usage connections": {
+      "localizations": {
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "供應商用量連線"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "プロバイダー利用状況の連携"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Provider usage connections"
+          }
+        }
+      },
+      "extractionState": "manual"
+    },
+    "Provider usage observations": {
+      "localizations": {
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "供應商用量讀數"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "プロバイダーの利用状況"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Provider usage observations"
+          }
+        }
+      },
+      "extractionState": "manual"
+    },
+    "Readings from providers are separate from Keyala’s calculated usage. Account readings can repeat across keys.": {
+      "localizations": {
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "供應商讀數與 Keyala 計算的用量分開顯示。同一帳戶的讀數可能出現在多把金鑰上。"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "プロバイダーの記録は Keyala の計算額とは別に表示します。同じアカウントの記録が複数のキーに表示されることがあります。"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Readings from providers are separate from Keyala’s calculated usage. Account readings can repeat across keys."
+          }
+        }
+      },
+      "extractionState": "manual"
+    },
+    "Sync reads provider usage through Keyala using a key you already saved. You choose when to sync.": {
+      "localizations": {
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "同步時，Keyala 會用已儲存的金鑰讀取供應商用量。同步時間由你決定。"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "同期すると、保存済みのキーを使って Keyala がプロバイダーから利用状況を読み取ります。同期のタイミングは自分で選べます。"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sync reads provider usage through Keyala using a key you already saved. You choose when to sync."
+          }
+        }
+      },
+      "extractionState": "manual"
+    },
+    "Enable usage tracking for this key": {
+      "localizations": {
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "啟用此金鑰的用量追蹤"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "このキーの利用状況を連携"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Enable usage tracking for this key"
+          }
+        }
+      },
+      "extractionState": "manual"
+    },
+    "Supported providers are unavailable. Refresh to try again.": {
+      "localizations": {
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "目前無法取得支援的供應商，請重新整理。"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "対応プロバイダーを取得できません。更新して再試行してください。"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Supported providers are unavailable. Refresh to try again."
+          }
+        }
+      },
+      "extractionState": "manual"
+    },
+    "Add a supported key to enable usage tracking.": {
+      "localizations": {
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "新增支援的金鑰，即可啟用用量追蹤。"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "利用状況を連携するには、対応するキーを追加してください。"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Add a supported key to enable usage tracking."
+          }
+        }
+      },
+      "extractionState": "manual"
+    },
+    "Add a key for %@": {
+      "localizations": {
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "新增 %@ 金鑰"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ のキーを追加"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Add a key for %@"
+          }
+        }
+      },
+      "extractionState": "manual"
+    },
+    "Sync provider usage": {
+      "localizations": {
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "同步供應商用量"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "利用状況を同期"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sync provider usage"
+          }
+        }
+      },
+      "extractionState": "manual"
+    },
+    "Disconnect usage tracking": {
+      "localizations": {
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "中斷用量連線"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "利用状況の連携を解除"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Disconnect usage tracking"
+          }
+        }
+      },
+      "extractionState": "manual"
+    },
+    "Refresh connections": {
+      "localizations": {
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "重新整理連線"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "連携を更新"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Refresh connections"
+          }
+        }
+      },
+      "extractionState": "manual"
+    },
+    "Enable usage tracking?": {
+      "localizations": {
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "啟用用量追蹤？"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "利用状況を連携しますか？"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Enable usage tracking?"
+          }
+        }
+      },
+      "extractionState": "manual"
+    },
+    "When you tap Sync, Keyala will send this saved key to its provider to read usage and store the latest reading.": {
+      "localizations": {
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "點選同步後，Keyala 會將已儲存的金鑰送給供應商，讀取並儲存最新用量。"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "同期を押すと、Keyala が保存済みのキーをプロバイダーに送信し、最新の利用状況を読み取って保存します。"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "When you tap Sync, Keyala will send this saved key to its provider to read usage and store the latest reading."
+          }
+        }
+      },
+      "extractionState": "manual"
+    },
+    "Disconnect usage tracking?": {
+      "localizations": {
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "中斷用量連線？"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "利用状況の連携を解除しますか？"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Disconnect usage tracking?"
+          }
+        }
+      },
+      "extractionState": "manual"
+    },
+    "This removes the imported reading from Keyala. Your key and provider account stay active.": {
+      "localizations": {
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "此操作會從 Keyala 移除匯入的用量。你的金鑰與供應商帳戶仍可使用。"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Keyala に取り込んだ記録を削除します。キーとプロバイダーのアカウントは引き続き使えます。"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This removes the imported reading from Keyala. Your key and provider account stay active."
+          }
+        }
+      },
+      "extractionState": "manual"
+    },
+    "Key scope": {
+      "localizations": {
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "單一金鑰"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "キー単位"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Key scope"
+          }
+        }
+      },
+      "extractionState": "manual"
+    },
+    "Whole account scope": {
+      "localizations": {
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "整個帳戶"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "アカウント全体"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Whole account scope"
+          }
+        }
+      },
+      "extractionState": "manual"
+    },
+    "Provider source": {
+      "localizations": {
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "供應商資料來源"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "プロバイダーのデータソース"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Provider source"
+          }
+        }
+      },
+      "extractionState": "manual"
+    },
+    "OpenRouter key metadata": {
+      "localizations": {
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "OpenRouter 金鑰資料"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "OpenRouter のキー情報"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "OpenRouter key metadata"
+          }
+        }
+      },
+      "extractionState": "manual"
+    },
+    "ElevenLabs subscription": {
+      "localizations": {
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ElevenLabs 訂閱"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ElevenLabs のサブスクリプション"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ElevenLabs subscription"
+          }
+        }
+      },
+      "extractionState": "manual"
+    },
+    "Last synced": {
+      "localizations": {
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "上次同步"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "最終同期"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Last synced"
+          }
+        }
+      },
+      "extractionState": "manual"
+    },
+    "Reading is older than 24 hours": {
+      "localizations": {
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "讀數已超過 24 小時"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "同期から24時間以上経過しています"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Reading is older than 24 hours"
+          }
+        }
+      },
+      "extractionState": "manual"
+    },
+    "Cumulative usage": {
+      "localizations": {
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "累計用量"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "累計利用額"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cumulative usage"
+          }
+        }
+      },
+      "extractionState": "manual"
+    },
+    "Subscription usage": {
+      "localizations": {
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "訂閱用量"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "サブスクリプションの利用量"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Subscription usage"
+          }
+        }
+      },
+      "extractionState": "manual"
+    },
+    "Key spending limit": {
+      "localizations": {
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "金鑰支出上限"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "キーの利用上限額"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Key spending limit"
+          }
+        }
+      },
+      "extractionState": "manual"
+    },
+    "Character limit": {
+      "localizations": {
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "字元上限"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "文字数上限"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Character limit"
+          }
+        }
+      },
+      "extractionState": "manual"
+    },
+    "Remaining key spending limit": {
+      "localizations": {
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "金鑰剩餘可用額度"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "キーの上限までの残額"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Remaining key spending limit"
+          }
+        }
+      },
+      "extractionState": "manual"
+    },
+    "Remaining characters": {
+      "localizations": {
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "剩餘字元數"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "残り文字数"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Remaining characters"
+          }
+        }
+      },
+      "extractionState": "manual"
+    },
+    "Next reset": {
+      "localizations": {
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "下次重設時間"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "次回リセット"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Next reset"
+          }
+        }
+      },
+      "extractionState": "manual"
+    },
+    "No provider reading yet.": {
+      "localizations": {
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "尚無供應商用量。"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "プロバイダーの記録はまだありません。"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No provider reading yet."
+          }
+        }
+      },
+      "extractionState": "manual"
+    },
+    "%@ characters": {
+      "localizations": {
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ 個字元"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ 文字"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ characters"
+          }
+        }
+      },
+      "extractionState": "manual"
+    },
+    "This key can import provider usage. Apps cannot use it for requests through Keyala.": {
+      "localizations": {
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "這把金鑰可匯入供應商用量。App 無法透過 Keyala 使用它發出請求。"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "このキーでプロバイダーの利用状況を取り込めます。アプリは、このキーを使って Keyala 経由でリクエストを送信できません。"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This key can import provider usage. Apps cannot use it for requests through Keyala."
+          }
+        }
+      },
+      "extractionState": "manual"
     }
   },
   "version": "1.0"
