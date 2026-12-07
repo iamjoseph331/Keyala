@@ -1,7 +1,7 @@
 //! One-tap OpenRouter: the server runs OAuth PKCE, so the new key goes from OpenRouter straight to
 //! the server; the phone only opens the consent page and sees the result. OpenAI and Anthropic offer
 //! no equivalent for personal keys.
-use crate::routes::{last4, store_key};
+use crate::keys::{insert_key, key_value, last4, KeyCheck, Meta};
 use crate::*;
 use axum::{
     extract::{Path, Query, State},
@@ -17,6 +17,10 @@ const EXCHANGE: &str = "https://openrouter.ai/api/v1/auth/keys";
 pub struct Start {
     /// prefilled spending cap on OpenRouter's consent form (the user can change it there)
     limit_usd: Option<f64>,
+    /// metadata of the NEW key this flow creates (`name` defaults to "OpenRouter ••••{last4}")
+    name: Option<String>,
+    purpose: Option<String>,
+    project: Option<String>,
 }
 
 pub async fn start(State(s): State<AppState>, h: HeaderMap, J(b): J<Start>) -> R<Json<Value>> {
@@ -26,14 +30,15 @@ pub async fn start(State(s): State<AppState>, h: HeaderMap, J(b): J<Start>) -> R
     {
         return Err(bad("limit_usd must be between 0 and 10000"));
     }
+    let (name, purpose, project) = Meta::parse(b.name, b.purpose, b.project)?;
     let (flow, state, verifier, expires) = (
         format!("of_{}", rand_b64(16)),
         rand_b64(16),
         rand_b64(32),
         after(TTL_SECS),
     );
-    sqlx::query("INSERT INTO oauth_flows (id,state_hash,user_id,provider,verifier,created_at,expires_at) VALUES (?,?,?,'openrouter',?,?,?)")
-        .bind(&flow).bind(hash_token(&state)).bind(&u).bind(&verifier).bind(now()).bind(&expires)
+    sqlx::query("INSERT INTO oauth_flows (id,state_hash,user_id,provider,verifier,created_at,expires_at,name,purpose,project) VALUES (?,?,?,'openrouter',?,?,?,?,?,?)")
+        .bind(&flow).bind(hash_token(&state)).bind(&u).bind(&verifier).bind(now()).bind(&expires).bind(name).bind(purpose).bind(project)
         .execute(&s.db).await?;
     let callback = format!("{}/oauth/openrouter/callback", s.cfg.public_url);
     let url = if s.cfg.vendor_mock {
@@ -63,14 +68,16 @@ pub async fn start(State(s): State<AppState>, h: HeaderMap, J(b): J<Start>) -> R
 
 /// The app's source of truth for an attempt: only its owner can read or cancel it.
 async fn flow_json(s: &AppState, user: &str, id: &str) -> R<Value> {
-    let r: Option<(String, Option<String>, Option<String>, String)> = sqlx::query_as("SELECT status, reason, last4, expires_at FROM oauth_flows WHERE id=? AND user_id=? AND provider='openrouter'")
+    #[allow(clippy::type_complexity)]
+    let r: Option<(String, Option<String>, Option<String>, String, Option<String>)> = sqlx::query_as("SELECT status, reason, last4, expires_at, key_id FROM oauth_flows WHERE id=? AND user_id=? AND provider='openrouter'")
         .bind(id).bind(user).fetch_optional(&s.db).await?;
-    let (mut status, reason, last4, exp) = r.ok_or_else(|| crate::routes::not_found("flow"))?;
+    let (mut status, reason, last4, exp, key_id) =
+        r.ok_or_else(|| crate::routes::not_found("flow"))?;
     if status == "pending" && exp.as_str() <= now().as_str() {
         status = "expired".into();
     }
     Ok(
-        json!({"flow_id": id, "provider": "openrouter", "status": status, "reason": reason, "last4": last4, "expires_at": exp}),
+        json!({"flow_id": id, "provider": "openrouter", "status": status, "reason": reason, "last4": last4, "expires_at": exp, "key_id": key_id}),
     )
 }
 
@@ -199,16 +206,47 @@ pub async fn callback(
         finish("failed", Some("exchange_failed"), None).await;
         return done("error", &format!("&reason=exchange_failed&flow={flow}"));
     };
-    let saved = async {
-        let mut c = s.db.acquire().await?;
-        store_key(&s, &mut c, &user, "openrouter", &key).await
+    // a NEW key every time; the flow records its id. OpenRouter just minted it, so it counts as checked.
+    let saved: R<String> = async {
+        let (name, purpose, project): (Option<String>, Option<String>, Option<String>) =
+            sqlx::query_as("SELECT name, purpose, project FROM oauth_flows WHERE id=?")
+                .bind(&flow)
+                .fetch_one(&s.db)
+                .await?;
+        let m = Meta::resolve((name, purpose, project), "openrouter", &key);
+        let mut tx = s.db.begin().await?;
+        let id = insert_key(
+            &s,
+            &mut tx,
+            &user,
+            "openrouter",
+            &key,
+            &m,
+            &KeyCheck::issued("openrouter"),
+        )
+        .await?;
+        sqlx::query(
+            "UPDATE oauth_flows SET status='saved', reason=NULL, last4=?, key_id=? WHERE id=?",
+        )
+        .bind(last4(&key))
+        .bind(&id)
+        .bind(&flow)
+        .execute(&mut *tx)
+        .await?;
+        tx.commit().await?;
+        Ok(id)
     }
     .await;
     match saved {
-        Ok(k) => {
-            finish("saved", None, Some(last4(&key))).await;
-            emit(&s, &user, "key.updated", &k);
+        Ok(id) => {
+            if let Ok(k) = key_value(&s, &user, &id).await {
+                emit(&s, &user, "key.updated", &k);
+            }
             done("ok", &format!("&flow={flow}"))
+        }
+        Err(e) if e.1 == "too_many_keys" => {
+            finish("failed", Some("too_many_keys"), None).await;
+            done("error", &format!("&reason=too_many_keys&flow={flow}"))
         }
         Err(_) => {
             finish("failed", Some("internal"), None).await;
