@@ -32,6 +32,10 @@ class MainActivity : FragmentActivity() {
     }
     override fun onNewIntent(intent: Intent) { super.onNewIntent(intent); setIntent(intent); handle(intent) }
     private fun handle(intent: Intent) {
+        intent.getStringExtra(widgetTabExtra)?.takeIf { it == "wallet" || it == "inbox" }?.let {
+            model.widgetTab.value = it
+            intent.removeExtra(widgetTabExtra)
+        }
         intent.dataString?.let(model::receive)
         intent.getStringExtra("request_id")?.let(model::showRequest)
     }

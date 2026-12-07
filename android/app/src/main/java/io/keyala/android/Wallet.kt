@@ -28,6 +28,7 @@ internal data class WalletScope(val type: String, val id: String? = null, val ve
     val keys by vm.keys.collectAsStateWithLifecycle()
     val refresh by vm.walletRefresh.collectAsStateWithLifecycle()
     val providers by vm.providers.collectAsStateWithLifecycle()
+    val connections by vm.usageConnections.collectAsStateWithLifecycle()
     val oauth by vm.oauth.collectAsStateWithLifecycle()
     val busy by vm.busy.collectAsStateWithLifecycle()
     var vendor by remember { mutableStateOf<String?>(null) }
@@ -57,7 +58,7 @@ internal data class WalletScope(val type: String, val id: String? = null, val ve
             else -> vendor = null
         }
     }
-    LaunchedEffect(vm, refresh) { vm.loadProviders() }
+    LaunchedEffect(vm, refresh) { vm.loadProviders(); vm.loadUsageConnections() }
     BackHandler(statements || vendor != null, back)
     if (statements || vendor != null) TextButton(onClick = back) { Text(t(Text.Close)) }
     if (statements) {
@@ -141,8 +142,26 @@ internal data class WalletScope(val type: String, val id: String? = null, val ve
             if (flow.text("status") in listOf("", "pending")) TextButton(onClick = vm::cancelOAuth) { Text(t(Text.Cancel)) }
         } }
     }
-    Action(Text.Statements) { statements = true }
-    UsagePanel(vm, scope, reload, refresh) { usageSummary = it }
+    val usageOnly = providers.find { it.text("id") == vendor }?.let {
+        it.hasCapability("usage_connection") && !it.hasCapability("proxy")
+    } == true
+    if (!usageOnly) {
+        Action(Text.Statements) { statements = true }
+        UsagePanel(vm, scope, reload, refresh) { usageSummary = it }
+    }
+    val snapshots = connections.filter { connection -> keys.any { it.text("id") == connection.text("key_id") } }.filter {
+        when (scope.type) {
+            "vendor" -> it.text("vendor") == scope.id
+            "key" -> it.text("key_id") == scope.id
+            "project" -> providerKeys.any { saved -> saved.text("project") == scope.id && saved.text("id") == it.text("key_id") }
+            else -> true
+        }
+    }
+    if (snapshots.isNotEmpty()) {
+        Headline(t(Text.ProviderSnapshots))
+        Hint(t(Text.ProviderObservations))
+        snapshots.forEach { ProviderSnapshot(it, providers) }
+    }
     editor?.let { mode ->
         val editing = selected.takeIf { mode == "metadata" }
         KeyEditor(vm, verify, providers, vendor, project, editing) { editor = null; reload++ }

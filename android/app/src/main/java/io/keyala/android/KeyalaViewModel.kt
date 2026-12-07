@@ -1,6 +1,8 @@
 package io.keyala.android
 
 import android.app.Application
+import android.os.SystemClock
+import java.time.Instant
 import java.io.IOException
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
@@ -27,6 +29,8 @@ class KeyalaViewModel(application: Application) : AndroidViewModel(application) 
     val history = MutableStateFlow<List<JsonObject>>(emptyList())
     val grants = MutableStateFlow<List<JsonObject>>(emptyList())
     val walletRefresh = MutableStateFlow(0)
+    val usageConnections = MutableStateFlow<List<JsonObject>>(emptyList())
+    private var usageConnectionRevision = 0
     val providers = MutableStateFlow<List<JsonObject>>(emptyList())
     val keys = MutableStateFlow<List<JsonObject>>(emptyList())
     val passkeys = MutableStateFlow<List<JsonObject>>(emptyList())
@@ -42,6 +46,9 @@ class KeyalaViewModel(application: Application) : AndroidViewModel(application) 
     internal val sessionRevision get() = generation
     private var jobs = SupervisorJob()
     private var foreground = false
+    private var widgetSync: Job? = null
+    private var lastWidgetSync: Long? = null
+    val widgetTab = MutableStateFlow<String?>(null)
     private var live: Job? = null
     private var refreshing = false
     private var flowId: String? = null
@@ -53,6 +60,7 @@ class KeyalaViewModel(application: Application) : AndroidViewModel(application) 
     private var pushCleanup: Job? = null
     private val api get() = ApiClient(server.value, session.value?.session_token)
     init {
+        if (session.value == null && WidgetCache.read(application) != null) WidgetCache.clear(application)
         launch { methods.value = api.call("GET", "/v1/auth/methods").jsonObject }; if (session.value != null) refresh()
         viewModelScope.launch { PushTokens.flow.collect { if (it != null && session.value != null) registerPush() } }
     }
@@ -63,12 +71,18 @@ class KeyalaViewModel(application: Application) : AndroidViewModel(application) 
                 if (epoch == generation && e !is GetCredentialCancellationException && e !is CreateCredentialCancellationException) {
                     if (e is IOException && e !is ApiException) connected.value = false
                     if (e is ApiException && e.status == 401 && e.code == "unauthorized" && session.value != null) clearSession()
-                    error.value = if (e is ApiException) e.code.takeIf { it in listOf("reauth_failed", "invalid_key", "request_in_flight", "no_key", "route_changed", "invalid_password") } ?: "http_${e.status}" else if (e is NoCredentialException) "no_credentials" else if (e.message == "google_not_configured") "google_not_configured" else "network_error"
+                    error.value = if (e is ApiException) e.code.takeIf { it in listOf("reauth_failed", "invalid_key", "request_in_flight", "no_key", "route_changed", "invalid_password", "provider_unavailable", "provider_permission_required") } ?: "http_${e.status}" else if (e is NoCredentialException) "no_credentials" else if (e.message == "google_not_configured") "google_not_configured" else "network_error"
                 }
             }
         }
     }
     private fun reset() {
+        widgetSync?.cancel()
+        widgetSync = null
+        lastWidgetSync = null
+        widgetTab.value = null
+        WidgetCache.clear(getApplication())
+        usageConnections.value = emptyList()
         connected.value = false
         generation++; jobs.cancel(); jobs = SupervisorJob(); live = null; refreshing = false
         clearStatementCache(getApplication())
@@ -105,6 +119,7 @@ class KeyalaViewModel(application: Application) : AndroidViewModel(application) 
         refresh()
     }
     fun refresh() {
+        refreshWidgets()
         if (session.value == null || refreshing) return
         refreshing = true
         val epoch = generation
@@ -190,6 +205,49 @@ class KeyalaViewModel(application: Application) : AndroidViewModel(application) 
         val result = api.call(method, path, body)
         currentCoroutineContext().ensureActive()
         done(result); refresh()
+        if (path.startsWith("/v1/me/keys/")) {
+            val keyId = path.removePrefix("/v1/me/keys/").substringBefore('/')
+            if (method == "DELETE") usageConnections.update { list -> list.filterNot { it.text("key_id") == keyId } }
+            if (path.endsWith("/secret")) usageConnections.update { list ->
+                list.map { connection ->
+                    if (connection.text("key_id") == keyId) JsonObject(connection + ("latest" to JsonNull)) else connection
+                }
+            }
+            loadUsageConnections()
+        }
+    }
+    fun loadUsageConnections() {
+        if (session.value == null) return
+        val epoch = generation
+        val revision = ++usageConnectionRevision
+        launch {
+            val connections = api.call("GET", usageConnectionsPath).objects()
+            if (epoch == generation && revision == usageConnectionRevision) usageConnections.value = connections
+        }
+    }
+    fun changeUsageConnection(
+        method: String,
+        path: String,
+        body: JsonObject? = null,
+        verify: suspend () -> Boolean,
+        done: () -> Unit = {},
+    ) = action {
+        if (!verify()) return@action
+        currentCoroutineContext().ensureActive()
+        val result = api.call(method, path, body)
+        currentCoroutineContext().ensureActive()
+        usageConnectionRevision++
+        usageConnections.update { list ->
+            if (method == "DELETE") list.filterNot { it.text("id") == path.substringAfterLast('/') }
+            else {
+                val connection = result.jsonObject
+                val id = connection.text("id")
+                list.map { if (it.text("id") == id) connection else it }.let { updated ->
+                    if (updated.any { it.text("id") == id }) updated else updated + connection
+                }
+            }
+        }
+        done()
     }
     fun loadProviders() = launch {
         if (providers.value.isEmpty()) providers.value = api.call("GET", "/v1/providers").objects()
@@ -222,7 +280,40 @@ class KeyalaViewModel(application: Application) : AndroidViewModel(application) 
         val options = api.call("POST", "/v1/me/passkeys/register/options", proof(api)).jsonObject
         api.call("POST", "/v1/me/passkeys/register", create(options)); refresh()
     }
-    fun setForeground(active: Boolean) { foreground = active; if (active) { refresh(); registerPush(); startLive() } else { live?.cancel(); live = null } }
+    private fun refreshWidgets() {
+        if (!foreground || session.value == null || widgetSync?.isActive == true) return
+        val now = SystemClock.elapsedRealtime()
+        if (lastWidgetSync?.let { now - it < 60_000 } == true) return
+        val context = getApplication<Application>()
+        if (!WidgetCache.installed(context)) return
+        val epoch = generation
+        val client = api
+        if (WidgetCache.read(context)?.writtenAt?.let { System.currentTimeMillis() - it in 0..59_999L } == true) return
+        lastWidgetSync = now
+        widgetSync = viewModelScope.launch(jobs) {
+            try {
+                val today = widgetDate()
+                val snapshot = coroutineScope {
+                    val end = today.plusDays(1).toString()
+                    val spend = async {
+                        client.call("GET", walletPath("/v1/me/usage", "from" to today.minusDays(29).toString(),
+                            "to" to end, "bucket" to "day", "group_by" to "vendor")).jsonObject
+                    }
+                    val daily = async {
+                        client.call("GET", walletPath("/v1/me/usage", "from" to today.minusDays(13).toString(),
+                            "to" to end, "bucket" to "day")).jsonObject
+                    }
+                    val inbox = async { client.call("GET", "/v1/me/inbox-summary").jsonObject }
+                    buildWidgetSnapshot(spend.await(), daily.await(), inbox.await(), today, Instant.now())
+                }
+                currentCoroutineContext().ensureActive()
+                if (epoch == generation && foreground) WidgetCache.write(context, snapshot)
+            } catch (e: CancellationException) { throw e } catch (_: Exception) {
+                // A failed or incomplete refresh leaves the previous snapshot intact.
+            }
+        }
+    }
+    fun setForeground(active: Boolean) { foreground = active; if (active) { refresh(); registerPush(); startLive() } else { live?.cancel(); live = null; widgetSync?.cancel() } }
     fun registerPush() {
         if (session.value == null) return
         launch {
