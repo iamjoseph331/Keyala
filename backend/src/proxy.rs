@@ -522,6 +522,14 @@ async fn try_send(s: &AppState, id: &str) -> Result<(), sqlx::Error> {
     } else {
         None
     };
+    if let Some((kid, _, _)) = &own_key {
+        // same transaction as the claim: "last used" is exactly the keys whose secret was captured for a call
+        sqlx::query("UPDATE keys SET last_used_at=? WHERE id=?")
+            .bind(now())
+            .bind(kid)
+            .execute(&mut *tx)
+            .await?;
+    }
     tx.commit().await?;
     if !won {
         // still approved here means the claim lost to a revoked grant: deny and give the reservation back.

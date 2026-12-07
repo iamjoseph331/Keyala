@@ -621,14 +621,23 @@ impl Drop for Scratch {
 
 static RENDER_SLOTS: std::sync::OnceLock<tokio::sync::Semaphore> = std::sync::OnceLock::new();
 
+/// One of two statement slots, taken at the very start of `create` and held until it returns, so only two
+/// statements at a time ever load rows, build the CSV or run Typst. Never waits: a full house is 503 `busy`.
+fn take_slot() -> R<tokio::sync::SemaphorePermit<'static>> {
+    RENDER_SLOTS
+        .get_or_init(|| tokio::sync::Semaphore::new(2))
+        .try_acquire()
+        .map_err(|_| {
+            api(
+                503,
+                "busy",
+                "other statements are being generated right now; try again in a moment",
+            )
+        })
+}
 /// Runs `typst compile` in an empty scratch directory holding only the fixed template and the data file. No
 /// network (the template imports no package), no environment, a time limit, and at most two renders at once.
 async fn render_pdf(data: &Value, created_unix: i64) -> R<Vec<u8>> {
-    let _slot = RENDER_SLOTS
-        .get_or_init(|| tokio::sync::Semaphore::new(2))
-        .acquire()
-        .await
-        .map_err(|_| pdf_unavailable())?;
     let scratch = Scratch::new()?;
     let dir = scratch.0.clone();
     let internal = |what: &str, e: &dyn std::fmt::Display| {
@@ -825,6 +834,14 @@ pub async fn create(
     J(b): J<NewStatement>,
 ) -> R<(StatusCode, Json<Value>)> {
     let u = auth_level(&s, &h, ACT).await?;
+    if crate::ops::storage_low(&s) {
+        return Err(api(
+            503,
+            "storage_low",
+            "Keyala is low on storage and creates no new statements for now; try again later",
+        ));
+    }
+    let _slot = take_slot()?;
     let (from, to) = period_of(&b.period.from, &b.period.to)?;
     if !matches!(b.language.as_str(), "en" | "zh-Hant" | "ja") {
         return Err(bad("language must be en, zh-Hant or ja"));
@@ -1186,6 +1203,17 @@ mod tests {
         assert_eq!(usd2(1_235_000), "1.24");
         assert_eq!(usd2(12_345_678_900), "12345.68");
         assert_eq!(usd6(123_456), "0.123456");
+    }
+
+    #[test]
+    fn a_third_statement_at_once_is_refused_busy_and_a_freed_slot_works_again() {
+        let a = take_slot().unwrap();
+        let b = take_slot().unwrap();
+        let e = take_slot().expect_err("both slots taken");
+        assert_eq!((e.0.as_u16(), e.1), (503, "busy"));
+        drop(a);
+        let c = take_slot().expect("a freed slot is usable");
+        drop((b, c));
     }
 
     #[test]

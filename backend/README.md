@@ -68,7 +68,7 @@ enabled; the OAuth access token is cached until shortly before it expires.
 B=http://localhost:8080
 # 1. user: dev login, store a key (write-only; only last4 is ever returned)
 S=$(curl -s $B/v1/auth/dev -d '{"email":"me@example.com"}' | jq -r .session_token)
-curl -s -X PUT $B/v1/me/keys/openai -H "Authorization: Bearer $S" -d '{"api_key":"sk-demo-1234567890"}'
+curl -s -X POST $B/v1/me/keys -H "Authorization: Bearer $S" -d '{"vendor":"openai","name":"Demo key","api_key":"sk-demo-1234567890"}'
 # 2. developer: register an app, start a connect
 APP=$(curl -s $B/v1/apps -d '{"name":"Demo app"}' | jq -r .app_secret)
 CODE=$(curl -s $B/v1/connect -H "Authorization: Bearer $APP" -d '{"vendor":"openai"}' | jq -r .connect_code)

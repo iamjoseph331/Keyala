@@ -58,7 +58,7 @@ internal fun JsonObject.dailySeries(): List<DailySeries> {
     }
     if (text("group_by") != "key") return groups.ifEmpty { listOf(DailySeries("", totals)) }
     val counts = listOf("requests", "completed", "failed", "denied", "expired", "uncertain",
-        "pending", "unmetered", "input_tokens", "output_tokens")
+        "pending", "unmetered")
     val unattributed = totals.mapNotNull { (date, point) ->
         val attributed = groups.mapNotNull { it.points[date] }
         val remainder = counts.associateWith { field ->
@@ -67,6 +67,12 @@ internal fun JsonObject.dailySeries(): List<DailySeries> {
         if (remainder.getValue("requests") <= 0) return@mapNotNull null
         date to buildJsonObject {
             remainder.forEach { (field, count) -> put(field, count) }
+            for (field in listOf("input_tokens", "output_tokens")) {
+                val total = point.text(field).toLongOrNull()
+                val residual = total?.minus(attributed.sumOf { it.text(field).toLongOrNull() ?: 0L })
+                // shortcut: a zero residual has unknown reporting coverage; expose it once the API supplies per-day unattributed token presence.
+                put(field, residual?.takeIf { it > 0 || attributed.isEmpty() }?.let(::JsonPrimitive) ?: JsonNull)
+            }
             if (remainder.getValue("completed") > remainder.getValue("unmetered")) {
                 val total = point.text("cost_micro").toLongOrNull() ?: 0L
                 put("cost_micro", total - attributed.sumOf { it.text("cost_micro").toLongOrNull() ?: 0L })
@@ -158,7 +164,7 @@ internal fun JsonObject.cost(field: String = "cost_micro"): BigDecimal? = decima
                 listOf("requests" to Text.Requests, "completed" to Text.Completed, "failed" to Text.Failed,
                     "denied" to Text.Denied, "expired" to Text.Expired, "uncertain" to Text.Uncertain,
                     "unmetered" to Text.Unmetered, "pending" to Text.Pending, "input_tokens" to Text.InputTokens, "output_tokens" to Text.OutputTokens).forEach { (field, label) ->
-                    point.text(field).takeIf(String::isNotEmpty)?.let { Field(label, it) }
+                    Field(label, point.text(field).ifBlank { "—" })
                 }
             }
         }

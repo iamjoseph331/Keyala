@@ -7652,13 +7652,8 @@ async fn ops_stats_are_operator_only_aggregates() {
         c,
         state,
     };
-    let r = t
-        .user_put(
-            "/v1/me/keys/openai",
-            json!({"api_key": "sk-test-SECRET1234"}),
-        )
-        .await;
-    assert_eq!(r.status(), 200);
+    let r = t.set_key("openai", "sk-test-SECRET1234").await;
+    assert_eq!(r.status(), 201);
     let tok = t
         .grant("openai", json!({"mode": "count", "remaining_count": 5}))
         .await;
@@ -7692,6 +7687,19 @@ async fn ops_stats_are_operator_only_aggregates() {
         (v["keys"].clone(), v["grants_active"].clone()),
         (json!(1), json!(1))
     );
+    // the keys metric counts ACTIVE keys: creating one raises it, removing one lowers it (labels of removed keys do not count)
+    let second = new_key(&t, "openai", "Second", "sk-test-SECOND5678").await;
+    assert_eq!(stats().await["keys"], 2);
+    let r = me_send(
+        &t,
+        reqwest::Method::DELETE,
+        &t.sess,
+        &format!("/v1/me/keys/{}", second["id"].as_str().unwrap()),
+        json!({}),
+    )
+    .await;
+    assert_eq!(r.status(), 204);
+    assert_eq!(stats().await["keys"], 1);
     assert!(v["storage"]["db_bytes"].as_i64().unwrap() > 0);
     let text = v.to_string();
     assert!(!text.contains("user@b.co") && !text.contains("sk-test") && !text.contains("op@b.co"));
@@ -8216,7 +8224,32 @@ async fn dispatch_freezes_the_key_rebind_and_removal_fail_without_fallback() {
     assert_eq!(rb(foreign["id"].as_str().unwrap()).await.status(), 404);
     let g = json_of(rb(&b_id).await).await;
     assert_eq!(g["key_id"], b_id.as_str());
+    let used = |id: String| {
+        let t = &t;
+        async move {
+            t.user_get("/v1/me/keys")
+                .await
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|k| k["id"] == id.as_str())
+                .map(|k| k["last_used_via_keyala_at"].clone())
+        }
+    };
+    assert_eq!(
+        used(b_id.clone()).await,
+        Some(Value::Null),
+        "never used yet"
+    );
+    assert!(
+        used(a.clone()).await.unwrap().is_string(),
+        "A was captured by call 1"
+    );
     let r2 = ask_once(&t, &tok, "two").await;
+    assert!(
+        used(b_id.clone()).await.unwrap().is_string(),
+        "B's secret was captured by call 2"
+    );
     assert_eq!(
         (
             r2["key_id"].as_str(),
@@ -8590,6 +8623,49 @@ async fn usage_buckets_by_utc_day_keeps_unknown_cost_null_and_hides_foreign_data
         (Some(2), Some(1), Some(1))
     );
     assert!(s[1]["cost_micro"].is_null() && s[1]["cost_usd"].is_null());
+    // tokens too: a day with only an unmetered call and a waiting one reported none, so they are unknown (null), not 0
+    assert!(s[1]["input_tokens"].is_null() && s[1]["output_tokens"].is_null());
+    assert!(
+        s[0]["input_tokens"].as_i64().unwrap() > 0,
+        "a metered day has known tokens"
+    );
+    // a REPORTED zero stays 0: the metered call's tokens are set to 0 and the day sums to 0, not null
+    sqlx::query("UPDATE requests SET input_tokens=0, output_tokens=0 WHERE id=?")
+        .bind(metered["id"].as_str().unwrap())
+        .execute(&t.state.db)
+        .await
+        .unwrap();
+    let z = t
+        .user_get(&format!("/v1/me/usage?from={d1}&to={to}&group_by=key"))
+        .await;
+    assert_eq!(
+        (
+            z["series"][0]["input_tokens"].as_i64(),
+            z["series"][0]["output_tokens"].as_i64()
+        ),
+        (Some(0), Some(0))
+    );
+    assert!(z["series"][1]["input_tokens"].is_null());
+    assert_eq!(
+        z["totals"]["input_tokens"], 0,
+        "known zero plus unknown is zero"
+    );
+    assert_eq!(z["groups"][0]["totals"]["output_tokens"], 0);
+    // groups: a group whose calls reported nothing is null
+    sqlx::query("UPDATE requests SET input_tokens=NULL, output_tokens=NULL")
+        .execute(&t.state.db)
+        .await
+        .unwrap();
+    let n = t
+        .user_get(&format!("/v1/me/usage?from={d1}&to={to}&group_by=key"))
+        .await;
+    assert!(
+        n["totals"]["input_tokens"].is_null()
+            && n["groups"][0]["totals"]["output_tokens"].is_null()
+    );
+    assert!(n["groups"][0]["series"][0]["input_tokens"].is_null());
+    assert!(n["unattributed"]["input_tokens"].is_null());
+    assert_eq!(n["totals"]["requests"], 3, "counts stay numbers");
     assert_eq!(
         (
             u["totals"]["requests"].as_i64(),
@@ -9695,4 +9771,31 @@ async fn a_new_key_never_binds_old_unbound_grants_and_usage_filters_are_validate
         .status(),
         200
     );
+}
+
+#[tokio::test]
+async fn statements_refuse_when_storage_is_low() {
+    let (base, c, state) = serve(Config {
+        min_free_mb: 1 << 40,
+        ..test_cfg()
+    })
+    .await;
+    let sess = dev_session(&c, &base, "a@b.co").await;
+    let t = T {
+        base,
+        c,
+        sess,
+        state,
+    };
+    let today = chrono::Utc::now().date_naive();
+    let body = json!({"period": {"from": (today - chrono::Duration::days(1)).to_string(), "to": today.to_string()},
+        "scope": {"type": "all", "id": null}, "app_ids": ["app_x"], "formats": ["pdf"], "language": "en", "granularity": "day"});
+    let r = t.user_post("/v1/me/statements", body).await;
+    assert_eq!(r.status(), 503);
+    assert_eq!(json_of(r).await["error"]["type"], "storage_low");
+    let n: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM statements")
+        .fetch_one(&t.state.db)
+        .await
+        .unwrap();
+    assert_eq!(n, 0);
 }

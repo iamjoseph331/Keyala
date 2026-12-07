@@ -100,7 +100,7 @@ pub const STATS: &str = "COUNT(*) AS requests, \
     COALESCE(SUM(r.status IN ('pending','approved','sending')),0) AS pending, \
     COALESCE(SUM(r.status='completed' AND r.actual_micro IS NULL),0) AS unmetered, \
     SUM(CASE WHEN r.status='completed' THEN r.actual_micro END) AS cost_micro, \
-    COALESCE(SUM(r.input_tokens),0) AS input_tokens, COALESCE(SUM(r.output_tokens),0) AS output_tokens";
+    SUM(r.input_tokens) AS input_tokens, SUM(r.output_tokens) AS output_tokens";
 
 #[derive(sqlx::FromRow, Default)]
 pub struct Stats {
@@ -113,8 +113,9 @@ pub struct Stats {
     pending: i64,
     unmetered: i64,
     cost_micro: Option<i64>,
-    input_tokens: i64,
-    output_tokens: i64,
+    /// NULL = no call in this bucket reported tokens (unknown); a reported 0 stays 0
+    input_tokens: Option<i64>,
+    output_tokens: Option<i64>,
 }
 impl Stats {
     fn json(&self, date: Option<&str>) -> Value {
@@ -126,6 +127,14 @@ impl Stats {
             v["date"] = d.into();
         }
         v
+    }
+}
+
+/// Sum of two optional amounts: unknown only when both are unknown.
+fn add_known(a: Option<i64>, b: Option<i64>) -> Option<i64> {
+    match (a, b) {
+        (None, None) => None,
+        (x, y) => Some(x.unwrap_or(0) + y.unwrap_or(0)),
     }
 }
 
@@ -275,12 +284,9 @@ pub async fn usage(
             t.uncertain += a.uncertain;
             t.pending += a.pending;
             t.unmetered += a.unmetered;
-            t.cost_micro = match (t.cost_micro, a.cost_micro) {
-                (None, None) => None,
-                (x, y) => Some(x.unwrap_or(0) + y.unwrap_or(0)),
-            };
-            t.input_tokens += a.input_tokens;
-            t.output_tokens += a.output_tokens;
+            t.cost_micro = add_known(t.cost_micro, a.cost_micro);
+            t.input_tokens = add_known(t.input_tokens, a.input_tokens);
+            t.output_tokens = add_known(t.output_tokens, a.output_tokens);
             e.days.insert(r.d, r.st);
         }
         let mut gs: Vec<(Option<String>, G)> = order

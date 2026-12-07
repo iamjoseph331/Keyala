@@ -602,8 +602,8 @@ private struct KeyUsageView: View {
                 if point.uncertain > 0 {
                     LabeledContent("Uncertain requests", value: point.uncertain.formatted())
                 }
-                LabeledContent("Input tokens", value: point.inputTokens.formatted())
-                LabeledContent("Output tokens", value: point.outputTokens.formatted())
+                LabeledContent("Input tokens", value: point.inputTokens.map { $0.formatted() } ?? localized("Not reported"))
+                LabeledContent("Output tokens", value: point.outputTokens.map { $0.formatted() } ?? localized("Not reported"))
             }
         }
     }

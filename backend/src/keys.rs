@@ -250,7 +250,7 @@ impl Meta {
 // ---------- the Key JSON ----------
 
 const KEY_SELECT: &str = "SELECT k.id, k.vendor, k.name, k.purpose, k.project, k.last4, k.key_version, k.check_result, k.check_endpoint, k.checked_at, k.created_at, k.updated_at, k.secret_updated_at, \
-    (SELECT MAX(COALESCE(r.completed_at, r.decided_at, r.created_at)) FROM requests r WHERE r.key_id=k.id) AS last_used, \
+    k.last_used_at AS last_used, \
     (SELECT COUNT(*) FROM grants g WHERE g.key_id=k.id AND g.revoked_at IS NULL) AS grant_count FROM keys k";
 
 #[derive(sqlx::FromRow)]
@@ -346,11 +346,17 @@ pub async fn insert_key(
     .execute(&mut *c)
     .await?;
     if r.rows_affected() != 1 {
-        return Err(api(
-            409,
-            "too_many_keys",
-            format!("you can keep up to {MAX_PER_VENDOR} keys per provider and {MAX_ACTIVE} in total; remove one first"),
-        ));
+        // removed keys stay as label rows, so the total-rows cap cannot be cleared by removing a key
+        let rows: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM keys WHERE user_id=?")
+            .bind(user)
+            .fetch_one(&mut *c)
+            .await?;
+        let msg = if rows >= MAX_ROWS {
+            format!("this account has reached its limit of {MAX_ROWS} stored key records (removed keys count); no more keys can be added")
+        } else {
+            format!("you can keep up to {MAX_PER_VENDOR} keys per provider and {MAX_ACTIVE} in total; remove one first")
+        };
+        return Err(api(409, "too_many_keys", msg));
     }
     Ok(id)
 }

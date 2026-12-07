@@ -112,7 +112,7 @@ pub async fn stats(State(s): State<AppState>, h: HeaderMap) -> R<Json<Value>> {
            (SELECT COUNT(DISTINCT user_id) FROM requests WHERE created_at>=?2), \
            (SELECT COUNT(*) FROM apps WHERE deleted_at IS NULL), \
            (SELECT COUNT(*) FROM grants WHERE revoked_at IS NULL AND (expires_at IS NULL OR expires_at>?4)), \
-           (SELECT COUNT(*) FROM api_keys), \
+           (SELECT COUNT(*) FROM keys WHERE status='active'), \
            (SELECT COUNT(*) FROM coupon_batches WHERE revoked_at IS NULL AND stopped_at IS NULL), \
            (SELECT COUNT(*) FROM coupons)",
     )

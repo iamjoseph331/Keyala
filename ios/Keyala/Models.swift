@@ -819,8 +819,8 @@ struct UsageStats: Codable {
     var unmetered: Int = 0
     var costMicro: Int64?
     var costUSD: Double?
-    var inputTokens: Int64 = 0
-    var outputTokens: Int64 = 0
+    var inputTokens: Int64? = nil
+    var outputTokens: Int64? = nil
     enum CodingKeys: String, CodingKey { case requests, completed, failed, denied, expired, uncertain, pending, unmetered; case costMicro = "cost_micro", costUSD = "cost_usd", inputTokens = "input_tokens", outputTokens = "output_tokens" }
 }
 

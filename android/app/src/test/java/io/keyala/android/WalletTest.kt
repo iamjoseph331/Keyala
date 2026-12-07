@@ -45,6 +45,8 @@ class WalletTest {
         assertEquals("", groups.last().label)
         assertEquals("1", unknown.text("requests"))
         assertNull(unknown.cost())
+        assertTrue(unknown["input_tokens"] is JsonNull)
+        assertTrue(unknown["output_tokens"] is JsonNull)
     }
 
     @Test fun statementKeepsSelectedAppsAndUsesExclusiveUtcEnd() {

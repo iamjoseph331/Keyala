@@ -10,6 +10,7 @@ CREATE TABLE keys (
   key_version INTEGER NOT NULL DEFAULT 1,
   ciphertext BLOB, nonce BLOB,
   check_result TEXT NOT NULL DEFAULT 'unknown', check_endpoint TEXT, checked_at TEXT,
+  last_used_at TEXT, -- set in the dispatch transaction when this key's secret is captured for a call; history is not backfilled
   created_at TEXT NOT NULL, updated_at TEXT NOT NULL, secret_updated_at TEXT NOT NULL, removed_at TEXT);
 CREATE INDEX keys_user ON keys(user_id, status, vendor, created_at);
 -- Which key a grant uses (its billing vendor's key). NULL = coupon grant, or an old grant whose user had no key.
