@@ -72,6 +72,26 @@ class ContractTest {
             assertEquals("{}", request.body.readUtf8())
         }
     }
+    @Test fun statementDownloadKeepsServerBytesAndCredentialBoundary() = runBlocking {
+        MockWebServer().use { server ->
+            val bytes = byteArrayOf(0xef.toByte(), 0xbb.toByte(), 0xbf.toByte(), 0x61, 0x0d, 0x0a)
+            server.enqueue(MockResponse().setHeader("Content-Type", "text/csv; charset=utf-8")
+                .setBody(okio.Buffer().write(bytes)))
+            server.enqueue(MockResponse().setResponseCode(302).setHeader("Location", "https://example.invalid/file"))
+            server.start()
+            val api = ApiClient(server.url("/").toString(), "fake-test-session")
+            val path = "/v1/me/statements/stm_local/files/csv"
+            assertArrayEquals(bytes, api.download(path, "text/csv"))
+            val request = server.takeRequest(1, TimeUnit.SECONDS)!!
+            assertEquals(path, request.path)
+            assertEquals("Bearer fake-test-session", request.getHeader("Authorization"))
+            assertEquals("text/csv", request.getHeader("Accept"))
+            val failure = runCatching { api.download(path, "text/csv") }.exceptionOrNull()
+            assertEquals(302, (failure as ApiException).status)
+            assertEquals(2, server.requestCount)
+            assertTrue(runCatching { api.download("/v1/me/statements/../files/csv", "text/csv") }.isFailure)
+        }
+    }
     @Test fun cancellationCancelsPendingNetworkResult() = runBlocking {
         MockWebServer().use { server ->
             server.enqueue(MockResponse().setBody("{\"status\":\"completed\"}").setBodyDelay(2, TimeUnit.SECONDS))

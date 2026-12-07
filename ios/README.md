@@ -8,11 +8,18 @@ The four tabs are **Inbox**, **Apps**, **Keys**, and **Settings**. Inbox has Wai
 
 The request review sheet puts the requester and estimated cost first, followed by readable messages and expandable exact JSON. “This call only” is the default access. Optional device verification uses Face ID, Touch ID or the device passcode before sending an approval. **Swipe to allow** starts off and requires accepting a warning in Settings. It only permits once-only approval of an already-loaded request with an estimate of $0.05 or less; other rows open review. Estimates are not guaranteed final charges. Full swipe is disabled.
 
-**Keys → Paste from your computer** shows the current server’s `/add-key` setup address with a system Share action. Open it on a computer, choose a provider, scan the setup QR with this phone, check the server/provider and explicitly approve the computer. Paste the key on the computer. The phone waits for submission, shows the candidate’s last four characters and any saved key it will replace, then requires a separate Save/Replace action. Closing a setup never confirms it; rescan the same unexpired QR to resume. Explicit cancellation discards an owned candidate. The phone never downloads the full key. If setup started while connecting an app, **Continue connecting app** returns to that pairing after saving; a newer pairing or server change supersedes the old one, and Continue rechecks that the pairing is still pending. Recovering a saved enrollment after a lost response reloads key metadata before offering Continue.
+**Keys → Paste from your computer** shows the current server’s `/add-key` setup address with a system Share action. Open it on a computer, choose a provider, scan the setup QR with this phone, check the server/provider and explicitly approve the computer. Paste the key on the computer. The phone waits for submission, shows the candidate’s last four characters, then requires a separate Save action to add a new key. Closing a setup never confirms it; rescan the same unexpired QR to resume. Explicit cancellation discards an owned candidate. The phone never downloads the full key. If setup started while connecting an app, **Continue connecting app** returns to that pairing after saving; a newer pairing or server change supersedes the old one, and Continue rechecks that the pairing is still pending. Recovering a saved enrollment after a lost response reloads key metadata before offering Continue.
 
 Pasting a key directly on this phone remains a fallback: provider-specific format hints, official console links and a system Paste button. Universal Clipboard can transfer a copied key from a Mac. Saving failure keeps the entered key available to retry; leaving the page, switching providers, or changing accounts clears the field. Keys are never encoded in QR codes.
 
-**Keys → Connect OpenRouter** opens the system authentication session with a suggested $10 limit that can be changed on the consent page. This uses the user's OpenRouter account and credits. The backend owns PKCE and stores the key; the phone matches the completion URL to its flow, then reads the owner-authenticated flow status and key metadata before reporting success. Closing the authentication window cancels a still-pending server flow. An exchange already underway keeps its recorded outcome and is never automatically retried. OpenAI and Anthropic retain computer import or direct paste. A live OpenRouter consent/exchange still requires verification with a real account; the full native loop has been checked against the backend's no-spend mock.
+**Keys → Connect OpenRouter** opens the system authentication session with a suggested $10 limit that can be changed on the consent page. This uses the user's OpenRouter account and credits. The backend owns PKCE and stores the key; the phone matches the completion URL to its flow, then reads the owner-authenticated flow status and key metadata before reporting success. Closing the authentication window cancels a still-pending server flow. An exchange already underway keeps its recorded outcome and is never automatically retried. OpenAI and Anthropic retain computer import or direct paste. A live OpenRouter consent/exchange still requires verification with a real account; the full native loop has been checked against the backend's no-spend mock. A successful authorization adds a new named key; it does not replace another key or change existing app bindings. Completion is confirmed by the saved key ID, never by matching its last four characters.
+
+**Keys** is a wallet overview of known costs from requests sent through Keyala. Provider cards lead to keys grouped by project. Each key has its own ID, name, purpose, check result and check time; you can replace its secret without changing its ID, recheck it, or remove it. Pairing chooses the key explicitly when a provider has several. Removing a key stops future sends bound to it; other keys are not selected automatically. The full secret remains write-only.
+
+**Usage** provides 7-day, 30-day and six-month UTC views, daily selection and a table. A missing cost remains unknown; estimates are not added to known costs. These figures are calculated from reported token usage and Keyala’s price table, not provider invoices. Provider usage connections and system widgets are deferred.
+
+**Usage statements** lets you choose the period, scope and apps, preview the selected totals, and generate a required PDF with optional CSV. Statements are available in English, Japanese and Traditional Chinese, and are kept for 90 days. The server freezes the rows and labels; the phone checks downloaded file hashes before preview, sharing or saving. Statements contain no prompts or responses and are not receipts or tax invoices.
+
 
 ## Signing and device services
 
@@ -283,3 +290,16 @@ check that only the visible face is read and that the flip button can be activat
 Check the largest accessibility text sizes, light and dark appearance, long app
 names, active and unavailable cards, signed-out recovery, claim failure/retry,
 and the empty list. All content and actions must remain reachable by scrolling.
+
+## KEYALA-28 local integration
+
+Use an isolated loopback backend with `KEYALA_DEV_LOGIN=1`, `KEYALA_VENDOR_MOCK=1`, Typst 0.15.1 and Noto CJK fonts. No real provider keys or paid calls are needed. The check creates fictional accounts/apps/keys, exercises two keys of one provider, explicit grant binding, rotation, UTC aggregates and filtered frozen statements, then removes the test account.
+
+```sh
+swiftc -module-cache-path /private/tmp/keyala-swift-modules \
+  ios/Keyala/Models.swift ios/Keyala/Networking.swift \
+  ios/Tests/KeyManagementIntegrationChecks.swift -o /private/tmp/keyala-key-management-checks
+/private/tmp/keyala-key-management-checks http://127.0.0.1:8128
+```
+
+Run from the repository root. Simulator builds and these checks do not establish physical-device acceptance, signing or TestFlight availability.

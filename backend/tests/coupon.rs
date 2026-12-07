@@ -329,7 +329,7 @@ async fn batch_key_is_encrypted_bound_and_never_listed() {
     assert!(decrypt(&[7u8; 32], &batch_key_aad(id, "anthropic"), &ct, &n).is_none());
     assert!(decrypt(&[7u8; 32], &batch_key_aad("cpb_other", "openai"), &ct, &n).is_none());
     // the personal key table is untouched
-    let own: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM api_keys")
+    let own: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM keys")
         .fetch_one(&e.st.db)
         .await
         .unwrap();
@@ -659,15 +659,15 @@ async fn sponsored_connect_needs_no_key_and_every_call_waits_for_the_phone() {
     // the user also owns a personal key: it must never be used for sponsored calls
     assert_eq!(
         jv(e.c
-            .put(format!("{}/v1/me/keys/openai", e.base))
+            .post(format!("{}/v1/me/keys", e.base))
             .bearer_auth(&u)
-            .json(&json!({"api_key": "sk-test-OWNKEY0000"}))
+            .json(&json!({"vendor": "openai", "name": "own", "api_key": "sk-test-OWNKEY0000"}))
             .send()
             .await
             .unwrap())
         .await
         .0,
-        200
+        201
     );
     // connect with a coupon, no policy wider than ask
     let cc = jv(e
@@ -795,13 +795,20 @@ async fn sponsored_connect_needs_no_key_and_every_call_waits_for_the_phone() {
     assert!((mine[0]["remaining_usd"].as_f64().unwrap() - (1.0 - spent)).abs() < 1e-9);
     e.invariant(b["id"].as_str().unwrap()).await;
     // deleting the sponsored key situation: no personal key is needed and none was touched
-    assert_eq!(e.q::<i64>("SELECT COUNT(*) FROM api_keys WHERE user_id=(SELECT id FROM users WHERE email='r@x.co')", "").await, 1);
+    assert_eq!(
+        e.q::<i64>(
+            "SELECT COUNT(*) FROM keys WHERE user_id=(SELECT id FROM users WHERE email='r@x.co')",
+            ""
+        )
+        .await,
+        1
+    );
 }
 
 #[tokio::test]
 async fn sponsored_connect_works_for_a_user_with_no_keys_at_all() {
     let (e, b, u, tok, _cid, _g) = funded(0.5, 1.0).await;
-    assert_eq!(e.q::<i64>("SELECT COUNT(*) FROM api_keys", "").await, 0);
+    assert_eq!(e.q::<i64>("SELECT COUNT(*) FROM keys", "").await, 0);
     let (s, _, rid) = e.chat(&tok, "no key anywhere", None).await;
     assert_eq!(s, 202);
     assert_eq!(
@@ -2499,7 +2506,11 @@ async fn replay_script_handles_a_backup_from_before_the_coupon_migration() {
         INSERT INTO sessions (token_hash,user_id,created_at) VALUES ('h1','usr_gone','t'),('h2','usr_stay','t');
         INSERT INTO api_keys (user_id,vendor,ciphertext,nonce,last4,created_at) VALUES ('usr_gone','openai',x'01',x'02','1234','t');
         INSERT INTO apps (id,name,secret_hash,created_at,owner_user_id,plaza_status,plaza_at) VALUES ('app_1','A','h','t','usr_gone','approved','t');
-        INSERT INTO grants (id,user_id,app_id,vendor,mode,created_at) VALUES ('grt_1','usr_gone','app_1','openai','ask','t');\n");
+        INSERT INTO grants (id,user_id,app_id,vendor,mode,created_at) VALUES ('grt_1','usr_gone','app_1','openai','ask','t');
+        INSERT INTO keys (id,user_id,vendor,name,last4,created_at,updated_at,secret_updated_at) VALUES ('key_g','usr_gone','openai','n','1234','t','t','t'),('key_s','usr_stay','openai','n','1234','t','t','t');
+        INSERT INTO statements (id,user_id,number,created_at,expires_at,snapshot,snapshot_nonce) VALUES ('stm_g','usr_gone','KS-2026-12-0001','t','t',x'01',x'02'),('stm_s','usr_stay','KS-2026-12-0001','t','t',x'01',x'02');
+        INSERT INTO statement_files (statement_id,user_id,format,content,nonce) VALUES ('stm_g','usr_gone','pdf',x'01',x'02'),('stm_s','usr_stay','pdf',x'01',x'02');
+        INSERT INTO statement_counters (user_id,ym,next) VALUES ('usr_gone','2026-12',2),('usr_stay','2026-12',2);\n");
     let mut p = std::process::Command::new("sqlite3")
         .arg(&db)
         .stdin(std::process::Stdio::piped())
@@ -2531,6 +2542,19 @@ async fn replay_script_handles_a_backup_from_before_the_coupon_migration() {
     assert_eq!(q("SELECT group_concat(id) FROM users"), "usr_stay");
     assert_eq!(q("SELECT COUNT(*) FROM grants"), "0");
     assert_eq!(q("SELECT COUNT(*) FROM api_keys"), "0");
+    // KEYALA-28 tables: the deleted account's keys, statements, files and counter go; the other account's stay
+    for t in [
+        "keys",
+        "statements",
+        "statement_files",
+        "statement_counters",
+    ] {
+        assert_eq!(
+            q(&format!("SELECT group_concat(user_id) FROM {t}")),
+            "usr_stay",
+            "{t}"
+        );
+    }
     assert_eq!(
         q("SELECT owner_user_id IS NULL FROM apps WHERE id='app_1'"),
         "1",

@@ -10,7 +10,7 @@
 		A10000000000000000000020 = {isa = XCConfigurationList; buildConfigurations = (A10000000000000000000042, A10000000000000000000043); defaultConfigurationIsVisible = 0; defaultConfigurationName = Release;};
 		A10000000000000000000011 = {isa = PBXGroup; children = (A10000000000000000000013, A10000000000000000000014, A10000000000000000000012); sourceTree = "<group>";};
 		A10000000000000000000012 = {isa = PBXGroup; children = (A10000000000000000000021); name = Products; sourceTree = "<group>";};
-		A10000000000000000000013 = {isa = PBXGroup; children = (A10000000000000000000050, A10000000000000000000051, A10000000000000000000052, A10000000000000000000053, A10000000000000000000054, A10000000000000000000057, A10000000000000000000058, A10000000000000000000059); sourceTree = "<group>";};
+		A10000000000000000000013 = {isa = PBXGroup; children = (A1000000000000000000005A, A10000000000000000000050, A10000000000000000000051, A10000000000000000000052, A10000000000000000000053, A10000000000000000000054, A10000000000000000000057, A10000000000000000000058, A10000000000000000000059); sourceTree = "<group>";};
 		A10000000000000000000014 = {isa = PBXGroup; children = (A10000000000000000000055, A10000000000000000000056); name = "Supporting Files"; sourceTree = "<group>";};
 		A10000000000000000000050 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = KeyalaApp.swift; sourceTree = "<group>";};
 		A10000000000000000000051 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Models.swift; sourceTree = "<group>";};
@@ -21,7 +21,7 @@
 		A10000000000000000000056 = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = Keyala.entitlements; sourceTree = "<group>";};
 		A10000000000000000000057 = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>";};
 		A10000000000000000000021 = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = Keyala.app; sourceTree = BUILT_PRODUCTS_DIR;};
-		A10000000000000000000030 = {isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (A10000000000000000000060, A10000000000000000000061, A10000000000000000000062, A10000000000000000000063, A10000000000000000000064); runOnlyForDeploymentPostprocessing = 0;};
+		A10000000000000000000030 = {isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (A10000000000000000000068, A10000000000000000000060, A10000000000000000000061, A10000000000000000000062, A10000000000000000000063, A10000000000000000000064); runOnlyForDeploymentPostprocessing = 0;};
 		A10000000000000000000031 = {isa = PBXFrameworksBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0;};
 		A10000000000000000000032 = {isa = PBXResourcesBuildPhase; buildActionMask = 2147483647; files = (A10000000000000000000065, A10000000000000000000066, A10000000000000000000067); runOnlyForDeploymentPostprocessing = 0;};
 		A10000000000000000000060 = {isa = PBXBuildFile; fileRef = A10000000000000000000050;};
@@ -38,6 +38,8 @@
 		A10000000000000000000059 = {isa = PBXFileReference; lastKnownFileType = text.json.xcstrings; path = InfoPlist.xcstrings; sourceTree = "<group>";};
 		A10000000000000000000066 = {isa = PBXBuildFile; fileRef = A10000000000000000000058;};
 		A10000000000000000000067 = {isa = PBXBuildFile; fileRef = A10000000000000000000059;};
+		A1000000000000000000005A = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = KeyManagementViews.swift; sourceTree = "<group>";};
+		A10000000000000000000068 = {isa = PBXBuildFile; fileRef = A1000000000000000000005A;};
 	};
 	rootObject = A10000000000000000000001;
 }

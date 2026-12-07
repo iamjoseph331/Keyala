@@ -13,6 +13,7 @@ import Security
     @Published var isLoadingOlderRequests = false
     @Published var olderRequestsError: String?
     @Published var keys: [KeyRecord] = []
+    @Published var providers: [ProviderDefinition] = []
     @Published private(set) var routingPreferences = RoutingPreferences()
     @Published private(set) var routingPreferencesLoaded = false
     @Published private(set) var updatingRoutingPreferences = false
@@ -265,7 +266,7 @@ import Security
         updatingRoutingPreferences = false
         connected = false
         resetRequestPaging()
-        keys = []
+        keys = []; providers = []
         grants = []
     }
     func signOutRemotely() async {
@@ -352,13 +353,14 @@ import Security
             async let req = api.requests(limit: requestPageSize)
             async let keyRows = api.keys()
             async let grantRows = api.grants()
+            async let providerRows = api.providers()
             let newRequests = try await req
-            let newKeys = try await keyRows; let newGrants = try await grantRows
+            let newKeys = try await keyRows; let newGrants = try await grantRows; let newProviders = try await providerRows
             guard generation == contextGeneration, !demoMode, !Task.isCancelled else { return }
             requestHistoryCursor.refresh(page: newRequests, existingIDs: Set(requests.map(\.id)), pageSize: requestPageSize)
             requests = RequestHistory.merging(existing: requests, incoming: newRequests)
             hasOlderRequests = requestHistoryCursor.hasMore
-            keys = newKeys; grants = newGrants
+            keys = newKeys; grants = newGrants; providers = newProviders
             connected = true
         } catch {
             guard generation == contextGeneration, !Task.isCancelled else { return }
@@ -465,12 +467,83 @@ import Security
             requests = RequestHistory.merging(existing: requests, incoming: [detail])
         } catch { if generation == contextGeneration, !Task.isCancelled { report(error) } }
     }
-    func addKey(provider: Provider, value: String, label: String) async -> Bool {
+    private func requireReportContext(_ generation: Int) throws {
+        guard generation == contextGeneration, !Task.isCancelled else { throw CancellationError() }
+    }
+    func usage(from: String, to: String, provider: Provider? = nil, groupBy: String = "vendor", keyID: String? = nil) async throws -> UsageReport {
+        guard !demoMode else { throw APIError.http(0, "Sample data is offline.") }
+        let generation = contextGeneration, api = client
+        let value = try await api.usage(from: from, to: to, provider: provider, groupBy: groupBy, keyID: keyID)
+        try requireReportContext(generation); return value
+    }
+    func statementOptions(_ draft: StatementDraft) async throws -> StatementOptions {
+        guard !demoMode else { throw APIError.http(0, "Sample data is offline.") }
+        let generation = contextGeneration, api = client
+        let value = try await api.statementOptions(draft); try requireReportContext(generation); return value
+    }
+    func issueStatement(_ draft: StatementDraft) async throws -> StatementRecord {
+        guard !demoMode else { throw APIError.http(0, "Sample data is offline.") }
+        let generation = contextGeneration, api = client
+        let value = try await api.issueStatement(draft); try requireReportContext(generation); return value
+    }
+    func statements(before: String? = nil) async throws -> StatementPage {
+        guard !demoMode else { throw APIError.http(0, "Sample data is offline.") }
+        let generation = contextGeneration, api = client
+        let value = try await api.statements(before: before); try requireReportContext(generation); return value
+    }
+    func statement(id: String) async throws -> StatementRecord {
+        let generation = contextGeneration, api = client
+        let value = try await api.statement(id: id); try requireReportContext(generation); return value
+    }
+    func statementFile(id: String, format: String) async throws -> Data {
+        let generation = contextGeneration, api = client
+        let metadata = try await api.statement(id: id); try requireReportContext(generation)
+        guard let file = metadata.files.first(where: { $0.format == format }) else { throw APIError.invalidResponse }
+        let data = try await api.statementFile(id: id, format: format); try requireReportContext(generation)
+        let digest = SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
+        guard data.count == file.bytes, digest == file.sha256 else { throw APIError.invalidResponse }
+        return data
+    }
+    func deleteStatement(id: String) async throws {
+        guard !demoMode else { throw APIError.http(0, "Sample data is offline.") }
+        let generation = contextGeneration, api = client
+        try await api.deleteStatement(id: id); try requireReportContext(generation)
+    }
+    private func acceptKey(_ key: KeyRecord, generation: Int) throws {
+        guard generation == contextGeneration, !Task.isCancelled else { throw CancellationError() }
+        keys.removeAll { $0.id == key.id }; keys.append(key)
+    }
+    func updateKey(_ key: KeyRecord, name: String, purpose: String, project: String) async throws {
+        guard !demoMode else { throw APIError.http(0, "Sample data is offline.") }
+        let generation = contextGeneration, api = client
+        let updated = try await api.updateKey(id: key.id, name: name, purpose: purpose, project: project)
+        try acceptKey(updated, generation: generation)
+    }
+    func replaceKey(_ key: KeyRecord, secret: String) async throws {
+        guard !demoMode else { throw APIError.http(0, "Sample data is offline.") }
+        let generation = contextGeneration, api = client
+        let updated = try await api.replaceKey(id: key.id, secret: secret)
+        try acceptKey(updated, generation: generation)
+    }
+    func checkKey(_ key: KeyRecord) async throws {
+        guard !demoMode else { throw APIError.http(0, "Sample data is offline.") }
+        let generation = contextGeneration, api = client
+        let updated = try await api.checkKey(id: key.id)
+        try acceptKey(updated, generation: generation)
+    }
+    func rebindGrant(_ grant: GrantRecord, keyID: String) async throws {
+        guard !demoMode else { throw APIError.http(0, "Sample data is offline.") }
+        let generation = contextGeneration, api = client
+        let updated = try await api.rebindGrant(id: grant.id, keyID: keyID)
+        guard generation == contextGeneration, !Task.isCancelled else { throw CancellationError() }
+        grants.removeAll { $0.id == updated.id }; grants.append(updated)
+    }
+    func addKey(provider: Provider, value: String, label: String, purpose: String = "", project: String = "") async -> Bool {
         let value = value.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !value.isEmpty else { report(APIError.http(0, "Enter an API key.")); return false }
         if demoMode { infoMessage = "Sample data is offline. Turn it off in Developer options to save a key."; return false }
         let generation = contextGeneration; let api = client
-        do { let result = try await api.addKey(provider: provider, value: value, label: label); guard generation == contextGeneration else { return false }; keys.removeAll { $0.provider == provider }; keys.append(result); infoMessage = result.checked == false ? "Key saved. The provider could not verify it; check the key’s permissions if requests fail." : "Key saved. Apps receive permission to use it, never the key itself."; return true }
+        do { let result = try await api.addKey(provider: provider, value: value, label: label, purpose: purpose, project: project); guard generation == contextGeneration else { return false }; keys.removeAll { $0.id == result.id }; keys.append(result); infoMessage = result.checked == false ? "Key saved. The provider could not verify it; check the key’s permissions if requests fail." : "Key saved. Apps receive permission to use it, never the key itself."; return true }
         catch { if generation == contextGeneration { report(error) }; return false }
     }
     func connectOpenRouter(limitUSD: Double = 10) async {
@@ -526,8 +599,8 @@ import Security
     func removeKey(_ key: KeyRecord) async {
         if demoMode { keys.removeAll { $0.id == key.id }; infoMessage = "Demo key metadata removed from this device."; return }
         let generation = contextGeneration; let api = client
-        do { try await api.deleteKey(provider: key.provider); guard generation == contextGeneration else { return }; keys.removeAll { $0.id == key.id }; infoMessage = "Key removed." }
-        catch { report(error) }
+        do { try await api.deleteKey(id: key.id); guard generation == contextGeneration else { return }; keys.removeAll { $0.id == key.id }; infoMessage = "Key removed." }
+        catch { if generation == contextGeneration { report(error) } }
     }
     func revoke(_ grant: GrantRecord) async -> Bool {
         if demoMode { grants.removeAll { $0.id == grant.id }; infoMessage = "Demo grant revoked on this device only."; return true }
@@ -553,7 +626,15 @@ import Security
     func connectPreview(code: String) async -> ConnectPreview? {
         if demoMode { return ConnectPreview(app: .init(name: "Sketchpad AI (DEMO)", homepage: nil), vendor: .openAI, suggestedPolicy: nil, origin: "https://example.invalid", requiresAsk: true) }
         let generation = contextGeneration; let api = client
-        do { let preview = try await api.connectPreview(code: code); guard generation == contextGeneration else { return nil }; return preview } catch { if generation == contextGeneration { report(error) }; return nil }
+        do {
+            let preview = try await api.connectPreview(code: code)
+            guard generation == contextGeneration, !Task.isCancelled else { return nil }
+            if preview.coupon == nil, let available = preview.keys {
+                keys.removeAll { $0.provider == preview.keyProvider }
+                keys.append(contentsOf: available)
+            }
+            return preview
+        } catch { if generation == contextGeneration { report(error) }; return nil }
     }
     @discardableResult func acceptPairing(_ value: String) -> Bool {
         guard let code = PairingLink.code(from: value) else { return false }
@@ -750,7 +831,7 @@ import Security
         let generation = contextGeneration; let api = client
         let key = try await api.confirmEnrollment(id: enrollment.id)
         guard generation == contextGeneration, !Task.isCancelled else { throw CancellationError() }
-        keys.removeAll { $0.provider == key.provider }; keys.append(key)
+        keys.removeAll { $0.id == key.id }; keys.append(key)
         infoMessage = "\(key.provider.title) key saved. Connected apps never receive the key itself."
     }
     func cancelEnrollment(id: String) async throws {
@@ -760,7 +841,7 @@ import Security
         guard generation == contextGeneration, !Task.isCancelled else { throw CancellationError() }
         if pendingEnrollmentID == id { pendingEnrollmentID = nil }
     }
-    func connectDecision(code: String, approve: Bool, policy: Policy, preview: ConnectPreview) async -> Bool {
+    func connectDecision(code: String, approve: Bool, policy: Policy, preview: ConnectPreview, keyID: String? = nil) async -> Bool {
         guard !approve || preview.coupon?.canConnect != false else { return false }
         if demoMode {
             infoMessage = "Demo pairing action is local only. No grant token or connection was created."
@@ -768,7 +849,7 @@ import Security
         }
         let generation = contextGeneration; let api = client
         do {
-            try await api.connectDecision(code: code, approve: approve, policy: preview.coupon == nil ? policy : .once, billingVendor: preview.keyProvider)
+            try await api.connectDecision(code: code, approve: approve, policy: preview.coupon == nil ? policy : .once, billingVendor: preview.keyProvider, keyID: preview.coupon == nil ? keyID : nil)
             guard generation == contextGeneration else { return false }
             infoMessage = approve ? "App connected." : "Connection denied."
             await refresh()

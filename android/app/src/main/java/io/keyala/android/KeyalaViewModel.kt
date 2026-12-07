@@ -26,6 +26,8 @@ class KeyalaViewModel(application: Application) : AndroidViewModel(application) 
     val requests = MutableStateFlow<List<JsonObject>>(emptyList())
     val history = MutableStateFlow<List<JsonObject>>(emptyList())
     val grants = MutableStateFlow<List<JsonObject>>(emptyList())
+    val walletRefresh = MutableStateFlow(0)
+    val providers = MutableStateFlow<List<JsonObject>>(emptyList())
     val keys = MutableStateFlow<List<JsonObject>>(emptyList())
     val passkeys = MutableStateFlow<List<JsonObject>>(emptyList())
     val preferences = MutableStateFlow(buildJsonObject {})
@@ -37,6 +39,7 @@ class KeyalaViewModel(application: Application) : AndroidViewModel(application) 
     val busy = MutableStateFlow(false)
     val connected = MutableStateFlow(false)
     private var generation = 0
+    internal val sessionRevision get() = generation
     private var jobs = SupervisorJob()
     private var foreground = false
     private var live: Job? = null
@@ -68,7 +71,8 @@ class KeyalaViewModel(application: Application) : AndroidViewModel(application) 
     private fun reset() {
         connected.value = false
         generation++; jobs.cancel(); jobs = SupervisorJob(); live = null; refreshing = false
-        requests.value = emptyList(); history.value = emptyList(); grants.value = emptyList(); keys.value = emptyList(); passkeys.value = emptyList()
+        clearStatementCache(getApplication())
+        requests.value = emptyList(); history.value = emptyList(); grants.value = emptyList(); keys.value = emptyList(); providers.value = emptyList(); passkeys.value = emptyList()
         requestSelection.select(null); linkSelection.select(null); detail.value = null; preview.value = null; me.value = buildJsonObject {}; preferences.value = buildJsonObject {}; oauth.value = null; flowId = null; busy.value = false; error.value = null
     }
     fun changeServer(raw: String) {
@@ -95,6 +99,10 @@ class KeyalaViewModel(application: Application) : AndroidViewModel(application) 
         busy.value = true
         val epoch = generation
         launch { try { block() } finally { if (epoch == generation) busy.value = false } }
+    }
+    fun refreshFromToolbar() {
+        walletRefresh.update { it + 1 }
+        refresh()
     }
     fun refresh() {
         if (session.value == null || refreshing) return
@@ -151,14 +159,14 @@ class KeyalaViewModel(application: Application) : AndroidViewModel(application) 
         launch { val result = api.call("GET", linkPath(selected)).jsonObject; if (linkSelection.matches(selected, revision)) preview.value = result }
     }
     fun closeLink() { linkSelection.select(null); link.value = null; preview.value = null }
-    fun decideLink(selected: ReviewLink, revision: Int, decision: String, policy: JsonObject, verify: suspend () -> Boolean, billingVendor: String? = null) = action {
+    fun decideLink(selected: ReviewLink, revision: Int, decision: String, policy: JsonObject, verify: suspend () -> Boolean, billingVendor: String? = null, keyId: String? = null) = action {
         if (!connected.value) { error.value = "network_error"; return@action }
         if (!linkSelection.matches(selected, revision)) return@action
         val shown = preview.value ?: return@action
         if (decision in listOf("approve", "confirm", "claim") && !verify()) return@action
         currentCoroutineContext().ensureActive()
         if (!connected.value || !linkSelection.matches(selected, revision)) return@action
-        val body = if (selected.kind == "connect" && decision == "approve") buildJsonObject { put("policy", policy); put("billing_vendor", billingVendor ?: shown.text("billing_vendor").ifBlank { shown.text("vendor") }) } else buildJsonObject {}
+        val body = if (selected.kind == "connect" && decision == "approve") buildJsonObject { put("policy", policy); keyId?.let { put("key_id", it) }; put("billing_vendor", billingVendor ?: shown.text("billing_vendor").ifBlank { shown.text("vendor") }) } else buildJsonObject {}
         val result = api.call("POST", "${linkPath(selected)}/$decision", body)
         if (linkSelection.matches(selected, revision)) {
             if (selected.kind == "enroll" && decision == "claim") preview.value = result.jsonObject else closeLink()
@@ -176,13 +184,23 @@ class KeyalaViewModel(application: Application) : AndroidViewModel(application) 
         if (requestSelection.matches(id, revision)) detail.value = result
         refresh()
     }
-    fun mutate(method: String, path: String, body: JsonObject? = null, verify: suspend () -> Boolean = { true }) = action {
+    fun mutate(method: String, path: String, body: JsonObject? = null, verify: suspend () -> Boolean = { true }, done: (JsonElement) -> Unit = {}) = action {
         if (!verify()) return@action
         currentCoroutineContext().ensureActive()
-        api.call(method, path, body); refresh()
+        val result = api.call(method, path, body)
+        currentCoroutineContext().ensureActive()
+        done(result); refresh()
     }
-    fun startOAuth(open: (String) -> Unit) = action {
-        val result = api.call("POST", "/v1/me/oauth/openrouter").jsonObject
+    fun loadProviders() = launch {
+        if (providers.value.isEmpty()) providers.value = api.call("GET", "/v1/providers").objects()
+    }
+    suspend fun walletGet(path: String): JsonElement = api.call("GET", path)
+    suspend fun statementFile(path: String, mime: String): ByteArray = api.download(path, mime)
+
+    fun startOAuth(project: String?, open: (String) -> Unit) = action {
+        val result = api.call("POST", "/v1/me/oauth/openrouter", buildJsonObject {
+            project?.let { put("project", it) }
+        }).jsonObject
         val url = java.net.URI(result.text("auth_url"))
         require(url.scheme == "https" || (BuildConfig.DEBUG && result.text("auth_url").startsWith(server.value + "/")))
         flowId = result.text("flow_id"); oauth.value = result; open(result.text("auth_url"))

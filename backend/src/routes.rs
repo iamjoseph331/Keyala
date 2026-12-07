@@ -570,145 +570,6 @@ async fn idp_login(
     new_session(s, &uid, &email, provider).await
 }
 
-pub async fn list_keys(State(s): State<AppState>, h: HeaderMap) -> R<Json<Value>> {
-    let u = auth_level(&s, &h, READ).await?;
-    let rows: Vec<(String, String, String)> = sqlx::query_as(
-        "SELECT vendor,last4,created_at FROM api_keys WHERE user_id=? ORDER BY vendor",
-    )
-    .bind(u)
-    .fetch_all(&s.db)
-    .await?;
-    Ok(Json(
-        rows.into_iter()
-            .map(|(v, l, c)| json!({"vendor": v, "last4": l, "created_at": c}))
-            .collect(),
-    ))
-}
-
-#[derive(Deserialize)]
-pub struct PutKey {
-    api_key: String,
-}
-
-pub async fn put_key(
-    State(s): State<AppState>,
-    h: HeaderMap,
-    Path(vendor): Path<String>,
-    J(b): J<PutKey>,
-) -> R<Json<Value>> {
-    let u = auth_level(&s, &h, ACT).await?;
-    let (key, checked) = check_key(&s, &vendor, &b.api_key).await?;
-    let mut c = s.db.acquire().await?;
-    let mut k = store_key(&s, &mut c, &u, &vendor, &key).await?;
-    k["checked"] = checked.into();
-    Ok(Json(k))
-}
-
-pub fn last4(key: &str) -> String {
-    key.chars()
-        .rev()
-        .take(4)
-        .collect::<Vec<_>>()
-        .into_iter()
-        .rev()
-        .collect()
-}
-
-/// Shape check, then the vendor's free model list (no inference, no cost) to catch a wrong or
-/// revoked key before an app tries it. Admin keys are refused: they can manage the whole org.
-/// Only a 401 rejects. A 403 can be a restricted key without the models-list permission, and the
-/// vendor may be down or rate-limit us: then the key is kept and `checked` is false.
-pub async fn check_key(s: &AppState, vendor: &str, raw: &str) -> R<(String, bool)> {
-    vendor_ok(vendor)?;
-    let key = raw.trim();
-    if key.len() < 8 || key.len() > 512 || !key.bytes().all(|b| b.is_ascii_graphic()) {
-        return Err(bad("api_key looks invalid"));
-    }
-    let shape = match vendor {
-        "openai" => {
-            key.starts_with("sk-")
-                && !key.starts_with("sk-ant-")
-                && !key.starts_with("sk-or-")
-                && !key.starts_with("sk-admin-")
-        }
-        "openrouter" => key.starts_with("sk-or-"),
-        _ => key.starts_with("sk-ant-") && !key.starts_with("sk-ant-admin"),
-    };
-    if !shape {
-        let msg = match vendor {
-            "openai" => "This is not an OpenAI API key. It starts with sk-proj- or sk- (admin keys are not accepted).",
-            "openrouter" => "This is not an OpenRouter API key. It starts with sk-or-.",
-            _ => "This is not an Anthropic API key. It starts with sk-ant-api (admin keys are not accepted).",
-        };
-        return Err(api(400, "invalid_key", msg));
-    }
-    let status = if s.cfg.vendor_mock {
-        if key.contains("KEYALA_MOCK_INVALID") {
-            401
-        } else if key.contains("KEYALA_MOCK_RESTRICTED") {
-            403
-        } else {
-            200
-        }
-    } else {
-        let req = if vendor == "openai" {
-            s.http
-                .get("https://api.openai.com/v1/models")
-                .bearer_auth(key)
-        } else if vendor == "openrouter" {
-            s.http
-                .get("https://openrouter.ai/api/v1/key")
-                .bearer_auth(key)
-        } else {
-            s.http
-                .get("https://api.anthropic.com/v1/models")
-                .header("x-api-key", key)
-                .header("anthropic-version", "2023-06-01")
-        };
-        match req.timeout(Duration::from_secs(10)).send().await {
-            Ok(r) => r.status().as_u16(),
-            Err(_) => 0,
-        }
-    };
-    if status == 401 {
-        return Err(api(
-            400,
-            "invalid_key",
-            "the provider rejected this key (wrong, revoked or disabled)",
-        ));
-    }
-    Ok((key.to_string(), status == 200))
-}
-
-pub async fn store_key(
-    s: &AppState,
-    c: &mut SqliteConnection,
-    user: &str,
-    vendor: &str,
-    key: &str,
-) -> R<Value> {
-    let l4 = last4(key);
-    let (ct, nonce) = encrypt(&s.cfg.master_key, &key_aad(user, vendor), key);
-    let created = now();
-    sqlx::query("INSERT INTO api_keys (user_id,vendor,ciphertext,nonce,last4,created_at) VALUES (?,?,?,?,?,?) ON CONFLICT(user_id,vendor) DO UPDATE SET ciphertext=excluded.ciphertext, nonce=excluded.nonce, last4=excluded.last4, created_at=excluded.created_at")
-        .bind(user).bind(vendor).bind(ct).bind(nonce).bind(&l4).bind(&created).execute(c).await?;
-    Ok(json!({"vendor": vendor, "last4": l4, "created_at": created}))
-}
-
-pub async fn delete_key(
-    State(s): State<AppState>,
-    h: HeaderMap,
-    Path(vendor): Path<String>,
-) -> R<StatusCode> {
-    let u = auth_level(&s, &h, ACT).await?;
-    sqlx::query("DELETE FROM api_keys WHERE user_id=? AND vendor=?")
-        .bind(u)
-        .bind(vendor)
-        .execute(&s.db)
-        .await?;
-    Ok(StatusCode::NO_CONTENT)
-}
-
 /// Exactly one of the two tokens, nothing else.
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -859,6 +720,11 @@ pub async fn preview_connect(
         None => Value::Null,
     };
     let sp: Value = serde_json::from_str(&c.suggested_policy).unwrap_or(Value::Null);
+    let keys = if sponsored {
+        vec![]
+    } else {
+        crate::keys::keys_of_vendor(&s, &u, &billing).await?
+    };
     let has_prior_grant: bool =
         sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM grants WHERE user_id=? AND app_id=?)")
             .bind(&u)
@@ -870,7 +736,7 @@ pub async fn preview_connect(
         .execute(&s.db)
         .await?;
     Ok(Json(
-        json!({"app": app_json(&c.app_id, &c.app_name, &c.app_homepage, &c.app_icon_url), "vendor": c.vendor, "billing_vendor": billing, "suggested_policy": sp, "expires_at": c.expires_at, "origin": c.origin, "requires_ask": sponsored || !has_prior_grant, "coupon": coupon}),
+        json!({"app": app_json(&c.app_id, &c.app_name, &c.app_homepage, &c.app_icon_url), "vendor": c.vendor, "billing_vendor": billing, "suggested_policy": sp, "expires_at": c.expires_at, "origin": c.origin, "requires_ask": sponsored || !has_prior_grant, "coupon": coupon, "keys": keys}),
     ))
 }
 
@@ -879,6 +745,8 @@ pub struct ApproveConnect {
     policy: Option<PolicyIn>,
     /// the route the phone showed in the preview; if the setting changed since, approval is refused (409 route_changed)
     billing_vendor: Option<String>,
+    /// which of the user's keys of the billing vendor funds this grant; optional only when exactly one exists
+    key_id: Option<String>,
 }
 
 pub async fn approve_connect(
@@ -912,19 +780,17 @@ pub async fn approve_connect(
             format!("billing for this app is now {billing}; review the connection again"),
         ));
     }
-    let has_key: Option<i64> =
-        sqlx::query_scalar("SELECT 1 FROM api_keys WHERE user_id=? AND vendor=?")
-            .bind(&u)
-            .bind(&billing)
-            .fetch_optional(&s.db)
-            .await?;
-    if has_key.is_none() && sponsored.is_none() {
-        return Err(api(
-            409,
-            "no_key",
-            format!("add your {billing} API key before approving"),
-        ));
-    }
+    // a coupon is its own funding: no personal key may be named or implied
+    let key_id: Option<String> = if sponsored.is_some() {
+        if b.key_id.is_some() {
+            return Err(bad(
+                "a coupon connection uses no key of yours; leave key_id out",
+            ));
+        }
+        None
+    } else {
+        Some(resolve_key(&s, &u, &billing, b.key_id.as_deref()).await?)
+    };
     let gid = new_id("grt");
     let mut tx = s.db.begin().await?;
     // First statement is the write (single-use guard), serializing concurrent approvals
@@ -963,13 +829,122 @@ pub async fn approve_connect(
     };
     // billing vendor is frozen here: later changes of the setting never switch this grant
     let frozen = (billing != c.vendor).then_some(billing.as_str());
-    sqlx::query("INSERT INTO grants (id,user_id,app_id,vendor,mode,created_at,country,billing_vendor,coupon_id) VALUES (?,?,?,?,'ask',?,?,?,?)").bind(&gid).bind(&u).bind(&c.app_id).bind(&c.vendor).bind(now()).bind(country(&s, &h)).bind(frozen).bind(&coupon_id).execute(&mut *tx).await?;
+    if let Some(k) = &key_id {
+        // still this user's active key of the billing vendor at the moment of commit (it may have been removed meanwhile)
+        let ok: Option<i64> = sqlx::query_scalar(
+            "SELECT 1 FROM keys WHERE id=? AND user_id=? AND vendor=? AND status='active'",
+        )
+        .bind(k)
+        .bind(&u)
+        .bind(&billing)
+        .fetch_optional(&mut *tx)
+        .await?;
+        if ok.is_none() {
+            return Err(not_found("key"));
+        }
+    }
+    sqlx::query("INSERT INTO grants (id,user_id,app_id,vendor,mode,created_at,country,billing_vendor,coupon_id,key_id) VALUES (?,?,?,?,'ask',?,?,?,?,?)").bind(&gid).bind(&u).bind(&c.app_id).bind(&c.vendor).bind(now()).bind(country(&s, &h)).bind(frozen).bind(&coupon_id).bind(&key_id).execute(&mut *tx).await?;
     set_policy(&mut tx, &gid, &p).await?;
     tx.commit().await?;
     if coupon_id.is_some() {
         crate::coupons::kick(&s);
     }
     let g = grant_for_user(&s, &u, &gid).await?;
+    emit(&s, &u, "grant.updated", &g.json());
+    Ok(Json(g.json()))
+}
+
+/// The key a new grant uses. Given: must be the user's active key of this billing vendor. Absent: the only active
+/// key of that vendor (several = 409 `key_required`, none = 409 `no_key`).
+async fn resolve_key(s: &AppState, user: &str, billing: &str, given: Option<&str>) -> R<String> {
+    if let Some(k) = given {
+        let vendor: Option<String> = sqlx::query_scalar(
+            "SELECT vendor FROM keys WHERE id=? AND user_id=? AND status='active'",
+        )
+        .bind(k)
+        .bind(user)
+        .fetch_optional(&s.db)
+        .await?;
+        return match vendor {
+            None => Err(not_found("key")),
+            Some(v) if v != billing => Err(api(
+                409,
+                "key_vendor_mismatch",
+                format!("this grant is billed to {billing}; choose one of your {billing} keys"),
+            )),
+            Some(_) => Ok(k.to_string()),
+        };
+    }
+    let ids: Vec<String> = sqlx::query_scalar(
+        "SELECT id FROM keys WHERE user_id=? AND vendor=? AND status='active' ORDER BY created_at, id LIMIT 2",
+    )
+    .bind(user)
+    .bind(billing)
+    .fetch_all(&s.db)
+    .await?;
+    match ids.as_slice() {
+        [] => Err(api(
+            409,
+            "no_key",
+            format!("add your {billing} API key before approving"),
+        )),
+        [one] => Ok(one.clone()),
+        _ => Err(api(
+            409,
+            "key_required",
+            format!("you have several {billing} keys; choose which one funds this app (key_id)"),
+        )),
+    }
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct RebindKey {
+    key_id: String,
+}
+
+/// Points a grant at another of the user's keys of the same billing vendor. Takes effect for every call not yet
+/// dispatched (the key is read at dispatch); a call already `sending` keeps the key it captured.
+pub async fn rebind_grant_key(
+    State(s): State<AppState>,
+    h: HeaderMap,
+    Path(id): Path<String>,
+    J(b): J<RebindKey>,
+) -> R<Json<Value>> {
+    let u = auth_level(&s, &h, ACT).await?;
+    let g = grant_for_user(&s, &u, &id).await?;
+    if g.coupon_id.is_some() {
+        return Err(api(
+            409,
+            "coupon_grant_key",
+            "a coupon connection is funded by the coupon, not by a key of yours",
+        ));
+    }
+    let billing = g.billing_vendor.clone();
+    let key_vendor: Option<String> =
+        sqlx::query_scalar("SELECT vendor FROM keys WHERE id=? AND user_id=? AND status='active'")
+            .bind(&b.key_id)
+            .bind(&u)
+            .fetch_optional(&s.db)
+            .await?;
+    match key_vendor {
+        None => return Err(not_found("key")),
+        Some(v) if v != billing => {
+            return Err(api(
+                409,
+                "key_vendor_mismatch",
+                format!("this grant is billed to {billing}; choose one of your {billing} keys"),
+            ))
+        }
+        Some(_) => {}
+    }
+    // one statement re-checks everything it depends on, so a key removed or a grant revoked meanwhile is a 404
+    let r = sqlx::query("UPDATE grants SET key_id=?1 WHERE id=?2 AND user_id=?3 AND revoked_at IS NULL AND coupon_id IS NULL AND EXISTS (SELECT 1 FROM keys WHERE id=?1 AND user_id=?3 AND vendor=?4 AND status='active')")
+        .bind(&b.key_id).bind(&id).bind(&u).bind(&billing).execute(&s.db).await?;
+    if r.rows_affected() != 1 {
+        return Err(not_found("key"));
+    }
+    let g = grant_for_user(&s, &u, &id).await?;
     emit(&s, &u, "grant.updated", &g.json());
     Ok(Json(g.json()))
 }

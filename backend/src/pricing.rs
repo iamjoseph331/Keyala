@@ -19,6 +19,24 @@ pub struct Model {
 
 pub const LONG_PROMPT: i64 = 100_000;
 
+/// Names the price table in force: the date it was last verified plus a digest of every price, so changing a price
+/// changes the name. Usage statements freeze it next to the amounts they computed with it.
+pub fn price_version() -> String {
+    use sha2::{Digest, Sha256};
+    let mut h = Sha256::new();
+    for m in MODELS {
+        h.update(format!(
+            "{}|{}|{}|{}|{}|{};",
+            m.vendor, m.name, m.in_price, m.out_price, m.long_in, m.long_out
+        ));
+    }
+    let d = h.finalize();
+    format!(
+        "pricing-2026-11-18-{:02x}{:02x}{:02x}{:02x}",
+        d[0], d[1], d[2], d[3]
+    )
+}
+
 impl Model {
     /// (input, output) micro-USD per million tokens for a prompt of `in_tokens`.
     pub fn rates(&self, in_tokens: i64) -> (i64, i64) {

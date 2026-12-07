@@ -112,7 +112,7 @@ pub async fn stats(State(s): State<AppState>, h: HeaderMap) -> R<Json<Value>> {
            (SELECT COUNT(DISTINCT user_id) FROM requests WHERE created_at>=?2), \
            (SELECT COUNT(*) FROM apps WHERE deleted_at IS NULL), \
            (SELECT COUNT(*) FROM grants WHERE revoked_at IS NULL AND (expires_at IS NULL OR expires_at>?4)), \
-           (SELECT COUNT(*) FROM api_keys), \
+           (SELECT COUNT(*) FROM keys WHERE status='active'), \
            (SELECT COUNT(*) FROM coupon_batches WHERE revoked_at IS NULL AND stopped_at IS NULL), \
            (SELECT COUNT(*) FROM coupons)",
     )
@@ -532,6 +532,10 @@ pub async fn delete_account(
         "DELETE FROM requests WHERE user_id=?1",
         "DELETE FROM grants WHERE user_id=?1",
         "DELETE FROM coupons WHERE user_id=?1",
+        "DELETE FROM statement_files WHERE user_id=?1",
+        "DELETE FROM statements WHERE user_id=?1",
+        "DELETE FROM statement_counters WHERE user_id=?1",
+        "DELETE FROM keys WHERE user_id=?1",
         "DELETE FROM api_keys WHERE user_id=?1",
         "DELETE FROM devices WHERE user_id=?1",
         "DELETE FROM enrollments WHERE user_id=?1",

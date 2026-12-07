@@ -439,6 +439,7 @@ pub async fn sweeper(s: AppState) {
         if let Some(y) = chrono::Utc::now().date_naive().pred_opt() {
             let _ = crate::ops::snapshot_metrics(&s, y).await;
         }
+        let _ = crate::statements::sweep(&s).await;
         // key enrollments never outlive their 10 minutes, and neither does an uploaded key
         let _ = sqlx::query("UPDATE enrollments SET status='expired', ciphertext=NULL, nonce=NULL WHERE expires_at<=? AND status IN ('pending','claimed','submitted')").bind(now()).execute(&s.db).await;
         // flows stay readable for a day after their 10 minutes, then go
@@ -502,9 +503,34 @@ async fn try_send(s: &AppState, id: &str) -> Result<(), sqlx::Error> {
     }
     // a sponsored call is only sent while its coupon is still this user's, open, unexpired and unrevoked, and
     // still bound to this app and vendor: checked in the very statement that claims the send
-    let won = sqlx::query("UPDATE requests SET status='sending' WHERE id=?1 AND status='approved' AND EXISTS (SELECT 1 FROM grants WHERE id=requests.grant_id AND revoked_at IS NULL) \
+    // The key is chosen in the same statement and the same transaction that claims the send: the grant's current
+    // key_id and that key's key_version are frozen on the request, and the ciphertext is read right after under the
+    // same write lock, so a rebind, a secret replacement or a removal can never split the attribution from the
+    // secret actually used. A coupon call takes no personal key at all.
+    let mut tx = s.db.begin().await?;
+    let won = sqlx::query("UPDATE requests SET status='sending', \
+        key_id=CASE WHEN requests.coupon_id IS NULL THEN (SELECT key_id FROM grants WHERE id=requests.grant_id) END, \
+        key_version=CASE WHEN requests.coupon_id IS NULL THEN (SELECT k.key_version FROM keys k WHERE k.id=(SELECT key_id FROM grants WHERE id=requests.grant_id) AND k.user_id=requests.user_id) END \
+        WHERE id=?1 AND status='approved' AND EXISTS (SELECT 1 FROM grants WHERE id=requests.grant_id AND revoked_at IS NULL) \
         AND (requests.coupon_id IS NULL OR EXISTS (SELECT 1 FROM coupons c JOIN coupon_batches b ON b.id=c.batch_id WHERE c.id=requests.coupon_id AND c.user_id=requests.user_id AND c.closed_at IS NULL AND c.expires_at>?2 \
-        AND b.revoked_at IS NULL AND b.stopped_at IS NULL AND b.app_id=requests.app_id AND b.vendor=requests.vendor))").bind(id).bind(now()).execute(&s.db).await?.rows_affected() == 1;
+        AND b.revoked_at IS NULL AND b.stopped_at IS NULL AND b.app_id=requests.app_id AND b.vendor=requests.vendor))").bind(id).bind(now()).execute(&mut *tx).await?.rows_affected() == 1;
+    // (key id, ciphertext, nonce) of the frozen key; only an active key of the billed vendor, the user's own, has any
+    let own_key: Option<(String, Vec<u8>, Vec<u8>)> = if won {
+        sqlx::query_as("SELECT k.id, k.ciphertext, k.nonce FROM requests r JOIN keys k ON k.id=r.key_id AND k.user_id=r.user_id AND k.vendor=COALESCE(r.billing_vendor, r.vendor) \
+            WHERE r.id=? AND r.coupon_id IS NULL AND k.status='active' AND k.ciphertext IS NOT NULL AND k.nonce IS NOT NULL")
+            .bind(id).fetch_optional(&mut *tx).await?
+    } else {
+        None
+    };
+    if let Some((kid, _, _)) = &own_key {
+        // same transaction as the claim: "last used" is exactly the keys whose secret was captured for a call
+        sqlx::query("UPDATE keys SET last_used_at=? WHERE id=?")
+            .bind(now())
+            .bind(kid)
+            .execute(&mut *tx)
+            .await?;
+    }
+    tx.commit().await?;
     if !won {
         // still approved here means the claim lost to a revoked grant: deny and give the reservation back.
         let mut tx = s.db.begin().await?;
@@ -549,16 +575,11 @@ async fn try_send(s: &AppState, id: &str) -> Result<(), sqlx::Error> {
             decrypt(&s.cfg.master_key, &batch_key_aad(&bid, &vendor), &ct?, &n?)
         })
     } else {
-        let key_row: Option<(Vec<u8>, Vec<u8>)> =
-            sqlx::query_as("SELECT ciphertext, nonce FROM api_keys WHERE user_id=? AND vendor=?")
-                .bind(&r.user_id)
-                .bind(&r.billing_vendor)
-                .fetch_optional(&s.db)
-                .await?;
-        key_row.and_then(|(ct, n)| {
+        // never another key: a removed or missing key fails the call (and refunds its reservation)
+        own_key.and_then(|(kid, ct, n)| {
             decrypt(
                 &s.cfg.master_key,
-                &key_aad(&r.user_id, &r.billing_vendor),
+                &key_aad(&r.user_id, &r.billing_vendor, &kid),
                 &ct,
                 &n,
             )

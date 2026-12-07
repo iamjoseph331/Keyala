@@ -347,156 +347,6 @@ struct ApprovalPolicyView: View {
     }
 }
 
-struct VaultView: View {
-    var returnConnectCode: String? = nil
-    var suggestedProvider: Provider? = nil
-    @EnvironmentObject private var store: AppStore
-    @State private var showPaste = false
-    @State private var selectedKey: KeyRecord?
-    @State private var confirmRouterReplacement = false
-    private var hasOpenRouter: Bool { store.keys.contains(where: { $0.provider == .openRouter }) }
-    var body: some View {
-        List {
-            Section { ModeBanner(); InfoBanner() }.listRowBackground(Color.clear).listRowSeparator(.hidden)
-            if !store.keys.isEmpty {
-                Section("Connected providers") {
-                    ForEach(store.keys) { key in
-                        Button { selectedKey = key } label: {
-                            HStack(spacing: 12) {
-                                Image(systemName: "key.horizontal").font(.title3).foregroundStyle(KeyalaStyle.teal)
-                                VStack(alignment: .leading, spacing: 4) {
-                                    Text(key.provider.title).font(.headline).foregroundStyle(KeyalaStyle.cream)
-                                    Text("Key ending \(key.lastFour)").font(.subheadline).foregroundStyle(KeyalaStyle.muted)
-                                }
-                                Spacer(); Image(systemName: "chevron.right").font(.caption).foregroundStyle(KeyalaStyle.muted)
-                            }.padding(.vertical, 5)
-                        }
-                    }
-                }.listRowBackground(KeyalaStyle.panel)
-            }
-            Section(hasOpenRouter ? "OpenRouter connection" : "Add a provider") {
-                VStack(alignment: .leading, spacing: 14) {
-                    HStack { Label("OpenRouter", systemImage: "link").font(.headline); Spacer(); if hasOpenRouter { Label("Connected", systemImage: "checkmark.circle.fill").font(.subheadline).foregroundStyle(KeyalaStyle.muted) } }
-                    Text("Connect your OpenRouter account without copying a key. Requests use your OpenRouter balance.").font(.subheadline).foregroundStyle(KeyalaStyle.muted)
-                    Text("A $10 spending cap is suggested on the consent page. You can change it there.").font(.footnote).foregroundStyle(KeyalaStyle.muted)
-                    Button {
-                        if hasOpenRouter { confirmRouterReplacement = true }
-                        else { Task { await store.connectOpenRouter() } }
-                    } label: {
-                        HStack { if store.isConnectingOpenRouter { ProgressView() }; Text(store.isConnectingOpenRouter ? "Connecting…" : (hasOpenRouter ? "Reconnect OpenRouter" : "Connect OpenRouter")).frame(maxWidth: .infinity) }
-                    }.buttonStyle(.borderedProminent).tint(hasOpenRouter ? KeyalaStyle.muted : KeyalaStyle.teal).foregroundStyle(KeyalaStyle.buttonText)
-                        .disabled(store.demoMode || store.isConnectingOpenRouter)
-                }.padding(.vertical, 8)
-            }.listRowBackground(KeyalaStyle.panel)
-            Section("OpenAI, Anthropic or an existing key") {
-                Button { NotificationCenter.default.post(name: .keyalaAddFromComputer, object: returnConnectCode) } label: {
-                    Label { VStack(alignment: .leading, spacing: 4) {
-                        Text("Paste from your computer").foregroundStyle(KeyalaStyle.cream)
-                        Text("Scan the setup QR, then confirm on this phone.").font(.footnote).foregroundStyle(KeyalaStyle.muted)
-                    } } icon: { Image(systemName: "desktopcomputer") }
-                }.disabled(store.demoMode)
-                Button { showPaste = true } label: { Label("Paste a key on this iPhone", systemImage: "doc.on.clipboard").foregroundStyle(KeyalaStyle.cream) }
-                    .disabled(store.demoMode)
-            }.listRowBackground(KeyalaStyle.panel)
-            Section { Text("Apps receive permission to use a provider. They never receive your key.").font(.footnote).foregroundStyle(KeyalaStyle.muted) }.listRowBackground(Color.clear)
-        }.listStyle(.insetGrouped).scrollContentBackground(.hidden).background(KeyalaStyle.navy)
-            .localizedNavigationTitle("Keys").navigationBarTitleDisplayMode(.large)
-            .alert("Replace your OpenRouter key?", isPresented: $confirmRouterReplacement) {
-                Button("Continue") { Task { await store.connectOpenRouter() } }
-                Button("Keep current key", role: .cancel) { }
-            } message: { Text("Completing authorization replaces the saved OpenRouter key. Connected apps will use the new key under their existing permissions.") }
-            .sheet(isPresented: $showPaste) { PasteKeyView(provider: suggestedProvider ?? .openAI) }
-            .sheet(item: $selectedKey) { key in ProviderKeyView(key: key) }
-            .onChange(of: store.contextGeneration) { _, _ in selectedKey = nil; showPaste = false }
-    }
-}
-
-private struct PasteKeyView: View {
-    @EnvironmentObject private var store: AppStore
-    @Environment(\.dismiss) private var dismiss
-    @State private var provider: Provider
-    @State private var secret = ""
-    @State private var saving = false
-    @State private var confirmReplacement = false
-    init(provider: Provider) { _provider = State(initialValue: provider) }
-    var body: some View {
-        NavigationStack {
-            Form {
-                Section {
-                    Picker("Provider", selection: $provider) { ForEach(Provider.allCases) { Text($0.title).tag($0) } }.disabled(saving)
-                    Link(destination: provider.keysURL) { Label("Create a key at \(provider.title)", systemImage: "arrow.up.right.square") }
-                    Text("Copy a key from the provider, then paste it here. Universal Clipboard can bring a key copied on your Mac to this iPhone.").font(.footnote).foregroundStyle(KeyalaStyle.muted)
-                    HStack {
-                        SecureField(provider.keyPlaceholder, text: $secret).textInputAutocapitalization(.never).autocorrectionDisabled().privacySensitive().disabled(saving)
-                        PasteButton(payloadType: String.self) { values in
-                            if let value = values.first { secret = value.trimmingCharacters(in: .whitespacesAndNewlines) }
-                        }.labelStyle(.iconOnly).disabled(saving || store.demoMode)
-                    }
-                }
-                Section {
-                    Button {
-                        if store.keys.contains(where: { $0.provider == provider }) { confirmReplacement = true }
-                        else { saveKey() }
-                    } label: { HStack { if saving { ProgressView() }; Text(saving ? "Saving…" : "Save key").frame(maxWidth: .infinity) } }
-                        .buttonStyle(.borderedProminent).foregroundStyle(KeyalaStyle.buttonText)
-                        .disabled(store.demoMode || saving || secret.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-                    Text("Sent to your Keyala server over HTTPS and encrypted there. Saving does not make a billable model call.").font(.footnote).foregroundStyle(KeyalaStyle.muted)
-                }
-            }.scrollContentBackground(.hidden).background(KeyalaStyle.navy).localizedNavigationTitle("Paste provider key").navigationBarTitleDisplayMode(.inline)
-                .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } } }
-                .confirmationDialog("Replace the saved key?", isPresented: $confirmReplacement, titleVisibility: .visible) {
-                    Button("Replace key", role: .destructive) { saveKey() }
-                    Button("Keep current key", role: .cancel) { }
-                } message: { Text("Connected apps will use the new key under their existing permissions. The previous key is not revoked at the provider.") }
-                .onChange(of: provider) { _, _ in secret = "" }
-                .onChange(of: store.contextGeneration) { _, _ in secret = ""; dismiss() }
-                .onDisappear { secret = "" }
-        }
-    }
-    private func saveKey() {
-        guard !saving, !secret.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
-        let value = secret; let selected = provider; let generation = store.contextGeneration
-        saving = true
-        Task {
-            defer { saving = false }
-            if await store.addKey(provider: selected, value: value, label: selected.title), generation == store.contextGeneration {
-                secret = ""; dismiss()
-            }
-        }
-    }
-
-}
-
-private struct ProviderKeyView: View {
-    let key: KeyRecord
-    @EnvironmentObject private var store: AppStore
-    @Environment(\.dismiss) private var dismiss
-    @State private var confirmRemoval = false
-    var body: some View {
-        NavigationStack {
-            Form {
-                Section {
-                    LabeledContent("Provider", value: key.provider.title)
-                    LabeledContent("Key ending", value: key.lastFour)
-                    if let created = key.createdAt { LabeledContent("Added", value: created.asDate) }
-                    Text("The full key cannot be viewed or exported.").font(.footnote).foregroundStyle(KeyalaStyle.muted)
-                }
-                Section("Connected apps") {
-                    let apps = store.grants.filter { $0.provider == key.provider }
-                    if apps.isEmpty { Text("No apps use this provider yet.").foregroundStyle(KeyalaStyle.muted) }
-                    ForEach(apps) { app in Text(app.appName) }
-                }
-                Section { Button("Remove key", role: .destructive) { confirmRemoval = true } }
-            }.scrollContentBackground(.hidden).background(KeyalaStyle.navy).localizedNavigationTitle(key.provider.title)
-                .toolbar { ToolbarItem(placement: .topBarTrailing) { Button("Done") { dismiss() } } }
-                .confirmationDialog("Remove this key? Apps using it will stop working until you add another.", isPresented: $confirmRemoval, titleVisibility: .visible) {
-                    Button("Remove key", role: .destructive) { Task { await store.removeKey(key); if !store.keys.contains(where: { $0.provider == key.provider }) { dismiss() } } }
-                    Button("Keep key", role: .cancel) { }
-                }
-        }
-    }
-}
-
 struct GrantsView: View {
     @EnvironmentObject private var store: AppStore
     @State private var selected: GrantRecord?
@@ -842,6 +692,9 @@ struct GrantDetailView: View {
     @EnvironmentObject private var store: AppStore
     @Environment(\.dismiss) private var dismiss
     @State private var showPolicy = false
+    @State private var showRebind = false
+    @State private var rebindKeyID: String?
+    @State private var rebindError: String?
     @State private var confirmDisconnect = false
     @State private var updating = false
     let grant: GrantRecord
@@ -855,6 +708,17 @@ struct GrantDetailView: View {
                 }
                 InfoBanner()
                 if current.coupon == nil {
+                    let choices = store.keys.filter { $0.provider == (current.billingVendor ?? current.provider) }
+                    if let key = choices.first(where: { $0.id == current.keyID }) {
+                        LabeledContent("Key for this app", value: key.selectionTitle)
+                    } else {
+                        Label("This app needs a key", systemImage: "exclamationmark.triangle").foregroundStyle(KeyalaStyle.warning)
+                    }
+                    Button("Change key") {
+                        rebindError = nil
+                        rebindKeyID = current.keyID
+                        showRebind = true
+                    }.disabled(updating || store.demoMode || !choices.contains(where: { $0.id != current.keyID }))
                     Button { showPolicy = true } label: { Label("Change policy", systemImage: "slider.horizontal.3").frame(maxWidth: .infinity).padding(14).background(.white.opacity(0.08), in: Capsule()) }.disabled(updating)
                 } else {
                     Text("Coupon calls must be approved one at a time.").font(.footnote).foregroundStyle(KeyalaStyle.muted)
@@ -869,7 +733,30 @@ struct GrantDetailView: View {
                         Task { defer { updating = false }; if await store.revoke(grant) { dismiss() } }
                     }
                 } message: {
-                    Text(current.coupon == nil ? "This app loses permission to use this provider. Your stored key and past history stay. Requests already sent may still finish." : "This app loses access. Your coupon and past requests remain in Keyala.")
+                    Text(current.coupon == nil ? "This app loses permission to use its bound key. Your stored key and past history stay. Requests already sent may still finish." : "This app loses access. Your coupon and past requests remain in Keyala.")
+                }
+                .sheet(isPresented: $showRebind) {
+                    NavigationStack {
+                        Form {
+                            Picker("Key for this app", selection: $rebindKeyID) {
+                                Text("Choose a key").tag(nil as String?)
+                                ForEach(store.keys.filter { $0.provider == (current.billingVendor ?? current.provider) }) { key in
+                                    Text(key.selectionTitle).tag(Optional(key.id))
+                                }
+                            }.disabled(updating)
+                            Text("Future requests use the selected key under this app’s existing policy.")
+                                .font(.footnote).foregroundStyle(KeyalaStyle.muted)
+                            if let rebindError { Text(rebindError).foregroundStyle(KeyalaStyle.warning) }
+                        }
+                        .localizedNavigationTitle("Change key").navigationBarTitleDisplayMode(.inline)
+                        .toolbar {
+                            ToolbarItem(placement: .cancellationAction) { Button("Cancel") { showRebind = false }.disabled(updating) }
+                            ToolbarItem(placement: .confirmationAction) {
+                                Button("Apply") { rebind() }.disabled(updating || rebindKeyID == nil || rebindKeyID == current.keyID)
+                            }
+                        }
+                        .interactiveDismissDisabled(updating)
+                    }
                 }
                 .sheet(isPresented: $showPolicy) {
                     ApprovalPolicyView(isApplying: updating) { policy in
@@ -879,6 +766,23 @@ struct GrantDetailView: View {
                     }
                 }
                 .onChange(of: store.contextGeneration) { _, _ in dismiss() }
+        }
+    }
+
+    private func rebind() {
+        guard !updating, let keyID = rebindKeyID, keyID != current.keyID else { return }
+        let generation = store.contextGeneration
+        let grant = current
+        updating = true
+        rebindError = nil
+        Task {
+            defer { updating = false }
+            do {
+                try await store.rebindGrant(grant, keyID: keyID)
+                if generation == store.contextGeneration { showRebind = false }
+            } catch {
+                if generation == store.contextGeneration { rebindError = error.localizedDescription }
+            }
         }
     }
 }
@@ -1257,6 +1161,7 @@ struct ConnectAppView: View {
     @State private var setupLink = ""
     @State private var scannerError: String?
     @State private var showPairPolicy = false
+    @State private var selectedKeyID: String?
     @State private var deciding = false
     @State private var loading = false
     private var enteredCode: String? { PairingLink.code(from: code) }
@@ -1324,14 +1229,21 @@ struct ConnectAppView: View {
                                     Label("Billed through OpenRouter credits", systemImage: "arrow.triangle.branch").foregroundStyle(KeyalaStyle.teal)
                                     Text("This connection uses supported models through OpenRouter, including its downstream providers, instead of a direct provider key.").font(.footnote)
                                 }
-                                let hasKey = store.keys.contains(where: { $0.provider == preview.keyProvider })
-                                if !hasKey {
+                                let eligible = store.keys.filter { $0.provider == preview.keyProvider }
+                                if eligible.isEmpty {
                                     NavigationLink("Add your \(preview.keyProvider.title) key first") { VaultView(returnConnectCode: pairing.code, suggestedProvider: preview.keyProvider) }
+                                } else {
+                                    Picker("Key for this app", selection: $selectedKeyID) {
+                                        Text("Choose a key").tag(nil as String?)
+                                        ForEach(eligible) { key in
+                                            Text(key.selectionTitle).tag(Optional(key.id))
+                                        }
+                                    }
                                 }
                                 Text("Each call needs your approval at first. Change access later in Connected apps.").font(.footnote).foregroundStyle(KeyalaStyle.muted)
                                 Button(preview.requiresAsk == false ? "Choose access" : "Connect and ask each time") {
                                     if preview.requiresAsk == false { showPairPolicy = true } else { decide(approve: true) }
-                                }.disabled(deciding || !hasKey)
+                                }.disabled(deciding || !eligible.contains { $0.id == selectedKeyID })
                             }
                             Button("Deny connection", role: .destructive) { decide(approve: false) }.disabled(deciding)
                         }
@@ -1343,7 +1255,7 @@ struct ConnectAppView: View {
             .onAppear { if let pending = store.pendingConnectCode { code = pending } }
             .onChange(of: store.pendingConnectCode) { _, value in if let value { code = value; showScanner = false } }
             .onChange(of: store.linkGeneration) { _, _ in scannedValue = nil; showScanner = false }
-            .onChange(of: store.contextGeneration) { _, _ in pairing = nil; showPairPolicy = false; showScanner = false; scannerGeneration = nil }
+            .onChange(of: store.contextGeneration) { _, _ in pairing = nil; selectedKeyID = nil; showPairPolicy = false; showScanner = false; scannerGeneration = nil }
             .task(id: previewTaskID) { await loadPreview() }
             .sheet(isPresented: $showPairPolicy) { ApprovalPolicyView { policy in showPairPolicy = false; decide(approve: true, policy: policy) } }
             .sheet(isPresented: $showScanner, onDismiss: processScannedValue) {
@@ -1363,6 +1275,7 @@ struct ConnectAppView: View {
     }
     private func loadPreview() async {
         pairing = nil
+        selectedKeyID = nil
         loading = false
         guard let value = enteredCode, store.account != nil || store.demoMode else { return }
         guard PairingLink.matchesServer(code, activeServer: store.serverURL) else { return }
@@ -1372,13 +1285,19 @@ struct ConnectAppView: View {
         guard let preview = await store.connectPreview(code: value), !Task.isCancelled,
               generation == store.contextGeneration, enteredCode == value else { return }
         pairing = (value, generation, preview)
+        let eligible = store.keys.filter { $0.provider == preview.keyProvider }
+        if preview.coupon == nil, eligible.count == 1 { selectedKeyID = eligible.first?.id }
     }
     private func decide(approve: Bool, policy: Policy = .once) {
         guard !deciding, let pairing, pairing.code == enteredCode, pairing.generation == store.contextGeneration else { return }
+        let keyID = approve && pairing.preview.coupon == nil ? selectedKeyID : nil
+        if approve && pairing.preview.coupon == nil {
+            guard let keyID, store.keys.contains(where: { $0.id == keyID && $0.provider == pairing.preview.keyProvider }) else { return }
+        }
         deciding = true
         Task {
             defer { deciding = false }
-            if await store.connectDecision(code: pairing.code, approve: approve, policy: policy, preview: pairing.preview),
+            if await store.connectDecision(code: pairing.code, approve: approve, policy: policy, preview: pairing.preview, keyID: keyID),
                enteredCode == pairing.code, pairing.generation == store.contextGeneration {
                 if store.pendingConnectCode == pairing.code { store.pendingConnectCode = nil }
                 dismiss()
@@ -1501,11 +1420,8 @@ struct EnrollmentView: View {
                                 Text("Review the submitted key").font(.headline)
                                 LabeledContent("Provider", value: enrollment.vendor.title)
                                 LabeledContent("New key ending", value: enrollment.last4 ?? "")
-                                if let current = enrollment.currentLast4 {
-                                    Label("This replaces your saved \(enrollment.vendor.title) key ending \(current).", systemImage: "exclamationmark.triangle").foregroundStyle(KeyalaStyle.warning)
-                                }
                                 Text("Check that these last four characters match the key you pasted. The full key is never sent to this phone.").font(.footnote).foregroundStyle(KeyalaStyle.muted)
-                                Button(enrollment.currentLast4 == nil ? "Save this key" : "Replace saved key") { confirm(enrollment) }.fontWeight(.semibold).disabled(busy || errorMessage != nil)
+                                Button("Save this key") { confirm(enrollment) }.fontWeight(.semibold).disabled(busy || errorMessage != nil)
                                 Button("Cancel key setup", role: .destructive) { cancel(enrollment) }.disabled(busy)
                             } else {
                                 Text("This setup is no longer available. Start again on your computer.")
@@ -1632,7 +1548,7 @@ private struct QRScannerView: UIViewControllerRepresentable {
     }
 }
 
-private extension String {
+extension String {
     var asDate: String {
         let formatter = ISO8601DateFormatter()
         let plain = formatter.date(from: self)
