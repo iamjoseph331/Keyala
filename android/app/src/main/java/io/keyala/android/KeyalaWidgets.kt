@@ -73,6 +73,8 @@ private fun renderWidget(context: Context, manager: AppWidgetManager, id: Int, s
     val normal = context.getColor(R.color.widget_primary)
     val muted = context.getColor(R.color.widget_secondary)
     val views = RemoteViews(context.packageName, if (spending) R.layout.widget_spending else R.layout.widget_inbox)
+    val title = if (spending) R.string.widget_spending_title else R.string.widget_inbox_title
+    views.setTextViewText(R.id.widget_title, context.getString(title))
     val intent = Intent(context, MainActivity::class.java).apply {
         putExtra(widgetTabExtra, if (spending) "wallet" else "inbox")
         addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
