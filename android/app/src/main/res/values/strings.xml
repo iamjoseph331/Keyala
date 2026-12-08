@@ -231,7 +231,7 @@
     <string name="widget_source">Keyala records</string>
     <string name="widget_source_time">Keyala records • %1$s UTC</string>
     <string name="widget_open_app">Open Keyala to update.</string>
-    <string name="widget_stale">Older than 24 hours. Open Keyala to update.</string>
+    <string name="widget_stale">Over 24h. Open app to update.</string>
     <string name="widget_incomplete">Unmetered %1$d • Uncertain %2$d</string>
     <string name="widget_other_provider">Provider</string>
     <string name="widget_other_total">Other (%1$d) %2$s</string>

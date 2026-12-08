@@ -13,7 +13,7 @@
         android:maxLines="2" android:ellipsize="end" />
     <TextView android:id="@+id/widget_source" android:layout_width="match_parent" android:layout_height="wrap_content"
         android:text="@string/widget_source" android:textColor="@color/widget_secondary" android:textSize="11sp"
-        android:maxLines="2" android:ellipsize="end" />
+        android:maxLines="3" android:ellipsize="end" />
     <TextView android:id="@+id/widget_notice" android:layout_width="match_parent" android:layout_height="wrap_content"
         android:text="@string/widget_open_app" android:textColor="@color/widget_secondary" android:textSize="11sp"
         android:maxLines="2" android:ellipsize="end" />
