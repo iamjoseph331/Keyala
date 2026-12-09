@@ -30,6 +30,7 @@ struct KeyalaApp: App {
                     await store.restorePushRegistration()
                     while !Task.isCancelled {
                         await store.refresh()
+                        await store.refreshWidgetSnapshot()
                         do { try await Task.sleep(for: .seconds(5)) }
                         catch { return }
                     }
@@ -149,7 +150,10 @@ struct RootView: View {
             }
         }
         .onOpenURL { url in
-            if store.handleOpenURL(url) { presentPendingLink() }
+            if let destination = WidgetDestination(url: url) {
+                activeSheet = nil
+                selection = destination == .keys ? 2 : 0
+            } else if store.handleOpenURL(url) { presentPendingLink() }
         }
         .onContinueUserActivity(NSUserActivityTypeBrowsingWeb) { activity in
             if let url = activity.webpageURL, store.handleOpenURL(url) { presentPendingLink() }

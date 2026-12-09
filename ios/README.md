@@ -303,3 +303,46 @@ swiftc -module-cache-path /private/tmp/keyala-swift-modules \
 ```
 
 Run from the repository root. Simulator builds and these checks do not establish physical-device acceptance, signing or TestFlight availability.
+
+## Provider usage connections and widgets
+
+In **Settings → Provider usage connections**, select a saved OpenRouter or
+ElevenLabs key, confirm consent, then tap **Sync provider usage**. Check the
+provider scope, source, sync time and unknown values in Settings and on the
+separate card under **Keys**. Disconnect removes the imported reading from
+Keyala. The provider key stays in **Keys**.
+
+Run the API check against a disposable loopback backend started with
+`KEYALA_DEV_LOGIN=1` and `KEYALA_VENDOR_MOCK=1`. It uses fictional keys for both
+providers and deletes its disposable account.
+
+```sh
+swiftc -module-cache-path /private/tmp/keyala-swift-modules \
+  ios/Keyala/Models.swift ios/Keyala/Networking.swift \
+  ios/Tests/UsageConnectionsIntegrationChecks.swift -o /private/tmp/keyala-usage-connections
+/private/tmp/keyala-usage-connections http://127.0.0.1:8142
+```
+
+The medium **Keyala spending** and small **Keyala Inbox** widgets read a
+snapshot from the App Group `group.app.sorevan.masterkey`. The app updates it
+from the Keyala server while in the foreground and clears it on sign-out or
+server change. The widget extension reads the snapshot and opens the corresponding
+tab when tapped. Run the KEYALA-28 integration binary above with its loopback
+URL followed by `--widget-only` to exercise the pending count and daily usage
+without creating statements.
+
+```sh
+swiftc -module-cache-path /private/tmp/keyala-swift-modules \
+  ios/Keyala/Widgets/WidgetSnapshot.swift ios/Tests/WidgetSnapshotChecks.swift \
+  -o /private/tmp/keyala-widget-checks
+/private/tmp/keyala-widget-checks
+xcodebuild -project ios/Keyala/Keyala.xcodeproj -scheme Keyala \
+  -sdk iphonesimulator -configuration Debug CODE_SIGNING_ALLOWED=NO build
+```
+
+Before a physical-device build, the signing owner must register the App Group
+in the Apple developer account and enable it for both `app.sorevan.masterkey`
+and `app.sorevan.masterkey.widgets`, then refresh their provisioning profiles.
+On a signed build, add both widgets to the Home Screen, open the app to refresh,
+and verify the amounts, pending count, timestamps and tap destinations. Sign out
+and check that each widget shows its empty state on its next system refresh.

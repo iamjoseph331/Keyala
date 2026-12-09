@@ -38,6 +38,13 @@ private val sage = Color(0xFF507B66)
         val preview by vm.preview.collectAsStateWithLifecycle()
         val link by vm.link.collectAsStateWithLifecycle()
         var tab by remember { mutableIntStateOf(0) }
+        val widgetTab by vm.widgetTab.collectAsStateWithLifecycle()
+        LaunchedEffect(widgetTab, session) {
+            if (session != null && widgetTab != null) {
+                tab = if (widgetTab == "wallet") 2 else 0
+                vm.widgetTab.value = null
+            }
+        }
         var serverDialog by remember { mutableStateOf(false) }
         var codeDialog by remember { mutableStateOf(false) }
         var passwordLogin by remember { mutableStateOf(false) }
@@ -91,6 +98,8 @@ private val sage = Color(0xFF507B66)
     "request_in_flight" -> R.string.error_request_in_flight
     "no_key" -> R.string.error_no_key
     "route_changed" -> R.string.error_route_changed
+    "provider_unavailable" -> R.string.wallet_provider_unavailable
+    "provider_permission_required" -> R.string.wallet_provider_permission_required
     "invalid_password" -> R.string.error_invalid_password
     "http_401", "http_403" -> R.string.error_authentication
     "http_404" -> R.string.error_not_found
@@ -148,6 +157,12 @@ private val sage = Color(0xFF507B66)
     if (revoke != null) ConfirmDialog(Text.Revoke, Text.ConfirmHint, { revoke = null }) { vm.mutate("DELETE", "/v1/me/grants/${revoke!!.text("id")}"); revoke = null }
 }
 @Composable private fun Settings(vm: KeyalaViewModel, identity: Identity, verify: suspend () -> Boolean, notifications: () -> Unit) {
+    var providerConnections by remember { mutableStateOf(false) }
+    if (providerConnections) {
+        ProviderConnections(vm, verify) { providerConnections = false }
+        return
+    }
+    Action(Text.ProviderConnections) { providerConnections = true }
     val session by vm.session.collectAsStateWithLifecycle(); val me by vm.me.collectAsStateWithLifecycle(); val preferences by vm.preferences.collectAsStateWithLifecycle(); val passkeys by vm.passkeys.collectAsStateWithLifecycle()
     var deviceAuth by remember { mutableStateOf(vm.vault.requireDeviceAuth) }
     var confirm by remember { mutableStateOf<Text?>(null) }; var fresh by remember { mutableStateOf<String?>(null) }; var password by remember { mutableStateOf(false) }; var removePasskey by remember { mutableStateOf<String?>(null) }

@@ -8,7 +8,7 @@ struct Provider: RawRepresentable, Codable, CaseIterable, Identifiable, Hashable
     static let openRouter = Provider(rawValue: "openrouter")
     static let allCases: [Provider] = [.openAI, .anthropic, .openRouter]
     var id: String { rawValue }
-    var title: String { ["openai": "OpenAI", "anthropic": "Anthropic", "openrouter": "OpenRouter"][rawValue] ?? rawValue }
+    var title: String { ["openai": "OpenAI", "anthropic": "Anthropic", "openrouter": "OpenRouter", "elevenlabs": "ElevenLabs"][rawValue] ?? rawValue }
     var keyPlaceholder: String { ["openai": "sk-...", "anthropic": "sk-ant-...", "openrouter": "sk-or-v1-..."][rawValue] ?? "API key" }
     var keysURL: URL { URL(string: ["openai": "https://platform.openai.com/api-keys", "anthropic": "https://platform.claude.com/settings/keys", "openrouter": "https://openrouter.ai/settings/keys"][rawValue] ?? "https://keyala.io/docs/")! }
     init(from decoder: Decoder) throws { rawValue = try decoder.singleValueContainer().decode(String.self) }
@@ -949,4 +949,56 @@ struct StatementPage: Decodable {
     var items: [StatementRecord]
     var nextCursor: String?
     enum CodingKeys: String, CodingKey { case items; case nextCursor = "next_cursor" }
+}
+
+struct UsageConnection: Decodable, Identifiable {
+    enum Scope: String, Decodable { case key, account }
+
+    let id: String
+    let keyID: String
+    let vendor: Provider
+    let keyName: String
+    let keyLast4: String
+    let scope: Scope
+    let createdAt: String
+    var latest: ProviderUsageSnapshot?
+
+    enum CodingKeys: String, CodingKey {
+        case id, vendor, scope, latest
+        case keyID = "key_id", keyName = "key_name", keyLast4 = "key_last4", createdAt = "created_at"
+    }
+}
+
+struct ProviderUsageSnapshot: Decodable {
+    enum Unit: String, Decodable { case usd, characters }
+
+    let syncedAt: String
+    let periodStart: String?
+    let periodEnd: String?
+    let unit: Unit
+    let used: Decimal?
+    let limit: Decimal?
+    let remaining: Decimal?
+    let resetAt: String?
+    let source: String
+
+    func isStale(at now: Date) -> Bool {
+        let formatter = ISO8601DateFormatter()
+        formatter.formatOptions.insert(.withFractionalSeconds)
+        let fractional = formatter.date(from: syncedAt)
+        formatter.formatOptions.remove(.withFractionalSeconds)
+        guard let date = fractional ?? formatter.date(from: syncedAt) else { return true }
+        return now.timeIntervalSince(date) > 86_400
+    }
+
+    enum CodingKeys: String, CodingKey {
+        case syncedAt = "synced_at", periodStart = "period_start", periodEnd = "period_end"
+        case unit, used, limit, remaining, resetAt = "reset_at", source
+    }
+}
+
+struct InboxSummary: Decodable {
+    let pendingCount: Int
+    let asOf: String
+    enum CodingKeys: String, CodingKey { case pendingCount = "pending_count", asOf = "as_of" }
 }

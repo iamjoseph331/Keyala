@@ -194,13 +194,17 @@ internal fun statementBody(
     WalletInput(from, { from = it; requestOptions = null }, Text.StatementFrom)
     WalletInput(through, { through = it; requestOptions = null }, Text.StatementTo)
     Headline(t(Text.StatementScope))
+    val proxyProviders = providers.filter { it.hasCapability("proxy") }
+    val usageOnlyProviders = providers.filter { it.hasCapability("usage_connection") && !it.hasCapability("proxy") }
+        .map { it.text("id") }.toSet()
+    val eligibleKeys = keys.filter { it.text("vendor") !in usageOnlyProviders }
     val scopeChoices = buildList {
         add(WalletScope("all") to t(Text.StatementAll))
-        providers.forEach { add(WalletScope("vendor", it.text("id"), it.text("id")) to it.text("name").ifBlank { it.text("id") }) }
-        keys.map { it.text("project") }.filter(String::isNotBlank).distinct().sorted().forEach {
+        proxyProviders.forEach { add(WalletScope("vendor", it.text("id"), it.text("id")) to it.text("name").ifBlank { it.text("id") }) }
+        eligibleKeys.map { it.text("project") }.filter(String::isNotBlank).distinct().sorted().forEach {
             add(WalletScope("project", it) to "${t(Text.Project)} • $it")
         }
-        keys.forEach { add(WalletScope("key", it.text("id"), it.text("vendor")) to keyLabel(it)) }
+        eligibleKeys.forEach { add(WalletScope("key", it.text("id"), it.text("vendor")) to keyLabel(it)) }
         (historicalApps + grants.map { it.obj("app") }).filter { it.appId().isNotBlank() }.distinctBy { it.appId() }.forEach {
             add(WalletScope("app", it.appId()) to it.appName())
         }

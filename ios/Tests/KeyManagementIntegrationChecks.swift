@@ -5,10 +5,26 @@ import CryptoKit
 @main struct KeyManagementIntegrationChecks {
     static func main() async throws {
         let base = CommandLine.arguments.dropFirst().first ?? "http://127.0.0.1:8128"
+        let widgetOnly = CommandLine.arguments.dropFirst(2).contains("--widget-only")
         guard let url = URL(string: base), url.scheme == "http", url.host == "127.0.0.1" else { fatalError("Loopback mock only") }
         let api = APIClient(baseURL: base, allowLocalHTTP: true, token: nil)
         let email = "key28-" + UUID().uuidString + "@example.com"
         let login = try await api.devLogin(email: email); api.token = login.sessionToken
+        do {
+            try await check(api, base: base, widgetOnly: widgetOnly)
+        } catch {
+            _ = try? await api.deleteAccount(AccountDeletionRequest(email: email))
+            throw error
+        }
+        _ = try await api.deleteAccount(AccountDeletionRequest(email: email))
+        if widgetOnly {
+            print("KEYALA-31 native API checks passed: exact pending count and nullable 14/30-day usage")
+        } else {
+            print("KEYALA-28 native integration passed: multi-Key CRUD, explicit binding, dispatch attribution, rotation, UTC usage, statement filtering/freeze/hash/CSV/PDF and cleanup")
+        }
+    }
+
+    private static func check(_ api: APIClient, base: String, widgetOnly: Bool) async throws {
         let providers = try await api.providers(); precondition(providers.contains { $0.id == "openai" })
         let first = try await api.addKey(provider: .openAI, value: "sk-local-key28-test-first", label: "=Work", purpose: "Work", project: "R+D專案")
         let second = try await api.addKey(provider: .openAI, value: "sk-local-key28-test-second", label: "Private", purpose: "Private", project: "Project B")
@@ -29,6 +45,8 @@ import CryptoKit
             let token = connected["grant_token"] as! String
             let pending = try await wire(base, "/v1/openai/chat/completions", token: token, body: ["model": "gpt-4o-mini", "max_tokens": 16, "messages": [["role": "user", "content": "Fictional local check"]]])
             let id = pending["request_id"] as! String; requestIDs.append(id)
+            let waiting = try await api.inboxSummary()
+            precondition(waiting.pendingCount == 1 && !waiting.asOf.isEmpty)
             _ = try await api.decide(id: id, approve: true)
             var result = try await api.request(id: id)
             for _ in 0..<80 where result.status == "pending" || result.status == "approved" || result.status == "sending" {
@@ -36,6 +54,20 @@ import CryptoKit
             }
             precondition(result.status == "completed" && result.keyID == key.id && result.keyVersion == 1)
             precondition(result.actualCostMicrousd != nil && result.inputTokens != nil)
+        }
+        let emptyInbox = try await api.inboxSummary()
+        precondition(emptyInbox.pendingCount == 0)
+        let trend = UsagePeriod.days(14)
+        let widgetDays = try await api.usage(from: trend.from, to: trend.to, groupBy: nil)
+        precondition(widgetDays.source == "keyala" && widgetDays.series.count == 14 && widgetDays.groups.isEmpty)
+        precondition(widgetDays.series.filter { $0.stats.costMicro == nil }.count == 13)
+        if widgetOnly {
+            let month = UsagePeriod.days(30)
+            let widgetSpending = try await api.usage(from: month.from, to: month.to, groupBy: "vendor")
+            precondition(widgetSpending.source == "keyala" && widgetSpending.series.count == 30)
+            precondition(widgetSpending.groups.count == 1 && widgetSpending.groups[0].id == "openai")
+            precondition(widgetSpending.totals.costMicro == widgetSpending.groups[0].totals.costMicro)
+            return
         }
         let grants = try await api.grants(); grantIDs = grants.map(\.id)
         precondition(grants.count == 2 && Set(grants.compactMap(\.keyID)) == [first.id, second.id])
@@ -75,8 +107,6 @@ import CryptoKit
         try await api.deleteStatement(id: statement.id)
         try await api.deleteKey(id: second.id)
         let remaining = try await api.keys(); precondition(remaining.count == 1 && remaining[0].id == first.id)
-        _ = try await api.deleteAccount(AccountDeletionRequest(email: email))
-        print("KEYALA-28 native integration passed: multi-Key CRUD, explicit binding, dispatch attribution, rotation, UTC usage, statement filtering/freeze/hash/CSV/PDF and cleanup")
     }
     static func wire(_ base: String, _ path: String, token: String? = nil, body: [String: Any]? = nil) async throws -> [String: Any] {
         var request = URLRequest(url: URL(string: base + path)!)

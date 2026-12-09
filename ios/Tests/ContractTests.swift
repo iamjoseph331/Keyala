@@ -338,6 +338,23 @@ enum ContractTests {
         precondition(rawPlusURL.absoluteString.contains("R%2BD"))
         let pairingKeys = try decoder.decode(ConnectPreview.self, from: Data(#"{"app":{"name":"Work"},"vendor":"openai","keys":[{"id":"key_work","name":"Work","vendor":"openai","last4":"work"}]}"#.utf8))
         precondition(pairingKeys.keys?.first?.id == "key_work")
+        let connections = try JSONDecoder().decode([UsageConnection].self, from: Data("""
+        [{"id":"uc_open","key_id":"key_open","vendor":"openrouter","key_name":"Work","key_last4":"1234",
+          "scope":"key","created_at":"2026-12-07T00:00:00Z","latest":{"synced_at":"2026-12-07T01:00:00.125Z",
+          "period_start":null,"period_end":null,"unit":"usd","used":0,"limit":null,"remaining":null,"reset_at":null,"source":"openrouter:key"}},
+         {"id":"uc_voice","key_id":"key_voice","vendor":"elevenlabs","key_name":"Voice","key_last4":"2345",
+          "scope":"account","created_at":"2026-12-07T00:00:00Z","latest":{"synced_at":"2026-12-07T01:00:00Z",
+          "period_start":null,"period_end":"2027-01-01T00:00:00Z","unit":"characters","used":1200,"limit":5000,
+          "remaining":3800,"reset_at":"2027-01-01T00:00:00Z","source":"elevenlabs:subscription"}}]
+        """.utf8))
+        precondition(connections[0].scope == .key && connections[0].latest?.unit == .usd)
+        precondition(connections[0].latest?.used == 0 && connections[0].latest?.limit == nil)
+        precondition(connections[1].scope == .account && connections[1].latest?.unit == .characters)
+        precondition(connections[1].latest?.remaining == 3800 && connections[1].latest?.resetAt == connections[1].latest?.periodEnd)
+        let oneDay = ISO8601DateFormatter().date(from: "2026-12-08T01:00:00Z")!
+        precondition(connections[1].latest?.isStale(at: oneDay) == false)
+        precondition(connections[1].latest?.isStale(at: oneDay.addingTimeInterval(1)) == true)
+        precondition(connections[0].latest?.isStale(at: oneDay) == false)
         print("Keyala contract checks passed")
     }
 

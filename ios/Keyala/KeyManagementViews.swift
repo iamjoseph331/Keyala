@@ -62,6 +62,19 @@ struct VaultView: View {
                 } label: {
                     Card { Label("Usage statements", systemImage: "doc.text") }.foregroundStyle(KeyalaStyle.cream)
                 }.buttonStyle(.plain)
+                if !store.usageConnections.isEmpty {
+                    Card {
+                        VStack(alignment: .leading, spacing: 12) {
+                            Text("Provider usage observations").font(.headline).accessibilityAddTraits(.isHeader)
+                            Text("Readings from providers are separate from Keyala’s calculated usage. Account readings can repeat across keys.")
+                                .font(.footnote).foregroundStyle(KeyalaStyle.muted)
+                            ForEach(store.usageConnections) { connection in
+                                if connection.id != store.usageConnections.first?.id { Divider() }
+                                UsageObservation(connection: connection)
+                            }
+                        }
+                    }
+                }
                 attention
                 if !providers.isEmpty {
                     Text("Providers").font(.title2.bold()).accessibilityAddTraits(.isHeader)
@@ -126,8 +139,8 @@ struct VaultView: View {
             selectedGrant = nil
             walletUsage = nil
         }
-        .task(id: store.contextGeneration) { await loadWallet() }
-        .refreshable { await store.refresh(); await loadWallet() }
+        .task(id: store.contextGeneration) { await loadWallet(); try? await store.loadUsageConnections() }
+        .refreshable { await store.refresh(); await loadWallet(); try? await store.loadUsageConnections() }
     }
 
     private func providerTile(_ provider: Provider) -> some View {
@@ -220,9 +233,11 @@ private struct ProviderKeysView: View {
     var body: some View {
         List {
             Section {
-                NavigationLink {
-                    KeyUsageView(provider: provider)
-                } label: { Label("Keyala usage", systemImage: "chart.xyaxis.line") }
+                if store.providers.first(where: { $0.provider == provider })?.capabilities.contains("proxy") ?? Provider.allCases.contains(provider) {
+                    NavigationLink {
+                        KeyUsageView(provider: provider)
+                    } label: { Label("Keyala usage", systemImage: "chart.xyaxis.line") }
+                }
                 Button { showAdd = true } label: { Label("Add a key", systemImage: "plus") }.disabled(store.demoMode)
             }
             ForEach(groups.keys.sorted(by: { $0.localizedStandardCompare($1) == .orderedAscending }), id: \.self) { project in
@@ -279,7 +294,7 @@ private struct KeyEditorView: View {
 
     private var definition: ProviderDefinition? { store.providers.first { $0.provider == provider } }
     private var eligibleProviders: [Provider] {
-        let providers = store.providers.filter { $0.capabilities.contains("proxy") }.map(\.provider)
+        let providers = store.providers.filter { $0.capabilities.contains("key_check") }.map(\.provider)
         return providers.isEmpty ? Provider.allCases : providers
     }
 
@@ -398,6 +413,10 @@ private struct KeyDetailsView: View {
                 Form {
                     Section {
                         LabeledContent("Provider", value: key.provider.title)
+                        if store.providers.first(where: { $0.provider == key.provider })?.capabilities.contains("proxy") == false {
+                            Text("This key can import provider usage. Apps cannot use it for requests through Keyala.")
+                                .font(.footnote).foregroundStyle(KeyalaStyle.muted)
+                        }
                         LabeledContent("Key ending", value: key.lastFour)
                         if let project = key.project, !project.isEmpty { LabeledContent("Project", value: project) }
                         if let purpose = key.purpose, !purpose.isEmpty { LabeledContent("Purpose", value: purpose) }
@@ -950,11 +969,13 @@ private struct StatementCreateView: View {
         switch scope {
         case .all: []
         case .vendor:
-            Set(Provider.allCases + store.keys.map(\.provider)).sorted { $0.title < $1.title }.map { ($0.rawValue, $0.title) }
+            Set(Provider.allCases + store.providers.filter { $0.capabilities.contains("proxy") }.map(\.provider)).sorted { $0.title < $1.title }.map { ($0.rawValue, $0.title) }
         case .project:
             Set(store.keys.compactMap(\.project)).filter { !$0.isEmpty }.sorted().map { ($0, $0) }
         case .key:
-            store.keys.map { ($0.id, $0.selectionTitle) }
+            store.keys.filter { key in
+                store.providers.first(where: { $0.provider == key.provider })?.capabilities.contains("proxy") ?? Provider.allCases.contains(key.provider)
+            }.map { ($0.id, $0.selectionTitle) }
         case .app:
             scopedApps.map { ($0.id, $0.name) }
         }
@@ -1229,5 +1250,193 @@ private struct ExportedStatement: FileDocument {
 
     func fileWrapper(configuration: WriteConfiguration) throws -> FileWrapper {
         FileWrapper(regularFileWithContents: data)
+    }
+}
+
+struct UsageConnectionsView: View {
+    @EnvironmentObject private var store: AppStore
+    @Environment(\.dismiss) private var dismiss
+    @State private var selectedKeyID: String?
+    @State private var addingKey: Provider?
+    @State private var consentKey: KeyRecord?
+    @State private var disconnecting: UsageConnection?
+    @State private var loading = false
+    @State private var busy = false
+    @State private var errorMessage: String?
+
+    private var providers: [ProviderDefinition] {
+        store.providers.filter { $0.capabilities.contains("usage_connection") }
+    }
+    private var availableKeys: [KeyRecord] {
+        let supported = Set(providers.map(\.provider))
+        let connected = Set(store.usageConnections.map(\.keyID))
+        return store.keys.filter { $0.status == "active" && supported.contains($0.provider) && !connected.contains($0.id) }
+    }
+
+    var body: some View {
+        Form {
+            Section {
+                Text("Sync reads provider usage through Keyala using a key you already saved. You choose when to sync.")
+                    .font(.footnote).foregroundStyle(KeyalaStyle.muted)
+                if store.usageConnections.contains(where: { $0.scope == .account }) {
+                    Text("Readings from providers are separate from Keyala’s calculated usage. Account readings can repeat across keys.")
+                        .font(.footnote).foregroundStyle(KeyalaStyle.muted)
+                }
+                if !availableKeys.isEmpty {
+                    Picker("Choose a key", selection: $selectedKeyID) {
+                        Text("Choose a key").tag(nil as String?)
+                        ForEach(availableKeys) { key in
+                            Text("\(key.provider.title) / \(key.selectionTitle)").tag(Optional(key.id))
+                        }
+                    }
+                    Button("Enable usage tracking for this key") {
+                        consentKey = availableKeys.first { $0.id == selectedKeyID }
+                    }.disabled(!availableKeys.contains { $0.id == selectedKeyID })
+                } else if !loading {
+                    Text(providers.isEmpty
+                         ? "Supported providers are unavailable. Refresh to try again."
+                         : "Add a supported key to enable usage tracking.").foregroundStyle(KeyalaStyle.muted)
+                }
+                ForEach(providers) { provider in
+                    Button {
+                        addingKey = provider.provider
+                    } label: {
+                        Label("Add a key for \(provider.name)", systemImage: "plus")
+                    }
+                }
+            }.disabled(loading || busy)
+            ForEach(store.usageConnections) { connection in
+                Section {
+                    UsageObservation(connection: connection)
+                    Button("Sync provider usage") { run { try await store.syncUsageConnection(id: connection.id) } }
+                    Button("Disconnect usage tracking", role: .destructive) { disconnecting = connection }
+                }.disabled(loading || busy)
+            }
+            if loading || busy { ProgressView() }
+            if let errorMessage {
+                Section {
+                    Text(errorMessage).foregroundStyle(KeyalaStyle.warning)
+                    Button("Refresh connections") { Task { await load() } }.disabled(loading || busy)
+                }
+            }
+        }
+        .scrollContentBackground(.hidden).background(KeyalaStyle.navy)
+        .localizedNavigationTitle("Provider usage connections").navigationBarTitleDisplayMode(.inline)
+        .task(id: store.contextGeneration) { await load() }
+        .refreshable { await load() }
+        .sheet(item: $addingKey) { provider in KeyEditorView(provider: provider, fixedProvider: true) }
+        .confirmationDialog("Enable usage tracking?", isPresented: Binding(
+            get: { consentKey != nil }, set: { if !$0 { consentKey = nil } }
+        ), titleVisibility: .visible) {
+            if let key = consentKey {
+                Button("Enable usage tracking for this key") {
+                    consentKey = nil
+                    run {
+                        try await store.enableUsageConnection(keyID: key.id)
+                        selectedKeyID = nil
+                    }
+                }
+            }
+        } message: {
+            Text("When you tap Sync, Keyala will send this saved key to its provider to read usage and store the latest reading.")
+        }
+        .confirmationDialog("Disconnect usage tracking?", isPresented: Binding(
+            get: { disconnecting != nil }, set: { if !$0 { disconnecting = nil } }
+        ), titleVisibility: .visible) {
+            if let connection = disconnecting {
+                Button("Disconnect usage tracking", role: .destructive) {
+                    disconnecting = nil
+                    run { try await store.disconnectUsageConnection(id: connection.id) }
+                }
+            }
+        } message: {
+            Text("This removes the imported reading from Keyala. Your key and provider account stay active.")
+        }
+        .onChange(of: store.contextGeneration) { _, _ in
+            selectedKeyID = nil
+            addingKey = nil
+            consentKey = nil
+            disconnecting = nil
+            errorMessage = nil
+            dismiss()
+        }
+    }
+
+    private func load() async {
+        guard !loading, !busy else { return }
+        let generation = store.contextGeneration
+        loading = true
+        errorMessage = nil
+        defer { if generation == store.contextGeneration { loading = false } }
+        if providers.isEmpty { await store.refresh() }
+        do { try await store.loadUsageConnections() }
+        catch {
+            guard !Task.isCancelled, generation == store.contextGeneration else { return }
+            errorMessage = error.localizedDescription
+        }
+    }
+
+    private func run(_ operation: @escaping () async throws -> Void) {
+        guard !busy else { return }
+        let generation = store.contextGeneration
+        busy = true
+        errorMessage = nil
+        Task {
+            defer { if generation == store.contextGeneration { busy = false } }
+            do { try await operation() }
+            catch {
+                guard generation == store.contextGeneration else { return }
+                errorMessage = error.localizedDescription
+            }
+        }
+    }
+}
+
+private struct UsageObservation: View {
+    let connection: UsageConnection
+    @Environment(\.locale) private var locale
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text(connection.vendor.title).font(.headline)
+            Text("\(connection.keyName) / ••••\(connection.keyLast4)").font(.subheadline)
+            Text(connection.scope == .key ? "Key scope" : "Whole account scope")
+                .font(.footnote).foregroundStyle(KeyalaStyle.muted)
+            if let snapshot = connection.latest {
+                LabeledContent("Provider source") {
+                    switch snapshot.source {
+                    case "openrouter:key": Text("OpenRouter key metadata")
+                    case "elevenlabs:subscription": Text("ElevenLabs subscription")
+                    default: Text(snapshot.source)
+                    }
+                }
+                LabeledContent("Last synced", value: snapshot.syncedAt.asDate)
+                if snapshot.isStale(at: .now) {
+                    Label("Reading is older than 24 hours", systemImage: "clock.badge.exclamationmark")
+                        .font(.footnote).foregroundStyle(KeyalaStyle.warning)
+                }
+                LabeledContent(snapshot.unit == .usd ? "Cumulative usage" : "Subscription usage",
+                               value: amount(snapshot.used, unit: snapshot.unit))
+                LabeledContent(snapshot.unit == .usd ? "Key spending limit" : "Character limit",
+                               value: amount(snapshot.limit, unit: snapshot.unit))
+                LabeledContent(snapshot.unit == .usd ? "Remaining key spending limit" : "Remaining characters",
+                               value: amount(snapshot.remaining, unit: snapshot.unit))
+                if let reset = snapshot.resetAt { LabeledContent("Next reset", value: reset.asDate) }
+            } else {
+                Text("No provider reading yet.").font(.footnote).foregroundStyle(KeyalaStyle.muted)
+            }
+        }
+    }
+
+    private func amount(_ value: Decimal?, unit: ProviderUsageSnapshot.Unit) -> String {
+        guard let value else { return localized("Unknown", locale: locale) }
+        switch unit {
+        case .usd:
+            return value.formatted(.currency(code: "USD").precision(.fractionLength(2...6)).locale(locale))
+        case .characters:
+            let count = value.formatted(.number.precision(.fractionLength(0)).locale(locale))
+            let template = localized("%@ characters", locale: locale)
+            return String(format: template, locale: locale, count)
+        }
     }
 }

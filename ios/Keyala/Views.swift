@@ -1096,6 +1096,13 @@ struct SettingsView: View {
                     Button("Don’t show this guide again") { hideRoutingGuide = true }
                 } else { Button("Show routing guide") { hideRoutingGuide = false } }
             }.task(id: store.contextGeneration) { await store.loadRoutingPreferences() }
+            if store.account != nil && !store.demoMode {
+                Section {
+                    NavigationLink {
+                        UsageConnectionsView()
+                    } label: { Label("Provider usage connections", systemImage: "link") }
+                }
+            }
             Section("Language") { LanguagePicker() }
             Section("Appearance") { AppearancePicker() }
             Section("Help & privacy") {
