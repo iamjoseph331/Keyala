@@ -102,9 +102,25 @@ pub static MODELS: &[Model] = &[
         long_out: 2_500_000,
         ..m("openrouter", "anthropic/claude-haiku-5.5", 100_000, 500_000)
     },
+    // Gemini (OpenAI-compatible endpoint), Standard tier, checked 2026-12-06 at https://ai.google.dev/gemini-api/docs/pricing.
+    // Output includes thinking. 3.6 Flash uses its 2027-01-01 price (the higher one). `verified: false` until gate G1
+    // (docs/keyala-for-agents.md §16) shows, per model, that `max_tokens` caps thinking + output and that
+    // `usage.completion_tokens` includes thinking. Agent grants never accept unverified models outside mock mode.
+    Model {
+        default_max: 8192,
+        max_cap: 8192,
+        verified: false,
+        ..m("gemini", "gemini-3.5-flash-lite", 300_000, 2_500_000)
+    },
+    Model {
+        default_max: 8192,
+        max_cap: 8192,
+        verified: false,
+        ..m("gemini", "gemini-3.6-flash", 1_500_000, 7_500_000)
+    },
 ];
 
-/// OpenRouter speaks the OpenAI chat-completions shape.
+/// OpenRouter and Gemini (its OpenAI-compatible endpoint) speak the OpenAI chat-completions shape.
 pub fn openai_shape(vendor: &str) -> bool {
     vendor != "anthropic"
 }
@@ -208,6 +224,17 @@ const OPENAI_KEYS: &[&str] = &[
     "n",
     "stream",
 ];
+/// Gemini ignores parameters it does not support without an error, so only these pass. No `max_completion_tokens`
+/// (one output cap only), `reasoning_effort`, `n`, `tools`, `response_format`, `service_tier` or `extra_body`.
+const GEMINI_KEYS: &[&str] = &[
+    "model",
+    "messages",
+    "max_tokens",
+    "temperature",
+    "top_p",
+    "stop",
+    "seed",
+];
 const ANTHROPIC_KEYS: &[&str] = &[
     "model",
     "messages",
@@ -285,10 +312,10 @@ pub fn validate(vendor: &str, body: &mut Value, allow_unpriced: bool) -> Result<
             "stream:true is not supported in v1",
         ));
     }
-    let allowed = if openai_shape(vendor) {
-        OPENAI_KEYS
-    } else {
-        ANTHROPIC_KEYS
+    let allowed = match vendor {
+        "anthropic" => ANTHROPIC_KEYS,
+        "gemini" => GEMINI_KEYS,
+        _ => OPENAI_KEYS,
     };
     if let Some(k) = obj.keys().find(|k| !allowed.contains(&k.as_str())) {
         return Err(unsupported_opt(k));
@@ -364,12 +391,12 @@ pub fn validate(vendor: &str, body: &mut Value, allow_unpriced: bool) -> Result<
         }
     };
     // messages
-    let roles: &[&str] = if openai_shape(vendor) {
-        &["user", "assistant", "system", "developer"]
-    } else {
-        &["user", "assistant"]
+    let roles: &[&str] = match vendor {
+        "anthropic" => &["user", "assistant"],
+        "gemini" => &["user", "assistant", "system"],
+        _ => &["user", "assistant", "system", "developer"],
     };
-    let msg_keys: &[&str] = if openai_shape(vendor) {
+    let msg_keys: &[&str] = if openai_shape(vendor) && vendor != "gemini" {
         &["role", "content", "name"]
     } else {
         &["role", "content"]
@@ -440,7 +467,10 @@ mod tests {
     /// Every direct model must map to an existing, verified OpenRouter entry; anything else maps to nothing (fail closed).
     #[test]
     fn every_direct_model_has_a_verified_openrouter_mapping_and_unknowns_have_none() {
-        for m in MODELS.iter().filter(|m| m.vendor != "openrouter") {
+        for m in MODELS
+            .iter()
+            .filter(|m| matches!(m.vendor, "openai" | "anthropic"))
+        {
             let slug = or_slug(m.vendor, m.name)
                 .unwrap_or_else(|| panic!("{} {} has no mapping", m.vendor, m.name));
             let om = lookup("openrouter", slug)

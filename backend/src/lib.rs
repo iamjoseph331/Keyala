@@ -1,4 +1,5 @@
 //! Keyala server: lets users lend an API key to apps, approving calls from their phone.
+mod agent;
 mod apns;
 mod apple;
 mod console;
@@ -475,6 +476,10 @@ pub fn router(state: AppState) -> Router {
         .route("/v1/anthropic/messages", post(proxy::anthropic))
         .route("/v1/anthropic/v1/messages", post(proxy::anthropic)) // official SDK: base_url + /v1/messages
         .route("/v1/openrouter/chat/completions", post(proxy::openrouter))
+        .route("/v1/gemini/chat/completions", post(proxy::gemini))
+        .route("/v1/agent/connect", post(agent::connect))
+        .route("/v1/agent/grant", get(agent::grant_info))
+        .route("/v1/agent/requests", get(agent::find_request))
         .route("/v1/requests/{id}", get(proxy::poll_request))
         .route("/v1/apps", post(create_app))
         .route("/v1/app", get(get_app))
@@ -1034,13 +1039,31 @@ pub async fn auth_grant(s: &AppState, h: &HeaderMap, x_api_key: bool) -> R<Grant
     let t = bearer(h, "keyala_grant_")
         .or_else(|| if x_api_key { xk() } else { None })
         .ok_or_else(unauthorized)?;
-    sqlx::query_as(&format!(
-        "{GRANT_SELECT} WHERE g.token_hash=? AND g.revoked_at IS NULL"
-    ))
-    .bind(hash_token(t))
-    .fetch_optional(&s.db)
-    .await?
-    .ok_or_else(unauthorized)
+    let g: GrantRow = sqlx::query_as(&format!("{GRANT_SELECT} WHERE g.token_hash=?"))
+        .bind(hash_token(t))
+        .fetch_optional(&s.db)
+        .await?
+        .ok_or_else(unauthorized)?;
+    // An agent is told why it must stop (and pair again). An app grant's policy expiry only means "ask again".
+    if g.kind == "agent" {
+        if g.revoked_at.is_some() {
+            return Err(api(
+                403,
+                "grant_revoked",
+                "this agent connection was revoked; pair again",
+            ));
+        }
+        if g.expires_at.as_deref().is_some_and(|e| e <= now().as_str()) {
+            return Err(api(
+                403,
+                "grant_expired",
+                "this agent connection expired; pair again",
+            ));
+        }
+    } else if g.revoked_at.is_some() {
+        return Err(unauthorized());
+    }
+    Ok(g)
 }
 
 // ---------- policy ----------
@@ -1183,7 +1206,7 @@ macro_rules! key_label_sql {
     };
 }
 
-pub const GRANT_SELECT: &str = concat!("SELECT g.id, g.user_id, g.app_id, g.vendor, COALESCE(g.billing_vendor, g.vendor) AS billing_vendor, g.mode, g.remaining_count, g.remaining_micro, g.alert_micro, g.expires_at, g.created_at, g.last_used_at, g.spent_micro, g.request_count, g.coupon_id, g.key_id, ", key_label_sql!("gk"), " AS key_json, a.name AS app_name, a.homepage AS app_homepage, a.icon_url AS app_icon_url, ", coupon_json_sql!(), " AS coupon_json FROM grants g JOIN apps a ON a.id=g.app_id LEFT JOIN keys gk ON gk.id=g.key_id LEFT JOIN coupons c ON c.id=g.coupon_id LEFT JOIN coupon_batches b ON b.id=c.batch_id");
+pub const GRANT_SELECT: &str = concat!("SELECT g.id, g.user_id, g.app_id, g.vendor, COALESCE(g.billing_vendor, g.vendor) AS billing_vendor, g.mode, g.remaining_count, g.remaining_micro, g.alert_micro, g.expires_at, g.created_at, g.last_used_at, g.spent_micro, g.request_count, g.coupon_id, g.key_id, g.kind, g.client_label, g.revoked_at, ", key_label_sql!("gk"), " AS key_json, a.name AS app_name, a.homepage AS app_homepage, a.icon_url AS app_icon_url, ", coupon_json_sql!(), " AS coupon_json FROM grants g JOIN apps a ON a.id=g.app_id LEFT JOIN keys gk ON gk.id=g.key_id LEFT JOIN coupons c ON c.id=g.coupon_id LEFT JOIN coupon_batches b ON b.id=c.batch_id");
 pub const REQUEST_SELECT: &str = concat!("SELECT r.id, r.grant_id, r.user_id, r.app_id, r.vendor, COALESCE(r.billing_vendor, r.vendor) AS billing_vendor, r.upstream_model, r.model, r.endpoint, r.status, r.estimated_micro, r.actual_micro, r.reserved_micro, r.reserved_count, r.policy_gen, r.payload, r.response, r.http_status, r.purged, r.created_at, r.decided_at, r.completed_at, r.coupon_id, r.key_id, r.key_version, r.input_tokens, r.output_tokens, ", key_label_sql!("rk"), " AS key_json, a.name AS app_name, a.homepage AS app_homepage, a.icon_url AS app_icon_url, ", coupon_json_sql!(), " AS coupon_json FROM requests r JOIN apps a ON a.id=r.app_id LEFT JOIN keys rk ON rk.id=r.key_id LEFT JOIN coupons c ON c.id=r.coupon_id LEFT JOIN coupon_batches b ON b.id=c.batch_id");
 
 pub fn app_json(id: &str, name: &str, homepage: &Option<String>, icon: &Option<String>) -> Value {
@@ -1210,6 +1233,11 @@ pub struct GrantRow {
     /// funding coupon (None = the user's own key); never changes after approval
     pub coupon_id: Option<String>,
     pub key_id: Option<String>,
+    /// `app` or `agent` (a local agent paired with POST /v1/agent/connect)
+    pub kind: String,
+    /// what the agent said it is when pairing; never verified
+    pub client_label: Option<String>,
+    pub revoked_at: Option<String>,
     key_json: Option<String>,
     app_name: String,
     app_homepage: Option<String>,
@@ -1225,6 +1253,9 @@ impl GrantRow {
     pub fn app_name_str(&self) -> &str {
         &self.app_name
     }
+    pub fn expires_at(&self) -> Option<&str> {
+        self.expires_at.as_deref()
+    }
     pub fn json(&self) -> Value {
         json!({"id": self.id, "app": app_json(&self.app_id, &self.app_name, &self.app_homepage, &self.app_icon_url),
                "vendor": self.vendor, "billing_vendor": self.billing_vendor,
@@ -1232,7 +1263,8 @@ impl GrantRow {
                "created_at": self.created_at, "last_used_at": self.last_used_at,
                "spent_usd": usd(self.spent_micro), "request_count": self.request_count,
                "coupon": coupon_value(&self.coupon_json),
-               "key_id": self.key_id, "key": coupon_value(&self.key_json)})
+               "key_id": self.key_id, "key": coupon_value(&self.key_json),
+               "kind": self.kind, "client_label": self.client_label})
     }
 }
 

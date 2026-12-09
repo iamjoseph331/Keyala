@@ -85,9 +85,11 @@ Policy   { "mode": "ask" | "count" | "budget" | "trust",
            "alert_usd_per_day": 1.00,     // mode=trust (optional elsewhere)
            "expires_at": null }
 App      { "id", "name", "homepage", "icon_url" }
-Grant    { "id", "app": App, "vendor": "openai"|"anthropic"|"openrouter", "policy": Policy,
+Grant    { "id", "app": App, "vendor": "openai"|"anthropic"|"openrouter"|"gemini", "policy": Policy,  // gemini: agent grants only
            "created_at", "last_used_at", "spent_usd", "request_count",
-           "key_id": null|"key_…", "key": KeyLabel|null }   // key_id null only for coupon grants
+           "key_id": null|"key_…", "key": KeyLabel|null,   // key_id null only for coupon grants
+           "kind": "app"|"agent",                          // agent = a local agent paired with POST /v1/agent/connect
+           "client_label": null|string }                   // what the agent said it is (self-reported, never verified)
 Request  { "id", "grant_id", "app": App, "vendor", "model", "endpoint",
            "status": "pending"|"approved"|"sending"|"denied"|"expired"|"completed"|"failed"|"uncertain",
            "estimated_usd", "actual_usd", "created_at", "decided_at", "completed_at",
@@ -136,6 +138,10 @@ KeyLabel { "id", "name", "vendor", "last4", "removed": bool }   // survives remo
 | GET | `/sdk/keyala.js` | none | the web SDK (`Keyala.connect({app, vendor})` dialog and `<keyala-connect>` button), served by each server and talking to the server it was loaded from; see sdk/web/README.md |
 | POST | `/v1/openai/chat/completions` | grant | OpenAI body passthrough; vendor response verbatim |
 | POST | `/v1/anthropic/messages` | grant | Anthropic body passthrough; vendor response verbatim |
+| POST | `/v1/gemini/chat/completions` | agent grant | OpenAI-shaped body for vendor `gemini`, sent to Gemini's OpenAI-compatible endpoint (fixed URL, key in `Authorization`). See § Keyala For Agents for the parameter and model allowlists |
+| POST | `/v1/agent/connect` | none (20/10 min per IP) | `{vendor: gemini\|openai\|openrouter, client_label}` (label 1-60 characters, no control characters; unknown fields 400) → `{connect_code, connect_url, connect_qr_url, expires_at, connect_secret}` (10 min). `connect_code` is `KY-` + **8** characters. Claim the grant with `GET /v1/connect/{code}` and `connect_secret`, as browser apps do |
+| GET | `/v1/agent/grant` | agent grant | `{grant_id, vendor, client_label, account, key: {id, name, last4, key_version}\|null, models: [string], limits: {max_pending, calls_per_10_min, max_input_bytes, max_estimated_usd}, expires_at}`. `account` is the masked email (`a***@example.com`) so the person at the terminal can check the binding before the token is saved. Nothing secret. An app grant gets 403 `not_agent_grant` |
+| GET | `/v1/agent/requests?idempotency_key=` | agent grant | `{request_id, status}` of this grant's request with that key (a `202` that never arrived), else 404. A 404 only means "not found now": never resubmit on it |
 | POST | `/v1/openrouter/chat/completions` | grant | OpenAI-shaped body for vendor `openrouter`; exact slugs from the allowlist only (`openai/gpt-4o-mini`, `anthropic/claude-haiku-5.5`, ...); OpenRouter's `models` fallback, `provider` routing and `plugins` are rejected (`unsupported_option`) because they change the price |
 | GET | `/v1/requests/{id}` | grant | `{status, response?}` |
 | GET | `/v1/app` | app secret | `{app_id, name, homepage, icon_url, allowed_origins, created_at}` |
@@ -194,7 +200,7 @@ Disable SDK retries or use this header; after `202`/`504` poll `GET /v1/requests
 | POST | `/v1/me/passkeys/register` | session, bound to the challenge from `register/options` (no second proof), `{challenge_id, credential_id, attestation_object, client_data_json, name?}` (base64url; `name` ≤ 60, default `Passkey`) → `Passkey {id, name, created_at, last_used_at}`. ES256 (P-256) only, else 400 `unsupported_passkey`; user verification required; `crossOrigin` must be absent or `false`; BS set without BE is invalid; attestation not checked. 400 `challenge_expired` / `passkey_rejected`, 409 `passkey_exists` / `too_many_passkeys` (10) |
 | GET | `/v1/me/passkeys` | session → `[Passkey]` |
 | DELETE | `/v1/me/passkeys/{id}` | session (owner only, else 404) → 204 |
-| GET | `/v1/providers` | no auth, CORS `*` → `[{id, name, logo_url: null, key_pattern_hint, capabilities, console_url}]` for exactly `openai`, `anthropic`, `openrouter`, `elevenlabs` (in this order); capabilities are fixed strings (`proxy`, `key_check`, `oauth`, `routing_target`, `usage_connection`). `elevenlabs` is usage-only: capabilities exactly `key_check`, `usage_connection`, no proxy/connect/grants/coupons/OAuth. No other vendor exists; an unknown `vendor` anywhere is 400 (and `elevenlabs` too wherever a proxy vendor is required) |
+| GET | `/v1/providers` | no auth, CORS `*` → `[{id, name, logo_url: null, key_pattern_hint, capabilities, console_url}]` for exactly `openai`, `anthropic`, `openrouter`, `elevenlabs`, `gemini` (in this order); capabilities are fixed strings (`proxy`, `key_check`, `oauth`, `routing_target`, `usage_connection`). `elevenlabs` is usage-only: capabilities exactly `key_check`, `usage_connection`, no proxy/connect/grants/coupons/OAuth. `gemini` (`proxy`, `key_check`) carries agent calls only: app connects, coupons, enrollment and usage filters refuse it. No other vendor exists; an unknown `vendor` anywhere is 400 (and `elevenlabs`/`gemini` too wherever an app's proxy vendor is required) |
 | GET | `/v1/me/keys` | `[Key]` — ACTIVE keys only, ordered vendor, created_at, id (removed keys survive only as `KeyLabel`s) |
 | POST | `/v1/me/keys` | `{vendor, api_key, name, purpose?, project?}` → **201** `Key` (key never returned). name 1-60, purpose ≤200, project ≤60 characters, no control characters, unknown fields 400. 400 `invalid_key` if the shape is wrong for the vendor (OpenAI `sk-…` not `sk-ant-`, Anthropic `sk-ant-…`; admin keys refused) or the provider's free model list answers 401. A 403 (restricted key) or an unreachable provider saves the key with `check.result` `unverified` / `unreachable`. 409 `too_many_keys` (20 active per vendor, 60 in total, 500 stored records including removed keys; the message says which). Mock: a key containing `KEYALA_MOCK_INVALID` is rejected, `KEYALA_MOCK_RESTRICTED` → 403 |
 | PATCH | `/v1/me/keys/{id}` | any of `{name, purpose, project}` (null clears purpose/project; name never null) → `Key`; empty body or unknown field 400 |
@@ -215,15 +221,17 @@ Foreign, unknown or removed ids are 404 `not_found` for every `/v1/me/keys/{id}�
 | DELETE | `/v1/me/statements/{id}` | ACT → 204, content wiped. Expired (90 days) or foreign = 404 |
 | PUT | `/v1/me/grants/{id}/key` | ACT `{key_id}` → `Grant`. Same billing vendor, owned, active (409 `key_vendor_mismatch`, 404); coupon grant 409 `coupon_grant_key`. Applies to every call not yet dispatched; a call already `sending` keeps the key it captured |
 | POST | `/v1/me/devices` | native (app-scoped) session; body is exactly one of `{apns_token}` or `{fcm_token}` -> 204. See § Push notifications |
-| GET | `/v1/me/connect/{code}` | preview `{app, vendor, billing_vendor, suggested_policy, expires_at, origin, requires_ask, coupon, keys: [Key]}` (`keys` = the user's active keys of the billing vendor, empty for coupon connects) (`origin` null for server apps; `requires_ask` is true when this user has no prior grant for this app) |
-| POST | `/v1/me/connect/{code}/approve` | `{policy, billing_vendor?, key_id?}` → `Grant`. `key_id` must be the user's active key of the billing vendor (404 / 409 `key_vendor_mismatch`); absent = their only key of that vendor (409 `key_required` if several, 409 `no_key` if none). A coupon connect takes no `key_id` (400) and needs no personal key |
+| GET | `/v1/me/connect/{code}` | preview `{app, vendor, billing_vendor, suggested_policy, expires_at, origin, requires_ask, coupon, keys: [Key], kind: "app"\|"agent", client_label}` (`keys` = the user's active keys of the billing vendor, empty for coupon connects) (`origin` null for server apps; `requires_ask` is true when this user has no prior grant for this app, and always for an agent). Codes are `KY-` + 4 (apps) or 8 (agents) characters |
+| POST | `/v1/me/connect/{code}/approve` | `{policy, billing_vendor?, key_id?}` → `Grant`. `key_id` must be the user's active key of the billing vendor (404 / 409 `key_vendor_mismatch`); absent = their only key of that vendor (409 `key_required` if several, 409 `no_key` if none). A coupon connect takes no `key_id` (400) and needs no personal key. Agent: any policy but `ask` is 400 `policy_locked`; the server sets `ask` ending 24 h after this approval |
 | POST | `/v1/me/connect/{code}/deny` | |
+
+Code lookups (`GET`, `approve`, `deny` above): 10 unknown codes per account per 10 minutes, then 429 `rate_limited` for every code, the right one included, until the window passes.
 | GET | `/v1/me/grants` | `[Grant]` |
-| PATCH | `/v1/me/grants/{id}` | `{policy}` → `Grant` |
+| PATCH | `/v1/me/grants/{id}` | `{policy}` → `Grant`. Agent grant: 400 `policy_locked` |
 | DELETE | `/v1/me/grants/{id}` | revoke |
 | GET | `/v1/me/requests?status=&limit=&before_id=` | `[Request]` without payload/response; newest first by created_at DESC,id DESC. Optional before_id is an exclusive cursor scoped to this user (foreign/missing ID: 404). |
 | GET | `/v1/me/requests/{id}` | full `Request` |
-| POST | `/v1/me/requests/{id}/approve` | `{policy?}` (omit = once) → `Request` |
+| POST | `/v1/me/requests/{id}/approve` | `{policy?}` (omit = once) → `Request`. Agent grant: `ask` is accepted and ignored, anything else 400 `policy_locked` |
 | POST | `/v1/me/requests/{id}/deny` | → `Request` |
 | GET | `/v1/me/events` | SSE: `request.created`, `request.updated`, `grant.updated` (data = object JSON) |
 
@@ -466,6 +474,36 @@ CONTRACT CHANGE (additive). An ordinary stored key can be opted in to show what 
 - **Management keys.** OpenRouter's key endpoint reports `is_management_key`/`is_provisioning_key`; such a key is refused as an ordinary key on create, rotate (400 `invalid_key`) and marked `invalid` on re-check, as well as on sync (422 `management_key_refused`).
 - **Safety.** Fixed URLs (a sync also honours the operator pause switch; key checks behave as before), no redirects, 10 s timeout, body ≤ 64 KB; no provider text, JSON or label is stored, logged or returned. Only the normalized snapshot is stored, sealed with the user's data key (AAD `usc|{connection_id}|{snapshot_id}`); `synced_at` and `key_version` are clear. The snapshot is written only if the connection exists and the key is active at the same `key_version` the call used, and is read only at the key's current version, so a disconnect, key removal or secret replacement during a sync cannot resurrect it. The 60 s gap is claimed atomically before the provider is asked, so syncs of one connection never overlap. One snapshot per connection, kept exactly **396 days** (a little over 13 months) from `synced_at` (the sweeper and reads). Removing a key deletes its connections; replacing its secret deletes the snapshot; account deletion and `docs/ops/replay-deletions.sh` remove both tables.
 - **Tests.** `backend/tests/flow.rs` (KEYALA-42 block) with `KEYALA_VENDOR_MOCK=1` canned answers selected by markers in the fake key; no external call.
+
+### Keyala For Agents (thin slice, migration `0023_agent.sql`)
+CONTRACT CHANGE (additive). A local agent (Claude Code through the `keyala-agent` MCP server) pairs without an app
+secret and submits calls through the ordinary proxy; the phone approves each one. Design and the parts not built yet:
+`docs/keyala-for-agents.md`.
+- **Pairing.** `POST /v1/agent/connect` creates a `kind=agent` code (`KY-` + 8 characters, 10 min) for the built-in
+  app `app_local_agent` ("Local agent", no owner, no usable secret). The phone reviews it like an app connect
+  (`kind`, `client_label` in the preview) and approves with a key of that vendor. Agents are never routed through
+  OpenRouter and never use coupons. The agent claims the token once with `connect_secret`, then shows the binding
+  from `GET /v1/agent/grant`.
+- **Grant.** Policy `ask`, locked (`PATCH`, approve-with-policy: 400 `policy_locked`), `expires_at` 24 h after the
+  approval. Unlike an app grant, where an expired policy only means "ask again", an agent grant really ends:
+  proxy and `/v1/agent/*` answer 403 `grant_expired` (or 403 `grant_revoked` after a revoke), and a call
+  approved after the expiry is not sent (`denied`, reservation refunded), checked in the statement that claims the send.
+- **Calls.** Vendors `gemini`, `openai`, `openrouter` (OpenAI chat-completions shape). Fixed limits, checked before
+  anything is stored: `Idempotency-Key` required (400 `idempotency_key_required`), request JSON ≤ 32 KB after
+  normalization (400 `input_too_large`), estimate ≤ US$0.50 (400 `cost_over_limit`), 20 calls per grant per 10 min
+  (429 `rate_limited`, repeats included), at most 3 `pending` per grant (429 `too_many_pending`). An agent grant
+  never takes `KEYALA_PRICES_VERIFIED=1`: an unverified model is 400 `model_not_priced` except in mock mode.
+- **Gemini.** Upstream `POST https://generativelanguage.googleapis.com/v1beta/openai/chat/completions` with
+  `Authorization: Bearer`; key check `GET …/v1beta/openai/models`. Keys: 8-512 printable ASCII, not another vendor's
+  (`sk-`, `sk_`); no prefix is assumed. Body keys allowed: `model, messages, max_tokens, temperature, top_p, stop,
+  seed`; roles `user, assistant, system`; message keys `role, content` (text only). Models `gemini-3.5-flash-lite`
+  ($0.30 / $2.50 per 1M) and `gemini-3.6-flash` ($1.50 / $7.50, its 2027 price), output cap and default 8192
+  (thinking included). Both are `verified: false` until gate G1 confirms per model that `max_tokens` caps thinking
+  plus output and that `usage.completion_tokens` includes thinking; until then Gemini calls work only in mock mode.
+- **Not in this slice** (see the design): key-version binding (`409 key_changed`), push throttling and generic agent
+  push text, `sending_at` sweeper, streamed 1 MB response cap, `estimate_log`, `price_version` on requests, counters
+  and the other Logs Phase 1 fields, app UI for agent grants.
+- **Tests.** `backend/tests/flow.rs` (Keyala For Agents block), mock vendor only.
 
 ## Milestones
 - **M0** plan + contract (this file) — both agents ACK.

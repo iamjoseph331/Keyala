@@ -7846,7 +7846,7 @@ async fn ask_once(t: &T, tok: &str, text: &str) -> Value {
 }
 
 #[tokio::test]
-async fn providers_registry_lists_exactly_the_four_vendors() {
+async fn providers_registry_lists_exactly_the_five_vendors() {
     let t = T::new().await;
     let r =
         t.c.get(format!("{}/v1/providers", t.base))
@@ -7861,7 +7861,11 @@ async fn providers_registry_lists_exactly_the_four_vendors() {
         .iter()
         .map(|p| p["id"].as_str().unwrap())
         .collect();
-    assert_eq!(ids, ["openai", "anthropic", "openrouter", "elevenlabs"]);
+    assert_eq!(
+        ids,
+        ["openai", "anthropic", "openrouter", "elevenlabs", "gemini"]
+    );
+    assert_eq!(v[4]["capabilities"], json!(["proxy", "key_check"]));
     assert!(v[2]["capabilities"]
         .as_array()
         .unwrap()
@@ -10687,4 +10691,393 @@ async fn inbox_summary_counts_only_this_owners_unexpired_pending_requests() {
         ),
         (401, "no-store")
     );
+}
+
+// ---------- Keyala For Agents (thin slice) ----------
+
+/// Pairs a local agent the way keyala-agent does: connect, the phone approves, the agent claims with connect_secret.
+async fn agent_pair(t: &T, vendor: &str) -> (String, String) {
+    let conn = json_of(
+        t.c.post(format!("{}/v1/agent/connect", t.base))
+            .json(&json!({"vendor": vendor, "client_label": "Claude Code (test)"}))
+            .send()
+            .await
+            .unwrap(),
+    )
+    .await;
+    let code = conn["connect_code"].as_str().unwrap();
+    let g = json_of(
+        t.user_post(&format!("/v1/me/connect/{code}/approve"), json!({}))
+            .await,
+    )
+    .await;
+    let p = json_of(
+        t.c.get(format!("{}/v1/connect/{code}", t.base))
+            .bearer_auth(conn["connect_secret"].as_str().unwrap())
+            .send()
+            .await
+            .unwrap(),
+    )
+    .await;
+    (
+        p["grant_token"].as_str().unwrap().to_string(),
+        g["id"].as_str().unwrap().to_string(),
+    )
+}
+
+async fn agent_call(t: &T, tok: &str, idem: Option<&str>, body: Value) -> Response {
+    let mut r =
+        t.c.post(format!("{}/v1/gemini/chat/completions", t.base))
+            .bearer_auth(tok)
+            .header("X-Keyala-Wait", "0");
+    if let Some(k) = idem {
+        r = r.header("Idempotency-Key", k);
+    }
+    r.json(&body).send().await.unwrap()
+}
+
+async fn error_type(r: Response) -> Value {
+    json_of(r).await["error"]["type"].clone()
+}
+
+fn gmsg() -> Value {
+    json!({"model": "gemini-3.6-flash", "messages": [{"role": "user", "content": "hi"}], "max_tokens": 100})
+}
+
+#[tokio::test]
+async fn agent_pairing_is_ask_only_limited_and_really_expires() {
+    let t = T::new().await;
+    // a Gemini key may have any shape except another provider's
+    assert_eq!(
+        t.set_key("gemini", "sk-proj-not-gemini00").await.status(),
+        400
+    );
+    assert_eq!(
+        t.set_key("gemini", "AIzaTEST-gemini-KEY1234")
+            .await
+            .status(),
+        201
+    );
+    // apps cannot connect to Gemini; agents only to OpenAI-shaped vendors, and must name themselves
+    let app = json_of(
+        t.c.post(format!("{}/v1/apps", t.base))
+            .json(&json!({"name": "Demo"}))
+            .send()
+            .await
+            .unwrap(),
+    )
+    .await;
+    let r =
+        t.c.post(format!("{}/v1/connect", t.base))
+            .bearer_auth(app["app_secret"].as_str().unwrap())
+            .json(&json!({"vendor": "gemini"}))
+            .send()
+            .await
+            .unwrap();
+    assert_eq!(r.status(), 400);
+    for b in [
+        json!({"vendor": "anthropic", "client_label": "x"}),
+        json!({"vendor": "gemini", "client_label": " "}),
+    ] {
+        let r =
+            t.c.post(format!("{}/v1/agent/connect", t.base))
+                .json(&b)
+                .send()
+                .await
+                .unwrap();
+        assert_eq!(r.status(), 400);
+    }
+
+    let conn = json_of(
+        t.c.post(format!("{}/v1/agent/connect", t.base))
+            .json(&json!({"vendor": "gemini", "client_label": "Claude Code (test)"}))
+            .send()
+            .await
+            .unwrap(),
+    )
+    .await;
+    let code = conn["connect_code"].as_str().unwrap().to_string();
+    assert_eq!(code.len(), 11, "agent codes are KY- plus 8 characters");
+    let cs = conn["connect_secret"].as_str().unwrap().to_string();
+    let page =
+        t.c.get(format!("{}/connect/{code}", t.base))
+            .send()
+            .await
+            .unwrap();
+    assert_eq!(page.status(), 200);
+    let prev = t.user_get(&format!("/v1/me/connect/{code}")).await;
+    assert_eq!(
+        [
+            &prev["kind"],
+            &prev["client_label"],
+            &prev["requires_ask"],
+            &prev["app"]["name"],
+            &prev["billing_vendor"]
+        ],
+        [
+            &json!("agent"),
+            &json!("Claude Code (test)"),
+            &json!(true),
+            &json!("Local agent"),
+            &json!("gemini")
+        ]
+    );
+    // the phone can never widen an agent's policy
+    let r = t
+        .user_post(
+            &format!("/v1/me/connect/{code}/approve"),
+            json!({"policy": {"mode": "trust"}}),
+        )
+        .await;
+    assert_eq!(error_type(r).await, "policy_locked");
+    let g = json_of(
+        t.user_post(
+            &format!("/v1/me/connect/{code}/approve"),
+            json!({"policy": {"mode": "ask"}}),
+        )
+        .await,
+    )
+    .await;
+    assert_eq!(
+        (&g["kind"], &g["policy"]["mode"]),
+        (&json!("agent"), &json!("ask"))
+    );
+    let exp = g["policy"]["expires_at"].as_str().unwrap().to_string();
+    assert!(
+        exp > keyala_server::after(23 * 3600) && exp <= keyala_server::after(24 * 3600),
+        "{exp}"
+    );
+    let gid = g["id"].as_str().unwrap().to_string();
+    let r =
+        t.c.patch(format!("{}/v1/me/grants/{gid}", t.base))
+            .bearer_auth(&t.sess)
+            .json(&json!({"policy": {"mode": "ask"}}))
+            .send()
+            .await
+            .unwrap();
+    assert_eq!(error_type(r).await, "policy_locked");
+    let tok = json_of(
+        t.c.get(format!("{}/v1/connect/{code}", t.base))
+            .bearer_auth(&cs)
+            .send()
+            .await
+            .unwrap(),
+    )
+    .await["grant_token"]
+        .as_str()
+        .unwrap()
+        .to_string();
+
+    // what the adapter shows before saving the token: nothing secret
+    let info = json_of(
+        t.c.get(format!("{}/v1/agent/grant", t.base))
+            .bearer_auth(&tok)
+            .send()
+            .await
+            .unwrap(),
+    )
+    .await;
+    assert_eq!(
+        [
+            &info["vendor"],
+            &info["account"],
+            &info["key"]["last4"],
+            &info["key"]["key_version"],
+            &info["expires_at"]
+        ],
+        [
+            &json!("gemini"),
+            &json!("a***@b.co"),
+            &json!("1234"),
+            &json!(1),
+            &json!(exp)
+        ]
+    );
+    assert_eq!(
+        info["models"],
+        json!(["gemini-3.5-flash-lite", "gemini-3.6-flash"])
+    );
+    assert_eq!(info["limits"]["max_pending"], 3);
+
+    // every call needs an Idempotency-Key and waits for the phone
+    assert_eq!(
+        error_type(agent_call(&t, &tok, None, gmsg()).await).await,
+        "idempotency_key_required"
+    );
+    assert_eq!(agent_call(&t, &tok, Some("k1"), gmsg()).await.status(), 202);
+    let id = t.pending().await;
+    let r = t
+        .user_post(
+            &format!("/v1/me/requests/{id}/approve"),
+            json!({"policy": {"mode": "count", "remaining_count": 5}}),
+        )
+        .await;
+    assert_eq!(error_type(r).await, "policy_locked");
+    // `ask` is accepted and ignored; the call goes out with the bound key to Gemini's fixed URL
+    t.user_post(
+        &format!("/v1/me/requests/{id}/approve"),
+        json!({"policy": {"mode": "ask"}}),
+    )
+    .await;
+    let done = t.wait_status(&id, "completed").await;
+    assert_eq!(done["response"]["mock_key_last4"], "1234");
+    assert_eq!(
+        done["response"]["mock_url"],
+        "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions"
+    );
+    let grants = t.user_get("/v1/me/grants").await;
+    let mine = grants
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|g| g["id"] == gid)
+        .unwrap();
+    assert_eq!(
+        mine["policy"]["expires_at"],
+        json!(exp),
+        "approval kept the expiry"
+    );
+
+    // a lost 202 is found by its key; a repeat returns the result and sends nothing
+    let f = json_of(
+        t.c.get(format!("{}/v1/agent/requests?idempotency_key=k1", t.base))
+            .bearer_auth(&tok)
+            .send()
+            .await
+            .unwrap(),
+    )
+    .await;
+    assert_eq!(
+        (&f["request_id"], &f["status"]),
+        (&json!(id), &json!("completed"))
+    );
+    let r =
+        t.c.get(format!("{}/v1/agent/requests?idempotency_key=nope", t.base))
+            .bearer_auth(&tok)
+            .send()
+            .await
+            .unwrap();
+    assert_eq!(r.status(), 404);
+    assert_eq!(agent_call(&t, &tok, Some("k1"), gmsg()).await.status(), 200);
+
+    // fixed limits: output cap, Gemini's own allowlist, input size
+    let mut big = gmsg();
+    big["max_tokens"] = 9000.into();
+    assert_eq!(
+        error_type(agent_call(&t, &tok, Some("k2"), big).await).await,
+        "max_tokens_too_large"
+    );
+    let mut opt = gmsg();
+    opt["max_completion_tokens"] = 10.into();
+    assert_eq!(
+        error_type(agent_call(&t, &tok, Some("k3"), opt).await).await,
+        "unsupported_option"
+    );
+    let mut long = gmsg();
+    long["messages"][0]["content"] = "x".repeat(33_000).into();
+    assert_eq!(
+        error_type(agent_call(&t, &tok, Some("k4"), long).await).await,
+        "input_too_large"
+    );
+    for k in ["p1", "p2", "p3"] {
+        assert_eq!(agent_call(&t, &tok, Some(k), gmsg()).await.status(), 202);
+    }
+    let r = agent_call(&t, &tok, Some("p4"), gmsg()).await;
+    assert_eq!(r.status(), 429);
+    assert_eq!(error_type(r).await, "too_many_pending");
+
+    // expiry is real for agents: nothing approved after it is sent, and the agent is told to pair again
+    sqlx::query("UPDATE grants SET expires_at=? WHERE id=?")
+        .bind(keyala_server::after(-1))
+        .bind(&gid)
+        .execute(&t.state.db)
+        .await
+        .unwrap();
+    let pid = t.pending().await;
+    t.user_post(&format!("/v1/me/requests/{pid}/approve"), json!({}))
+        .await;
+    t.wait_status(&pid, "denied").await;
+    assert_eq!(
+        error_type(agent_call(&t, &tok, Some("p5"), gmsg()).await).await,
+        "grant_expired"
+    );
+    let r =
+        t.c.delete(format!("{}/v1/me/grants/{gid}", t.base))
+            .bearer_auth(&t.sess)
+            .send()
+            .await
+            .unwrap();
+    assert_eq!(r.status(), 204);
+    let r =
+        t.c.get(format!("{}/v1/agent/grant", t.base))
+            .bearer_auth(&tok)
+            .send()
+            .await
+            .unwrap();
+    assert_eq!(error_type(r).await, "grant_revoked");
+}
+
+#[tokio::test]
+async fn connect_code_guessing_is_limited_per_account() {
+    let t = T::new().await;
+    let conn = json_of(
+        t.c.post(format!("{}/v1/agent/connect", t.base))
+            .json(&json!({"vendor": "openai", "client_label": "x"}))
+            .send()
+            .await
+            .unwrap(),
+    )
+    .await;
+    let code = conn["connect_code"].as_str().unwrap();
+    for i in 0..10 {
+        let r = t
+            .user_get_raw(&format!("/v1/me/connect/KY-GUESS{i:03}"))
+            .await;
+        assert_eq!(r.status(), 404);
+    }
+    // checked before the lookup: past the limit even the right code is refused
+    let r = t.user_get_raw(&format!("/v1/me/connect/{code}")).await;
+    assert_eq!(r.status(), 429);
+}
+
+#[tokio::test]
+async fn agent_grants_ignore_the_prices_verified_override() {
+    let (base, c, state) = serve(Config {
+        vendor_mock: false,
+        prices_verified: true,
+        ..test_cfg()
+    })
+    .await;
+    let sess = json_of(
+        c.post(format!("{base}/v1/auth/dev"))
+            .json(&json!({"email": "a@b.co"}))
+            .send()
+            .await
+            .unwrap(),
+    )
+    .await["session_token"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let t = T {
+        base,
+        c,
+        sess,
+        state,
+    };
+    // stored directly: adding a key outside mock mode would ask the real provider
+    let uid: String = sqlx::query_scalar("SELECT id FROM users WHERE email='a@b.co'")
+        .fetch_one(&t.state.db)
+        .await
+        .unwrap();
+    let (ct, n) = keyala_server::encrypt(
+        &[7u8; 32],
+        &keyala_server::key_aad(&uid, "gemini", "key_g"),
+        "AIzaTEST-gemini-KEY1234",
+    );
+    sqlx::query("INSERT INTO keys (id,user_id,vendor,name,last4,ciphertext,nonce,created_at,updated_at,secret_updated_at) VALUES ('key_g',?,'gemini','g','1234',?,?,'t','t','t')")
+        .bind(&uid).bind(ct).bind(n).execute(&t.state.db).await.unwrap();
+    let (tok, _) = agent_pair(&t, "gemini").await;
+    let r = agent_call(&t, &tok, Some("k"), gmsg()).await;
+    assert_eq!(error_type(r).await, "model_not_priced");
 }

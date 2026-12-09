@@ -13,8 +13,8 @@ const MAX_ROWS: i64 = 500;
 // ---------- provider registry ----------
 
 /// (id, name, key pattern hint, capabilities, console URL). Only `proxy` vendors may carry calls; ElevenLabs is
-/// storable and usage-only (see `storable_ok`).
-const PROVIDERS: [(&str, &str, &str, &[&str], &str); 4] = [
+/// storable and usage-only (see `storable_ok`); Gemini carries agent calls only (`agent.rs`).
+const PROVIDERS: [(&str, &str, &str, &[&str], &str); 5] = [
     (
         "openai",
         "OpenAI",
@@ -49,6 +49,13 @@ const PROVIDERS: [(&str, &str, &str, &[&str], &str); 4] = [
         &["key_check", "usage_connection"],
         "https://elevenlabs.io/app/settings/api-keys",
     ),
+    (
+        "gemini",
+        "Google Gemini",
+        "Gemini API key",
+        &["proxy", "key_check"],
+        "https://aistudio.google.com/apikey",
+    ),
 ];
 
 pub fn provider_name(vendor: &str) -> &str {
@@ -77,6 +84,7 @@ pub fn endpoint(vendor: &str) -> &'static str {
         "openai" => "https://api.openai.com/v1/models",
         "openrouter" => "https://openrouter.ai/api/v1/key",
         "elevenlabs" => "https://api.elevenlabs.io/v1/user/subscription",
+        "gemini" => "https://generativelanguage.googleapis.com/v1beta/openai/models",
         _ => "https://api.anthropic.com/v1/models",
     }
 }
@@ -143,10 +151,10 @@ impl KeyCheck {
     }
 }
 
-/// Vendors whose key may be stored: the proxy vendors plus usage-only ElevenLabs. Every other caller of
-/// `vendor_ok` (connect, grants, coupons, enroll, usage filters) keeps rejecting ElevenLabs.
+/// Vendors whose key may be stored: the proxy vendors, Gemini (agent grants only, see `agent.rs`) and usage-only
+/// ElevenLabs. Every other caller of `vendor_ok` (connect, grants, coupons, enroll, usage filters) keeps rejecting both.
 pub fn storable_ok(v: &str) -> R<()> {
-    if v == "elevenlabs" {
+    if matches!(v, "elevenlabs" | "gemini") {
         Ok(())
     } else {
         vendor_ok(v)
@@ -169,6 +177,8 @@ fn shape_check_storable(vendor: &str, raw: &str) -> R<String> {
         }
         "openrouter" => key.starts_with("sk-or-"),
         "elevenlabs" => !key.starts_with("sk-"), // OpenAI/Anthropic/OpenRouter keys use a hyphen; ElevenLabs sk_
+        // Google publishes no key prefix (new keys are auth keys since 2026-05-28): only refuse other vendors' keys
+        "gemini" => !key.starts_with("sk-") && !key.starts_with("sk_"),
         _ => key.starts_with("sk-ant-") && !key.starts_with("sk-ant-admin"),
     };
     if !shape {
@@ -176,6 +186,7 @@ fn shape_check_storable(vendor: &str, raw: &str) -> R<String> {
             "openai" => "This is not an OpenAI API key. It starts with sk-proj- or sk- (admin keys are not accepted).",
             "openrouter" => "This is not an OpenRouter API key. It starts with sk-or-.",
             "elevenlabs" => "This is not an ElevenLabs API key. It starts with sk_.",
+            "gemini" => "This is not a Gemini API key (it looks like another provider's key).",
             _ => "This is not an Anthropic API key. It starts with sk-ant-api (admin keys are not accepted).",
         };
         return Err(api(400, "invalid_key", msg));

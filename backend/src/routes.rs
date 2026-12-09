@@ -52,19 +52,44 @@ pub fn rate_limit(
         .and_then(|v| v.rsplit(',').next())
         .map(|v| v.trim().to_string())
         .unwrap_or_else(|| peer.ip().to_string());
-    debug_assert!(window <= MAX_RATE_WINDOW, "raise MAX_RATE_WINDOW");
-    let mut l = s.app_limits.lock().unwrap();
-    let hits = l.entry(format!("{bucket}:{ip}")).or_default();
-    hits.retain(|t| t.elapsed() < Duration::from_secs(window));
-    if hits.len() >= max {
+    limit_key(
+        s,
+        &format!("{bucket}:{ip}"),
+        max,
+        window,
+        &format!("{what} from this address"),
+    )
+}
+
+/// Same sliding window for any key (a grant, an account): counts this hit, `429 rate_limited` past `max`.
+pub fn limit_key(s: &AppState, key: &str, max: usize, window: u64, what: &str) -> R<()> {
+    if limited(s, key, max, window) {
         return Err(api(
             429,
             "rate_limited",
-            format!("too many {what} from this address; try again later"),
+            format!("too many {what}; try again later"),
         ));
     }
-    hits.push(Instant::now());
+    note_hit(s, key);
     Ok(())
+}
+
+/// Whether `key` already has `max` hits inside `window` (this call is not counted).
+pub fn limited(s: &AppState, key: &str, max: usize, window: u64) -> bool {
+    debug_assert!(window <= MAX_RATE_WINDOW, "raise MAX_RATE_WINDOW");
+    let mut l = s.app_limits.lock().unwrap();
+    let hits = l.entry(key.to_string()).or_default();
+    hits.retain(|t| t.elapsed() < Duration::from_secs(window));
+    hits.len() >= max
+}
+
+pub fn note_hit(s: &AppState, key: &str) {
+    s.app_limits
+        .lock()
+        .unwrap()
+        .entry(key.to_string())
+        .or_default()
+        .push(Instant::now());
 }
 
 #[derive(Deserialize)]
@@ -294,8 +319,9 @@ pub fn sponsored_ask_only() -> ApiError {
     crate::coupons::e_policy()
 }
 
+/// `KY-` + 4 characters (apps), or + 8 (agents: a guessed agent code would bind someone's agent to the guesser's key).
 pub fn connect_code_ok(code: &str) -> bool {
-    code.len() == 7
+    (code.len() == 7 || code.len() == 11)
         && code.starts_with("KY-")
         && code[3..].bytes().all(|c| CODE_ALPHABET.contains(&c))
 }
@@ -633,6 +659,8 @@ pub async fn add_device(State(s): State<AppState>, h: HeaderMap, J(b): J<Device>
 
 #[derive(sqlx::FromRow)]
 struct ConnectRow {
+    kind: String,
+    client_label: Option<String>,
     app_id: String,
     vendor: String,
     suggested_policy: String,
@@ -644,9 +672,29 @@ struct ConnectRow {
     app_icon_url: Option<String>,
 }
 
-async fn pending_connect(s: &AppState, code: &str) -> R<ConnectRow> {
-    let c: ConnectRow = sqlx::query_as("SELECT c.app_id, c.vendor, c.suggested_policy, c.expires_at, c.origin, c.coupon_batch_id, a.name AS app_name, a.homepage AS app_homepage, a.icon_url AS app_icon_url FROM connect_codes c JOIN apps a ON a.id=c.app_id WHERE c.code=? AND c.status='pending'")
-        .bind(code).fetch_optional(&s.db).await?.ok_or_else(|| not_found("connect code"))?;
+/// Unknown codes an account may try per 10 minutes (code guessing; checked before the lookup, so a right guess
+/// after the limit is refused too).
+const CODE_MISSES: usize = 10;
+
+fn code_guard(s: &AppState, user: &str) -> R<()> {
+    if limited(s, &format!("code_miss:{user}"), CODE_MISSES, 600) {
+        return Err(api(
+            429,
+            "rate_limited",
+            "too many unknown connect codes; try again later",
+        ));
+    }
+    Ok(())
+}
+
+async fn pending_connect(s: &AppState, user: &str, code: &str) -> R<ConnectRow> {
+    code_guard(s, user)?;
+    let c: Option<ConnectRow> = sqlx::query_as("SELECT c.kind, c.client_label, c.app_id, c.vendor, c.suggested_policy, c.expires_at, c.origin, c.coupon_batch_id, a.name AS app_name, a.homepage AS app_homepage, a.icon_url AS app_icon_url FROM connect_codes c JOIN apps a ON a.id=c.app_id WHERE c.code=? AND c.status='pending'")
+        .bind(code).fetch_optional(&s.db).await?;
+    let c = c.ok_or_else(|| {
+        note_hit(s, &format!("code_miss:{user}"));
+        not_found("connect code")
+    })?;
     if c.expires_at.as_str() <= now().as_str() {
         return Err(api(410, "expired", "connect code expired"));
     }
@@ -708,9 +756,11 @@ pub async fn preview_connect(
     Path(code): Path<String>,
 ) -> R<Json<Value>> {
     let u = auth_session(&s, &h).await?;
-    let c = pending_connect(&s, &code).await?;
+    let c = pending_connect(&s, &u, &code).await?;
     let sponsored = c.coupon_batch_id.is_some();
-    let billing = if sponsored {
+    let agent = c.kind == "agent";
+    // agent grants are never routed through OpenRouter: the phone approves calls to the provider the agent named
+    let billing = if sponsored || agent {
         c.vendor.clone()
     } else {
         billing_for(&s, &u, &c.vendor).await?
@@ -736,7 +786,8 @@ pub async fn preview_connect(
         .execute(&s.db)
         .await?;
     Ok(Json(
-        json!({"app": app_json(&c.app_id, &c.app_name, &c.app_homepage, &c.app_icon_url), "vendor": c.vendor, "billing_vendor": billing, "suggested_policy": sp, "expires_at": c.expires_at, "origin": c.origin, "requires_ask": sponsored || !has_prior_grant, "coupon": coupon, "keys": keys}),
+        json!({"app": app_json(&c.app_id, &c.app_name, &c.app_homepage, &c.app_icon_url), "vendor": c.vendor, "billing_vendor": billing, "suggested_policy": sp, "expires_at": c.expires_at, "origin": c.origin, "requires_ask": sponsored || agent || !has_prior_grant, "coupon": coupon, "keys": keys,
+               "kind": c.kind, "client_label": c.client_label}),
     ))
 }
 
@@ -756,19 +807,29 @@ pub async fn approve_connect(
     J(b): J<ApproveConnect>,
 ) -> R<Json<Value>> {
     let u = auth_session(&s, &h).await?;
-    let c = pending_connect(&s, &code).await?;
+    let c = pending_connect(&s, &u, &code).await?;
+    let agent = c.kind == "agent";
     let p = match b.policy {
         Some(p) => p.parse()?,
         None => serde_json::from_str::<PolicyIn>(&c.suggested_policy)
             .map_err(|_| bad("bad suggested policy"))?
             .parse()?,
     };
+    // agent: always ask, and the connection ends 24 h after this approval (set here, never by the client)
+    let p = if agent {
+        if p.mode != "ask" {
+            return Err(crate::agent::policy_locked());
+        }
+        crate::agent::policy()
+    } else {
+        p
+    };
     let sponsored = c.coupon_batch_id.clone();
     if sponsored.is_some() && p.mode != "ask" {
         return Err(sponsored_ask_only());
     }
-    // a coupon is its own funding: never the user's key, never OpenRouter routing
-    let billing = if sponsored.is_some() {
+    // a coupon is its own funding: never the user's key, never OpenRouter routing. Agents are never routed either.
+    let billing = if sponsored.is_some() || agent {
         c.vendor.clone()
     } else {
         billing_for(&s, &u, &c.vendor).await?
@@ -843,7 +904,7 @@ pub async fn approve_connect(
             return Err(not_found("key"));
         }
     }
-    sqlx::query("INSERT INTO grants (id,user_id,app_id,vendor,mode,created_at,country,billing_vendor,coupon_id,key_id) VALUES (?,?,?,?,'ask',?,?,?,?,?)").bind(&gid).bind(&u).bind(&c.app_id).bind(&c.vendor).bind(now()).bind(country(&s, &h)).bind(frozen).bind(&coupon_id).bind(&key_id).execute(&mut *tx).await?;
+    sqlx::query("INSERT INTO grants (id,user_id,app_id,vendor,mode,created_at,country,billing_vendor,coupon_id,key_id,kind,client_label) VALUES (?,?,?,?,'ask',?,?,?,?,?,?,?)").bind(&gid).bind(&u).bind(&c.app_id).bind(&c.vendor).bind(now()).bind(country(&s, &h)).bind(frozen).bind(&coupon_id).bind(&key_id).bind(&c.kind).bind(&c.client_label).execute(&mut *tx).await?;
     set_policy(&mut tx, &gid, &p).await?;
     tx.commit().await?;
     if coupon_id.is_some() {
@@ -954,13 +1015,15 @@ pub async fn deny_connect(
     h: HeaderMap,
     Path(code): Path<String>,
 ) -> R<StatusCode> {
-    auth_session(&s, &h).await?;
+    let u = auth_session(&s, &h).await?;
+    code_guard(&s, &u)?;
     let r =
         sqlx::query("UPDATE connect_codes SET status='denied' WHERE code=? AND status='pending'")
             .bind(&code)
             .execute(&s.db)
             .await?;
     if r.rows_affected() != 1 {
+        note_hit(&s, &format!("code_miss:{u}"));
         return Err(not_found("connect code"));
     }
     Ok(StatusCode::NO_CONTENT)
@@ -1161,6 +1224,9 @@ pub async fn patch_grant(
 ) -> R<Json<Value>> {
     let u = auth_level(&s, &h, ACT).await?;
     let g = grant_for_user(&s, &u, &id).await?;
+    if g.kind == "agent" {
+        return Err(crate::agent::policy_locked());
+    }
     let p = b.policy.parse()?;
     if g.coupon_id.is_some() && p.mode != "ask" {
         return Err(sponsored_ask_only());
