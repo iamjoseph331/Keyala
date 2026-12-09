@@ -34,7 +34,10 @@ import WidgetKit
     @Published private(set) var isConnectingOpenRouter = false
     @Published var showError = false
     @Published var errorMessage = ""
-    @Published var infoMessage: String?
+    @Published var infoMessage: String? { didSet { infoArea = nil } }
+    @Published var infoArea: NoticeArea?
+    @Published var successNotice: SuccessNotice?
+    @Published var pendingKeyProvider: Provider?
     @Published var pendingConnectCode: String?
     @Published var pendingWebLoginID: String?
     private var pendingWebLoginOrigin: String?
@@ -165,7 +168,7 @@ import WidgetKit
             _ = try await api.registerPasskey(PasskeyProof(challengeID: challenge.challengeID, credential: credential))
             guard generation == contextGeneration else { return false }
             await loadPasskeys()
-            infoMessage = localized("Passkey added. You can now use it to sign in to this Keyala account.")
+            showSuccess("Passkey added.")
             return true
         } catch { if generation == contextGeneration { reportAuthenticationError(error) }; return false }
     }
@@ -257,6 +260,14 @@ import WidgetKit
         }
         catch { if generation == contextGeneration { reportAuthenticationError(error) } }
     }
+    func showSuccess(_ message: String) {
+        successNotice = SuccessNotice(message: localized(message))
+    }
+    func showPersistent(_ message: String, area: NoticeArea) {
+        infoMessage = localized(message)
+        infoArea = area
+    }
+
     func signOut(preservePendingCoupon: Bool = false) {
         providerBrowser.cancel()
         passkeyAuthorization.cancel()
@@ -265,6 +276,10 @@ import WidgetKit
         approvalAuthentication?.invalidate()
         approvalAuthentication = nil
         contextGeneration += 1
+        successNotice = nil
+        pendingKeyProvider = nil
+        infoMessage = nil
+        infoArea = nil
         widgetRefresh.invalidate()
         WidgetSnapshotCache.clear(WidgetSnapshotCache.file)
         WidgetCenter.shared.reloadAllTimelines()
@@ -292,7 +307,7 @@ import WidgetKit
             try await api.logout()
             guard generation == contextGeneration else { return }
             signOut()
-            infoMessage = localized("Signed out on this iPhone. Other devices and app permissions are unchanged.")
+            showSuccess("Signed out.")
         } catch {
             guard generation == contextGeneration else { return }
             if case APIError.unauthorized = error { signOut() }
@@ -307,7 +322,7 @@ import WidgetKit
         do {
             try await api.revokeOtherSessions()
             guard generation == contextGeneration else { return }
-            infoMessage = localized("Other devices have been signed out. App permissions are unchanged.")
+            showSuccess("Other devices signed out.")
         } catch { if generation == contextGeneration { report(error) } }
     }
     func stopAllPermissions() async {
@@ -320,9 +335,9 @@ import WidgetKit
             guard generation == contextGeneration else { return }
             await refresh()
             guard generation == contextGeneration else { return }
-            infoMessage = localized(result.requestsInFlight > 0
-                ? "All app permissions stopped. A request already sent to a provider may still finish. Check Activity and provider usage."
-                : "All app permissions stopped. Your keys are still stored. Connect again before using an app.")
+            if result.requestsInFlight > 0 {
+                showPersistent("All app permissions stopped. A request already sent to a provider may still finish. Check Activity and provider usage.", area: .account)
+            } else { showSuccess("App permissions stopped.") }
         } catch { if generation == contextGeneration { report(error) } }
     }
     func deleteAccount(_ body: AccountDeletionRequest) async {
@@ -337,9 +352,9 @@ import WidgetKit
             signOut()
             pendingConnectCode = nil; pendingEnrollmentID = nil; pendingRequestID = nil; keySetupReturnCode = nil
             linkGeneration += 1
-            infoMessage = localized(result.appleRevoked == false
-                ? "Account deleted. You can also remove Keyala in iPhone Settings > Apple Account > Sign in with Apple."
-                : "Account deleted. Your provider accounts and subscriptions are unchanged.")
+            if result.appleRevoked == false {
+                showPersistent("Account deleted. You can also remove Keyala in iPhone Settings > Apple Account > Sign in with Apple.", area: .account)
+            } else { showSuccess("Account deleted.") }
         } catch { if generation == contextGeneration { report(error) } }
     }
     func useServer(_ value: String) {
@@ -464,7 +479,7 @@ import WidgetKit
             let detail = try await api.decide(id: request.id, approve: approve, policy: funding == nil ? policy : .once)
             guard generation == contextGeneration else { return }
             requests = RequestHistory.merging(existing: requests, incoming: [detail])
-            infoMessage = approve ? "Request approved." : "Request denied."
+            showSuccess(approve ? "Request approved." : "Request denied.")
             await refresh()
         } catch {
             guard generation == contextGeneration else { return }
@@ -650,7 +665,7 @@ import WidgetKit
         guard !value.isEmpty else { report(APIError.http(0, "Enter an API key.")); return false }
         if demoMode { infoMessage = "Sample data is offline. Turn it off in Developer options to save a key."; return false }
         let generation = contextGeneration; let api = client
-        do { let result = try await api.addKey(provider: provider, value: value, label: label, purpose: purpose, project: project); guard generation == contextGeneration else { return false }; keys.removeAll { $0.id == result.id }; keys.append(result); infoMessage = result.checked == false ? "Key saved. The provider could not verify it; check the key’s permissions if requests fail." : "Key saved. Apps receive permission to use it, never the key itself."; return true }
+        do { let result = try await api.addKey(provider: provider, value: value, label: label, purpose: purpose, project: project); guard generation == contextGeneration else { return false }; keys.removeAll { $0.id == result.id }; keys.append(result); if result.checked == false { showPersistent("Key saved. The provider could not verify it; check the key’s permissions if requests fail.", area: .keys) } else { showSuccess("Key saved.") }; return true }
         catch { if generation == contextGeneration { report(error) }; return false }
     }
     func connectOpenRouter(limitUSD: Double = 10) async {
@@ -683,7 +698,7 @@ import WidgetKit
             guard flow.confirmedKey(in: updated, expectedFlowID: authorization.flowID) != nil else {
                 throw APIError.http(0, "OpenRouter finished, but its saved key has since changed. Check Keys before trying again.")
             }
-            infoMessage = "OpenRouter connected. Requests use your OpenRouter balance."
+            showSuccess("OpenRouter connected.")
         } catch {
             let cancelled = error is CancellationError || (error as? ASWebAuthenticationSessionError)?.code == .canceledLogin
             let finalFlow: OpenRouterFlow?
@@ -694,9 +709,9 @@ import WidgetKit
                 if let updated = try? await api.keys(), generation == contextGeneration { keys = updated }
                 guard generation == contextGeneration else { return }
                 switch finalFlow?.status {
-                case "saved": infoMessage = "OpenRouter finished before the window closed. Check the connected provider in Keys."
-                case "cancelled", "expired", "failed": infoMessage = "OpenRouter connection closed. No retry was sent."
-                default: infoMessage = "Connection closed. Refresh Keys to check whether it finished before trying again."
+                case "saved": showSuccess("OpenRouter connected.")
+                case "cancelled", "expired", "failed": showPersistent("OpenRouter connection closed. No retry was sent.", area: .keys)
+                default: showPersistent("Connection closed. Refresh Keys to check whether it finished before trying again.", area: .keys)
                 }
                 return
             }
@@ -713,7 +728,7 @@ import WidgetKit
             usageConnectionRevision += 1
             usageConnectionLifecycleRevision += 1
             usageConnections.removeAll { $0.keyID == key.id }
-            infoMessage = "Key removed."
+            showSuccess("Key removed.")
         }
         catch { if generation == contextGeneration { report(error) } }
     }
@@ -723,7 +738,7 @@ import WidgetKit
         do {
             try await api.revoke(id: grant.id)
             guard generation == contextGeneration else { return false }
-            grants.removeAll { $0.id == grant.id }; infoMessage = localized("App disconnected.")
+            grants.removeAll { $0.id == grant.id }; showSuccess("App disconnected.")
             return true
         } catch { if generation == contextGeneration { report(error) }; return false }
     }
@@ -947,7 +962,7 @@ import WidgetKit
         let key = try await api.confirmEnrollment(id: enrollment.id)
         guard generation == contextGeneration, !Task.isCancelled else { throw CancellationError() }
         keys.removeAll { $0.id == key.id }; keys.append(key)
-        infoMessage = "\(key.provider.title) key saved. Connected apps never receive the key itself."
+        showSuccess("Key saved.")
     }
     func cancelEnrollment(id: String) async throws {
         guard !demoMode else { throw APIError.missingSession }
@@ -966,7 +981,7 @@ import WidgetKit
         do {
             try await api.connectDecision(code: code, approve: approve, policy: preview.coupon == nil ? policy : .once, billingVendor: preview.keyProvider, keyID: preview.coupon == nil ? keyID : nil)
             guard generation == contextGeneration else { return false }
-            infoMessage = approve ? "App connected." : "Connection denied."
+            showSuccess(approve ? "App connected." : "Connection denied.")
             await refresh()
             return generation == contextGeneration
         } catch {
@@ -979,9 +994,9 @@ import WidgetKit
         let center = UNUserNotificationCenter.current()
         do {
             let granted = try await center.requestAuthorization(options: [.alert, .badge, .sound])
-            guard granted else { infoMessage = "Notifications are off. Keyala refreshes requests whenever the app opens."; return }
+            guard granted else { showPersistent("Notifications are off. Keyala refreshes requests whenever the app opens.", area: .notifications); return }
             UIApplication.shared.registerForRemoteNotifications()
-            infoMessage = "Push registration requested. Foreground refresh remains available."
+            showSuccess("Notifications enabled.")
         } catch { report(error) }
     }
     func uploadDeviceToken(_ token: String) async {
@@ -1060,6 +1075,7 @@ final class APNSDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCen
 extension Notification.Name {
     static let keyalaAddFromComputer = Notification.Name("keyalaAddFromComputer")
     static let keyalaOpenKeys = Notification.Name("keyalaOpenKeys")
+    static let keyalaOpenSettings = Notification.Name("keyalaOpenSettings")
     static let keyalaConnectApp = Notification.Name("keyalaConnectApp")
     static let keyalaAPNSToken = Notification.Name("keyalaAPNSToken")
     static let keyalaAPNSError = Notification.Name("keyalaAPNSError")

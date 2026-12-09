@@ -346,3 +346,39 @@ and `app.sorevan.masterkey.widgets`, then refresh their provisioning profiles.
 On a signed build, add both widgets to the Home Screen, open the app to refresh,
 and verify the amounts, pending count, timestamps and tap destinations. Sign out
 and check that each widget shows its empty state on its next system refresh.
+
+## R6 compact screens
+
+Keys shows a 30-UTC-day total and a locally ordered provider watchlist. A successful
+empty report displays zero; unavailable or unknown amounts display a dash.
+The info button explains partial costs. Providers with stored keys cannot be
+hidden. Drag the reorder handle, or use the accessible move actions; long-press a
+row to reveal removal controls for providers without keys.
+
+The floating add button opens key setup or statement history. Key setup offers
+only supported methods. Apps uses compact rows and floating QR/Coupon actions;
+its detail screen still has the full permission card and Change key. Settings
+keeps explanations behind info buttons and preserves the swipe approval warning.
+Successful actions announce a short toast; warnings remain readable in context.
+
+The UI state checks do not contact a provider:
+
+```sh
+swiftc -module-cache-path /private/tmp/keyala-swift-modules \
+  ios/Keyala/Models.swift ios/Keyala/Networking.swift ios/Keyala/R6Models.swift \
+  ios/Tests/R6PresentationChecks.swift -o /private/tmp/keyala-r6-checks
+/private/tmp/keyala-r6-checks
+```
+
+On Apple silicon with a booted iOS simulator, the notice regression check exercises
+the real AppStore without starting a session or contacting a server:
+
+```sh
+xcrun --sdk iphonesimulator swiftc \
+  -sdk "$(xcrun --sdk iphonesimulator --show-sdk-path)" \
+  -target arm64-apple-ios17.0-simulator \
+  ios/Keyala/Models.swift ios/Keyala/Networking.swift ios/Keyala/R6Models.swift \
+  ios/Keyala/Widgets/WidgetSnapshot.swift ios/Keyala/AppStore.swift \
+  ios/Tests/R6NoticeChecks.swift -o /private/tmp/keyala-r6-notices
+xcrun simctl spawn booted /private/tmp/keyala-r6-notices
+```
