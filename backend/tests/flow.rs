@@ -12,6 +12,7 @@ fn extra() -> Config {
         vendor_mock: false,
         public_url: String::new(),
         prices_verified: false,
+        agents: true,
         apple_bundle_id: "app.keyala.ios".into(),
         apple_team_id: "TEAMID".into(),
         apple_jwks_url: "http://127.0.0.1:1/none".into(),
@@ -179,7 +180,9 @@ async fn json_of(r: Response) -> Value {
 impl T {
     /// server + logged-in user with an OpenAI key
     async fn new() -> T {
-        let (base, c, state) = server().await;
+        Self::on(server().await).await
+    }
+    async fn on((base, c, state): (String, Client, AppState)) -> T {
         let r = json_of(
             c.post(format!("{base}/v1/auth/dev"))
                 .json(&json!({"email": "a@b.co"}))
@@ -10921,6 +10924,20 @@ async fn agent_pairing_is_limited_and_really_expires() {
     .await;
     let done = t.wait_status(&id, "completed").await;
     assert_eq!(done["response"]["mock_key_last4"], "1234");
+    // a request says it came from an agent; no grant lookup needed
+    assert_eq!(
+        (&done["grant_kind"], &done["client_label"]),
+        (&json!("agent"), &json!("Claude Code (test)"))
+    );
+    // an agent keeps the key it paired with
+    let r = t
+        .user_put(
+            &format!("/v1/me/grants/{gid}/key"),
+            json!({"key_id": info["key"]["id"]}),
+        )
+        .await;
+    assert_eq!(r.status(), 409);
+    assert_eq!(error_type(r).await, "agent_grant_key");
     assert_eq!(
         done["response"]["mock_url"],
         "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions"
@@ -11179,4 +11196,74 @@ async fn agent_grants_take_count_and_budget_but_keep_their_end() {
         error_type(agent_call(&t, &tok, Some("a4"), long).await).await,
         "input_too_large"
     );
+}
+
+#[tokio::test]
+async fn agents_off_by_default_hide_every_agent_surface() {
+    let t = T::on(
+        serve(Config {
+            agents: false,
+            ..test_cfg()
+        })
+        .await,
+    )
+    .await;
+    for p in ["/v1/agent/connect", "/v1/gemini/chat/completions"] {
+        let r =
+            t.c.post(format!("{}{p}", t.base))
+                .json(&json!({}))
+                .send()
+                .await
+                .unwrap();
+        assert_eq!(r.status(), 404, "{p}");
+    }
+    let providers = json_of(
+        t.c.get(format!("{}/v1/providers", t.base))
+            .send()
+            .await
+            .unwrap(),
+    )
+    .await;
+    assert!(providers
+        .as_array()
+        .unwrap()
+        .iter()
+        .all(|p| p["id"] != "gemini"));
+    assert_eq!(
+        t.set_key("gemini", "AIzaTEST-gemini-KEY1234")
+            .await
+            .status(),
+        400
+    );
+    // an app request says so
+    let tok = t.grant("openai", json!({"mode": "ask"})).await;
+    let r =
+        t.c.post(format!("{}/v1/openai/chat/completions", t.base))
+            .bearer_auth(&tok)
+            .header("X-Keyala-Wait", "0")
+            .json(&msg())
+            .send()
+            .await
+            .unwrap();
+    assert_eq!(r.status(), 202);
+    let id = t.pending().await;
+    let req = t.user_get(&format!("/v1/me/requests/{id}")).await;
+    assert_eq!(
+        (&req["grant_kind"], &req["client_label"]),
+        (&json!("app"), &Value::Null)
+    );
+    // an agent grant left from before the switch was turned off is refused
+    sqlx::query("UPDATE grants SET kind='agent'")
+        .execute(&t.state.db)
+        .await
+        .unwrap();
+    let r =
+        t.c.post(format!("{}/v1/openai/chat/completions", t.base))
+            .bearer_auth(&tok)
+            .json(&msg())
+            .send()
+            .await
+            .unwrap();
+    assert_eq!(r.status(), 403);
+    assert_eq!(error_type(r).await, "agents_disabled");
 }

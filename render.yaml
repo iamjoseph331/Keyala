@@ -87,6 +87,8 @@ services:
         value: "0"
       - key: KEYALA_VENDOR_MOCK # 0 = real OpenAI / Anthropic calls
         value: "0"
+      - key: KEYALA_AGENTS # 1 = Keyala For Agents (local agent pairing, Gemini); production stays off
+        value: "1"
       - key: KEYALA_APPLE_BUNDLE_ID
         value: app.sorevan.masterkey
       - key: KEYALA_COUNTRY_HEADER # Render sits behind Cloudflare; developer reports group users by this

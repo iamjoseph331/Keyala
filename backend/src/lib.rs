@@ -58,6 +58,9 @@ pub struct Config {
     pub public_url: String,
     /// operator asserts pricing.rs was checked against vendor pricing (KEYALA_PRICES_VERIFIED=1)
     pub prices_verified: bool,
+    /// Keyala For Agents on (KEYALA_AGENTS=1). Off: agent and Gemini routes are 404, Gemini is not offered or
+    /// storable, and existing agent grants are refused (403 agents_disabled).
+    pub agents: bool,
     pub apple_bundle_id: String,
     /// Apple developer team, for the universal-link association file (KEYALA_APPLE_TEAM_ID)
     pub apple_team_id: String,
@@ -216,6 +219,7 @@ impl Config {
             dev_login: env("KEYALA_DEV_LOGIN").as_deref() == Some("1"),
             vendor_mock: env("KEYALA_VENDOR_MOCK").as_deref() == Some("1"),
             prices_verified: env("KEYALA_PRICES_VERIFIED").as_deref() == Some("1"),
+            agents: env("KEYALA_AGENTS").as_deref() == Some("1"),
             apple_bundle_id: env("KEYALA_APPLE_BUNDLE_ID")
                 .unwrap_or_else(|| "app.sorevan.masterkey".into()),
             apple_team_id: env("KEYALA_APPLE_TEAM_ID").unwrap_or_else(|| "83APHP8F76".into()),
@@ -469,17 +473,21 @@ async fn access_log(req: Request, next: Next) -> Response {
 
 pub fn router(state: AppState) -> Router {
     use routes::*;
-    let developer = Router::new()
+    let mut developer = Router::new();
+    if state.cfg.agents {
+        developer = developer
+            .route("/v1/gemini/chat/completions", post(proxy::gemini))
+            .route("/v1/agent/connect", post(agent::connect))
+            .route("/v1/agent/grant", get(agent::grant_info))
+            .route("/v1/agent/requests", get(agent::find_request));
+    }
+    let developer = developer
         .route("/v1/connect", post(create_connect))
         .route("/v1/connect/{code}", get(poll_connect))
         .route("/v1/openai/chat/completions", post(proxy::openai))
         .route("/v1/anthropic/messages", post(proxy::anthropic))
         .route("/v1/anthropic/v1/messages", post(proxy::anthropic)) // official SDK: base_url + /v1/messages
         .route("/v1/openrouter/chat/completions", post(proxy::openrouter))
-        .route("/v1/gemini/chat/completions", post(proxy::gemini))
-        .route("/v1/agent/connect", post(agent::connect))
-        .route("/v1/agent/grant", get(agent::grant_info))
-        .route("/v1/agent/requests", get(agent::find_request))
         .route("/v1/requests/{id}", get(proxy::poll_request))
         .route("/v1/apps", post(create_app))
         .route("/v1/app", get(get_app))
@@ -1046,6 +1054,13 @@ pub async fn auth_grant(s: &AppState, h: &HeaderMap, x_api_key: bool) -> R<Grant
         .ok_or_else(unauthorized)?;
     // An agent is told why it must stop (and pair again). An app grant's policy expiry only means "ask again".
     if g.kind == "agent" {
+        if !s.cfg.agents {
+            return Err(api(
+                403,
+                "agents_disabled",
+                "agent connections are turned off on this server",
+            ));
+        }
         if g.revoked_at.is_some() {
             return Err(api(
                 403,
@@ -1207,7 +1222,7 @@ macro_rules! key_label_sql {
 }
 
 pub const GRANT_SELECT: &str = concat!("SELECT g.id, g.user_id, g.app_id, g.vendor, COALESCE(g.billing_vendor, g.vendor) AS billing_vendor, g.mode, g.remaining_count, g.remaining_micro, g.alert_micro, g.expires_at, g.created_at, g.last_used_at, g.spent_micro, g.request_count, g.coupon_id, g.key_id, g.kind, g.client_label, g.revoked_at, ", key_label_sql!("gk"), " AS key_json, a.name AS app_name, a.homepage AS app_homepage, a.icon_url AS app_icon_url, ", coupon_json_sql!(), " AS coupon_json FROM grants g JOIN apps a ON a.id=g.app_id LEFT JOIN keys gk ON gk.id=g.key_id LEFT JOIN coupons c ON c.id=g.coupon_id LEFT JOIN coupon_batches b ON b.id=c.batch_id");
-pub const REQUEST_SELECT: &str = concat!("SELECT r.id, r.grant_id, r.user_id, r.app_id, r.vendor, COALESCE(r.billing_vendor, r.vendor) AS billing_vendor, r.upstream_model, r.model, r.endpoint, r.status, r.estimated_micro, r.actual_micro, r.reserved_micro, r.reserved_count, r.policy_gen, r.payload, r.response, r.http_status, r.purged, r.created_at, r.decided_at, r.completed_at, r.coupon_id, r.key_id, r.key_version, r.input_tokens, r.output_tokens, ", key_label_sql!("rk"), " AS key_json, a.name AS app_name, a.homepage AS app_homepage, a.icon_url AS app_icon_url, ", coupon_json_sql!(), " AS coupon_json FROM requests r JOIN apps a ON a.id=r.app_id LEFT JOIN keys rk ON rk.id=r.key_id LEFT JOIN coupons c ON c.id=r.coupon_id LEFT JOIN coupon_batches b ON b.id=c.batch_id");
+pub const REQUEST_SELECT: &str = concat!("SELECT r.id, r.grant_id, r.user_id, r.app_id, r.vendor, COALESCE(r.billing_vendor, r.vendor) AS billing_vendor, r.upstream_model, r.model, r.endpoint, r.status, r.estimated_micro, r.actual_micro, r.reserved_micro, r.reserved_count, r.policy_gen, r.payload, r.response, r.http_status, r.purged, r.created_at, r.decided_at, r.completed_at, r.coupon_id, r.key_id, r.key_version, r.input_tokens, r.output_tokens, ", key_label_sql!("rk"), " AS key_json, a.name AS app_name, a.homepage AS app_homepage, a.icon_url AS app_icon_url, ", coupon_json_sql!(), " AS coupon_json, rg.kind AS grant_kind, rg.client_label AS client_label FROM requests r JOIN apps a ON a.id=r.app_id JOIN grants rg ON rg.id=r.grant_id LEFT JOIN keys rk ON rk.id=r.key_id LEFT JOIN coupons c ON c.id=r.coupon_id LEFT JOIN coupon_batches b ON b.id=c.batch_id");
 
 pub fn app_json(id: &str, name: &str, homepage: &Option<String>, icon: &Option<String>) -> Value {
     json!({"id": id, "name": name, "homepage": homepage, "icon_url": icon})
@@ -1304,6 +1319,9 @@ pub struct RequestRow {
     app_homepage: Option<String>,
     app_icon_url: Option<String>,
     coupon_json: Option<String>,
+    /// the grant's kind (`app` | `agent`) and an agent's self-reported label, so a client never has to look the grant up
+    grant_kind: String,
+    client_label: Option<String>,
 }
 impl RequestRow {
     pub fn app_name(&self) -> &str {
@@ -1318,7 +1336,8 @@ impl RequestRow {
             "created_at": self.created_at, "decided_at": self.decided_at, "completed_at": self.completed_at,
             "purged": self.purged != 0, "coupon": coupon_value(&self.coupon_json),
             "key_id": self.key_id, "key_version": self.key_version, "key": coupon_value(&self.key_json),
-            "input_tokens": self.input_tokens, "output_tokens": self.output_tokens});
+            "input_tokens": self.input_tokens, "output_tokens": self.output_tokens,
+            "grant_kind": self.grant_kind, "client_label": self.client_label});
         if detail && self.purged != 0 {
             // content removed by the retention sweep; only metadata is left
             v["payload"] = Value::Null;

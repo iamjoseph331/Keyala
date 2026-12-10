@@ -979,6 +979,14 @@ pub async fn rebind_grant_key(
             "a coupon connection is funded by the coupon, not by a key of yours",
         ));
     }
+    // an agent was shown the key it is bound to when it paired; another key means pairing again
+    if g.kind == "agent" {
+        return Err(api(
+            409,
+            "agent_grant_key",
+            "an agent connection keeps the key it paired with; revoke it and pair again to use another key",
+        ));
+    }
     let billing = g.billing_vendor.clone();
     let key_vendor: Option<String> =
         sqlx::query_scalar("SELECT vendor FROM keys WHERE id=? AND user_id=? AND status='active'")
