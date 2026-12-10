@@ -1217,6 +1217,10 @@ pub async fn issuer_create(
         "coupon batches created",
     )?;
     vendor_ok(&b.vendor)?;
+    // coupons stay on the original three providers even as apps gain more (vendors plan §1)
+    if !matches!(b.vendor.as_str(), "openai" | "anthropic" | "openrouter") {
+        return Err(bad("coupons are for openai, anthropic or openrouter"));
+    }
     let per = micro(b.per_coupon_usd, "per_coupon_usd")?;
     let total = micro(b.total_usd, "total_usd")?;
     if total < per {

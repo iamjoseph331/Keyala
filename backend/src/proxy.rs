@@ -22,6 +22,9 @@ pub async fn openrouter(State(s): State<AppState>, h: HeaderMap, body: Bytes) ->
 pub async fn gemini(State(s): State<AppState>, h: HeaderMap, body: Bytes) -> R<Response> {
     proxy(s, h, "gemini", body).await
 }
+pub async fn xai(State(s): State<AppState>, h: HeaderMap, body: Bytes) -> R<Response> {
+    proxy(s, h, "xai", body).await
+}
 
 enum Decision {
     Auto {
@@ -108,6 +111,16 @@ async fn proxy(s: AppState, h: HeaderMap, vendor: &'static str, body: Bytes) -> 
         &mut payload,
         s.cfg.vendor_mock || (s.cfg.prices_verified && !agent),
     )?;
+    if chk.model.gated && !s.cfg.vendor_mock {
+        return Err(api(
+            400,
+            "model_not_allowed",
+            format!(
+                "model '{}' has not passed its release check on this server yet",
+                chk.model.name
+            ),
+        ));
+    }
     // Routed grant (frozen at approval): same protocol and model as the app asked for, but billed to the user's
     // OpenRouter key under the exact mapped slug and OpenRouter's price. Unknown model or option = refuse, never fall back.
     let routed = g.billing_vendor != vendor;

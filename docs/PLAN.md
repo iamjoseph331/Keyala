@@ -85,7 +85,7 @@ Policy   { "mode": "ask" | "count" | "budget" | "trust",
            "alert_usd_per_day": 1.00,     // mode=trust (optional elsewhere)
            "expires_at": null }
 App      { "id", "name", "homepage", "icon_url" }
-Grant    { "id", "app": App, "vendor": "openai"|"anthropic"|"openrouter"|"gemini", "policy": Policy,  // gemini: agent grants only
+Grant    { "id", "app": App, "vendor": "openai"|"anthropic"|"openrouter"|"gemini"|"xai", "policy": Policy,
            "created_at", "last_used_at", "spent_usd", "request_count",
            "key_id": null|"key_…", "key": KeyLabel|null,   // key_id null only for coupon grants
            "kind": "app"|"agent",                          // agent = a local agent paired with POST /v1/agent/connect
@@ -139,8 +139,9 @@ KeyLabel { "id", "name", "vendor", "last4", "removed": bool }   // survives remo
 | GET | `/sdk/keyala.js` | none | the web SDK (`Keyala.connect({app, vendor})` dialog and `<keyala-connect>` button), served by each server and talking to the server it was loaded from; see sdk/web/README.md |
 | POST | `/v1/openai/chat/completions` | grant | OpenAI body passthrough; vendor response verbatim |
 | POST | `/v1/anthropic/messages` | grant | Anthropic body passthrough; vendor response verbatim |
-| POST | `/v1/gemini/chat/completions` | agent grant | OpenAI-shaped body for vendor `gemini`, sent to Gemini's OpenAI-compatible endpoint (fixed URL, key in `Authorization`). See § Keyala For Agents for the parameter and model allowlists |
-| POST | `/v1/agent/connect` | none (20/10 min per IP) | `{vendor: gemini\|openai\|openrouter, client_label}` (label 1-60 characters, no control characters; unknown fields 400) → `{connect_code, connect_url, connect_qr_url, expires_at, connect_secret}` (10 min). `connect_code` is `KY-` + **8** characters. Claim the grant with `GET /v1/connect/{code}` and `connect_secret`, as browser apps do |
+| POST | `/v1/gemini/chat/completions` | grant (app or agent) | OpenAI-shaped body for vendor `gemini`, sent to Gemini's OpenAI-compatible endpoint (fixed URL, key in `Authorization`). Parameter and model allowlists: § Keyala For Agents, **Gemini**. Not behind `KEYALA_AGENTS` |
+| POST | `/v1/xai/chat/completions` | grant (app or agent) | OpenAI-shaped body for vendor `xai`, sent to `https://api.x.ai/v1/chat/completions` (fixed URL, `Authorization: Bearer`). See § xAI Grok |
+| POST | `/v1/agent/connect` | none (20/10 min per IP) | `{vendor: openai\|openrouter\|gemini\|xai, client_label}` (label 1-60 characters, no control characters; unknown fields 400) → `{connect_code, connect_url, connect_qr_url, expires_at, connect_secret}` (10 min). `connect_code` is `KY-` + **8** characters. Claim the grant with `GET /v1/connect/{code}` and `connect_secret`, as browser apps do |
 | GET | `/v1/agent/grant` | agent grant | `{grant_id, vendor, client_label, account, key: {id, name, last4, key_version}\|null, models: [string], limits: {max_pending, calls_per_10_min, max_input_bytes, max_estimated_usd}, expires_at}`. `account` is the masked email (`a***@example.com`) so the person at the terminal can check the binding before the token is saved. Nothing secret. An app grant gets 403 `not_agent_grant` |
 | GET | `/v1/agent/requests?idempotency_key=` | agent grant | `{request_id, status}` of this grant's request with that key (a `202` that never arrived), else 404. A 404 only means "not found now": never resubmit on it |
 | POST | `/v1/openrouter/chat/completions` | grant | OpenAI-shaped body for vendor `openrouter`; exact slugs from the allowlist only (`openai/gpt-4o-mini`, `anthropic/claude-haiku-5.5`, ...); OpenRouter's `models` fallback, `provider` routing and `plugins` are rejected (`unsupported_option`) because they change the price |
@@ -201,7 +202,7 @@ Disable SDK retries or use this header; after `202`/`504` poll `GET /v1/requests
 | POST | `/v1/me/passkeys/register` | session, bound to the challenge from `register/options` (no second proof), `{challenge_id, credential_id, attestation_object, client_data_json, name?}` (base64url; `name` ≤ 60, default `Passkey`) → `Passkey {id, name, created_at, last_used_at}`. ES256 (P-256) only, else 400 `unsupported_passkey`; user verification required; `crossOrigin` must be absent or `false`; BS set without BE is invalid; attestation not checked. 400 `challenge_expired` / `passkey_rejected`, 409 `passkey_exists` / `too_many_passkeys` (10) |
 | GET | `/v1/me/passkeys` | session → `[Passkey]` |
 | DELETE | `/v1/me/passkeys/{id}` | session (owner only, else 404) → 204 |
-| GET | `/v1/providers` | no auth, CORS `*` → `[{id, name, logo_url: null, key_pattern_hint, capabilities, console_url}]` for exactly `openai`, `anthropic`, `openrouter`, `elevenlabs`, `gemini` (in this order; `gemini` only while `KEYALA_AGENTS=1`); capabilities are fixed strings (`proxy`, `key_check`, `oauth`, `routing_target`, `usage_connection`). `elevenlabs` is usage-only: capabilities exactly `key_check`, `usage_connection`, no proxy/connect/grants/coupons/OAuth. `gemini` (`proxy`, `key_check`) carries agent calls only: app connects, coupons, enrollment and usage filters refuse it. No other vendor exists; an unknown `vendor` anywhere is 400 (and `elevenlabs`/`gemini` too wherever an app's proxy vendor is required) |
+| GET | `/v1/providers` | no auth, CORS `*` → `[{id, name, logo_url: null, key_pattern_hint, capabilities, console_url}]` for exactly `openai`, `anthropic`, `openrouter`, `elevenlabs`, `gemini`, `xai` (in this order); capabilities are fixed strings (`proxy`, `key_check`, `oauth`, `routing_target`, `usage_connection`). `elevenlabs` is usage-only: capabilities exactly `key_check`, `usage_connection`, no proxy/connect/grants/coupons/OAuth. `gemini` and `xai` (`proxy`, `key_check`) carry app and agent calls; coupons refuse them (coupons stay on `openai`, `anthropic`, `openrouter`) and they are never OpenRouter-routed. No other vendor exists; an unknown `vendor` anywhere is 400 (and `elevenlabs` too wherever a proxy vendor is required) |
 | GET | `/v1/me/keys` | `[Key]` — ACTIVE keys only, ordered vendor, created_at, id (removed keys survive only as `KeyLabel`s) |
 | POST | `/v1/me/keys` | `{vendor, api_key, name, purpose?, project?}` → **201** `Key` (key never returned). name 1-60, purpose ≤200, project ≤60 characters, no control characters, unknown fields 400. 400 `invalid_key` if the shape is wrong for the vendor (OpenAI `sk-…` not `sk-ant-`, Anthropic `sk-ant-…`; admin keys refused) or the provider's free model list answers 401. A 403 (restricted key) or an unreachable provider saves the key with `check.result` `unverified` / `unreachable`. 409 `too_many_keys` (20 active per vendor, 60 in total, 500 stored records including removed keys; the message says which). Mock: a key containing `KEYALA_MOCK_INVALID` is rejected, `KEYALA_MOCK_RESTRICTED` → 403 |
 | PATCH | `/v1/me/keys/{id}` | any of `{name, purpose, project}` (null clears purpose/project; name never null) → `Key`; empty body or unknown field 400 |
@@ -422,6 +423,23 @@ storage:{db_bytes,wal_bytes,free_bytes,min_free_mb,backups,backup_bytes}, servic
 expired, failed, uncertain, db_bytes), written by the sweeper soon after 00:00 UTC, numbers only, kept indefinitely.
 `GET /v1/status` (public) -> `{ok, paused, db, version}`, HTTP 503 when the database does not answer. `KEYALA_BACKUP_DIR` (+ `KEYALA_BACKUP_KEEP`, default 7; `KEYALA_BACKUP_INTERVAL_SECS`, default 86400) writes `VACUUM INTO` backups in-process, counted from the newest file. Each deletion appends `deleted <user_id> <time>` (no email) to `deleted-accounts.log` beside the database for restore replay. See docs/ops/.
 
+### xAI Grok (vendor `xai`, app and agent grants)
+Design: `docs/vendors-plan.md` §2.
+- Upstream `POST https://api.x.ai/v1/chat/completions` (Chat Completions, which xAI now calls legacy) with
+  `Authorization: Bearer`; key check `GET https://api.x.ai/v1/models`. Keys: 8-512 printable ASCII, not another
+  vendor's (`sk-`, `sk_`); xAI documents no prefix, so none is assumed. Keyala endpoint `POST /v1/xai/chat/completions`.
+- Same allowlists as Gemini: body keys `model, messages, max_tokens, temperature, top_p, stop, seed`; roles
+  `user, assistant, system`; message keys `role, content` (text only). Everything else is 400 `unsupported_option`,
+  notably `search_parameters` (paid search), `service_tier` (priority is 2x), `reasoning_effort`,
+  `max_completion_tokens`, `response_format`, `tools`, `n`.
+- Models (standard tier, checked 2026-12-11 at docs.grok.com/developers/pricing): `grok-4.7` ($2.00 / $6.00 per 1M)
+  and `grok-4.20-0309-non-reasoning` ($1.25 / $2.50). xAI bills every token of a 200K+ prompt at a higher rate
+  ($4 / $12 and $2.50 / $5); Keyala applies that rate from 100K (its one threshold), and bills cached input at the
+  full rate: both overestimate. Output cap 4096, default 1024.
+- Both are **gated** until gate GX confirms per model that `max_tokens` caps reasoning and that
+  `usage.completion_tokens` includes it: until then 400 `model_not_allowed`, except in mock mode.
+- Never OpenRouter-routed; coupons refuse `xai`.
+
 ### Route OpenAI / Anthropic apps through OpenRouter (optional, per account)
 Lets an app written for the OpenAI or Anthropic API work for a user who only has an OpenRouter key.
 - `GET /v1/me/preferences` -> `{openrouter_for_direct_apis: false}` (default OFF); `PATCH /v1/me/preferences` `{openrouter_for_direct_apis: bool}` -> same shape. Per user, stored on the server that answers (not synced across servers). Session auth, owner only.
@@ -482,8 +500,8 @@ CONTRACT CHANGE (additive). An ordinary stored key can be opted in to show what 
 CONTRACT CHANGE (additive). A local agent (Claude Code through the `keyala-agent` MCP server) pairs without an app
 secret and submits calls through the ordinary proxy; the phone approves each one. Design and the parts not built yet:
 `docs/keyala-for-agents.md`.
-- **Switch.** `KEYALA_AGENTS=1` turns this on; unset = off. Off: `/v1/agent/*` and `/v1/gemini/chat/completions` are
-  404, `/v1/providers` omits `gemini`, a Gemini key cannot be stored (400), and any agent grant is refused
+- **Switch.** `KEYALA_AGENTS=1` turns this on; unset = off. Off: `/v1/agent/*` is
+  404 and any agent grant is refused
   (403 `agents_disabled`). Staging sets it; production does not until supporting app versions are out. The switch
   also governs requests that already exist when it is turned off (restart with `KEYALA_AGENTS` unset): the phone cannot
   approve a pending agent request (403 `agents_disabled`, it stays pending), and an agent request that is `approved` but
@@ -500,7 +518,7 @@ secret and submits calls through the ordinary proxy; the phone approves each one
   is 24 h after the pairing approval and no policy moves it. Unlike an app grant, where an expired policy only means "ask again", an agent grant really ends:
   proxy and `/v1/agent/*` answer 403 `grant_expired` (or 403 `grant_revoked` after a revoke), and a call
   approved after the expiry is not sent (`denied`, reservation refunded), checked in the statement that claims the send.
-- **Calls.** Vendors `gemini`, `openai`, `openrouter` (OpenAI chat-completions shape). Fixed limits, checked before
+- **Calls.** Vendors `openai`, `openrouter`, `gemini`, `xai` (OpenAI chat-completions shape). Fixed limits, checked before
   anything is stored and also for auto-approved calls: `Idempotency-Key` required (400 `idempotency_key_required`), request JSON ≤ 32 KB after
   normalization (400 `input_too_large`), estimate ≤ US$0.50 (400 `cost_over_limit`), 20 calls per grant per 10 min
   (429 `rate_limited`, repeats included), at most 3 `pending` per grant (429 `too_many_pending`). An agent grant
@@ -510,8 +528,10 @@ secret and submits calls through the ordinary proxy; the phone approves each one
   (`sk-`, `sk_`); no prefix is assumed. Body keys allowed: `model, messages, max_tokens, temperature, top_p, stop,
   seed`; roles `user, assistant, system`; message keys `role, content` (text only). Models `gemini-3.5-flash-lite`
   ($0.30 / $2.50 per 1M) and `gemini-3.6-flash` ($1.50 / $7.50, its 2027 price), output cap and default 8192
-  (thinking included). Both are `verified: false` until gate G1 confirms per model that `max_tokens` caps thinking
-  plus output and that `usage.completion_tokens` includes thinking; until then Gemini calls work only in mock mode.
+  (thinking included). Both are **gated** until gate G1 confirms per model that `max_tokens` caps thinking
+  plus output and that `usage.completion_tokens` includes thinking: until then a call is 400 `model_not_allowed`
+  ("has not passed its release check") for app and agent grants alike, whatever `KEYALA_PRICES_VERIFIED` says;
+  only mock mode serves them. App grants use the same rules (vendors plan V1).
 - **Not in this slice** (see the design): key-version binding (`409 key_changed`), push throttling and generic agent
   push text, `sending_at` sweeper, streamed 1 MB response cap, `estimate_log`, `price_version` on requests, counters
   and the other Logs Phase 1 fields, app UI for agent grants.

@@ -45,9 +45,9 @@ pub struct Provider {
     pub path: Option<&'static str>,
 }
 
-/// Only `proxy` vendors may carry calls; ElevenLabs is storable and usage-only (see `storable_ok`); Gemini carries
-/// agent calls only. Order is the order of `GET /v1/providers`.
-pub const PROVIDERS: [Provider; 5] = [
+/// Only `proxy` vendors may carry calls; ElevenLabs is storable and usage-only (see `storable_ok`).
+/// Order is the order of `GET /v1/providers`.
+pub const PROVIDERS: [Provider; 6] = [
     Provider {
         id: "openai",
         name: "OpenAI",
@@ -124,7 +124,7 @@ pub const PROVIDERS: [Provider; 5] = [
         hint: "Gemini API key",
         caps: &["proxy", "key_check"],
         console: "https://aistudio.google.com/apikey",
-        app: false,
+        app: true,
         agent: true,
         // OpenAI-compatible layer; the key always goes in a header, never in `?key=`
         key_check: "https://generativelanguage.googleapis.com/v1beta/openai/models",
@@ -135,6 +135,23 @@ pub const PROVIDERS: [Provider; 5] = [
         shape_msg: "This is not a Gemini API key (it looks like another provider's key).",
         upstream: Some("https://generativelanguage.googleapis.com/v1beta/openai/chat/completions"),
         path: Some("/v1/gemini/chat/completions"),
+    },
+    Provider {
+        id: "xai",
+        name: "xAI Grok",
+        hint: "xAI API key",
+        caps: &["proxy", "key_check"],
+        console: "https://console.x.ai",
+        app: true,
+        agent: true,
+        key_check: "https://api.x.ai/v1/models",
+        auth: Auth::Bearer,
+        // xAI documents no key prefix: only refuse other vendors' keys
+        prefix: "",
+        not: &["sk-", "sk_"],
+        shape_msg: "This is not an xAI API key (it looks like another provider's key).",
+        upstream: Some("https://api.x.ai/v1/chat/completions"),
+        path: Some("/v1/xai/chat/completions"),
     },
 ];
 
@@ -172,11 +189,10 @@ pub fn provider_name(vendor: &str) -> &str {
 }
 
 /// `GET /v1/providers`: no auth, readable from any origin (it is the same for everyone).
-pub async fn providers(State(s): State<AppState>) -> Json<Value> {
+pub async fn providers() -> Json<Value> {
     Json(Value::Array(
         PROVIDERS
             .iter()
-            .filter(|p| s.cfg.agents || p.id != "gemini")
             .map(|p| {
                 json!({"id": p.id, "name": p.name, "logo_url": null, "key_pattern_hint": p.hint,
                        "capabilities": p.caps, "console_url": p.console})
@@ -263,10 +279,7 @@ pub fn storable_ok(v: &str) -> R<()> {
 }
 
 /// Shape check only (no network): admin keys and other vendors' keys are refused.
-fn shape_check_storable(s: &AppState, vendor: &str, raw: &str) -> R<String> {
-    if vendor == "gemini" && !s.cfg.agents {
-        vendor_ok(vendor)?;
-    }
+fn shape_check_storable(vendor: &str, raw: &str) -> R<String> {
     storable_ok(vendor)?;
     let key = raw.trim();
     if key.len() < 8 || key.len() > 512 || !key.bytes().all(|b| b.is_ascii_graphic()) {
@@ -326,7 +339,7 @@ pub async fn check_key(s: &AppState, vendor: &str, raw: &str) -> R<(String, KeyC
 
 /// Same, for the key routes: ElevenLabs allowed.
 async fn check_key_storable(s: &AppState, vendor: &str, raw: &str) -> R<(String, KeyCheck)> {
-    let key = shape_check_storable(s, vendor, raw)?;
+    let key = shape_check_storable(vendor, raw)?;
     let st = probe(s, vendor, &key).await;
     if st == MANAGEMENT {
         return Err(api(
@@ -723,8 +736,11 @@ mod tests {
 
     #[test]
     fn provider_table_keeps_old_rules() {
-        assert_eq!(id_list(|p| p.app), "openai, anthropic or openrouter");
-        assert_eq!(id_list(|p| p.agent), "openai, openrouter or gemini");
+        assert_eq!(
+            id_list(|p| p.app),
+            "openai, anthropic, openrouter, gemini or xai"
+        );
+        assert_eq!(id_list(|p| p.agent), "openai, openrouter, gemini or xai");
         let ok = |v: &str, k: &str| {
             let p = provider(v).unwrap();
             k.starts_with(p.prefix) && !p.not.iter().any(|n| k.starts_with(n))
@@ -736,6 +752,7 @@ mod tests {
         assert!(ok("openrouter", "sk-or-v1") && !ok("openrouter", "sk-x"));
         assert!(ok("elevenlabs", "sk_abc") && !ok("elevenlabs", "sk-abc"));
         assert!(ok("gemini", "AIzaabc") && !ok("gemini", "sk_abc") && !ok("gemini", "sk-abc"));
+        assert!(ok("xai", "xai-abc") && !ok("xai", "sk-proj-abc") && !ok("xai", "sk_abc"));
         // every proxy-capable row has a fixed upstream and a Keyala path; ElevenLabs has neither yet
         for p in &PROVIDERS {
             assert_eq!(p.caps.contains(&"proxy"), p.upstream.is_some(), "{}", p.id);

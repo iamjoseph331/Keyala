@@ -7901,8 +7901,16 @@ async fn providers_registry_lists_exactly_the_five_vendors() {
         .collect();
     assert_eq!(
         ids,
-        ["openai", "anthropic", "openrouter", "elevenlabs", "gemini"]
+        [
+            "openai",
+            "anthropic",
+            "openrouter",
+            "elevenlabs",
+            "gemini",
+            "xai"
+        ]
     );
+    assert_eq!(v[5]["capabilities"], json!(["proxy", "key_check"]));
     assert_eq!(v[4]["capabilities"], json!(["proxy", "key_check"]));
     assert!(v[2]["capabilities"]
         .as_array()
@@ -10796,7 +10804,7 @@ async fn agent_pairing_is_limited_and_really_expires() {
             .status(),
         201
     );
-    // apps cannot connect to Gemini; agents only to OpenAI-shaped vendors, and must name themselves
+    // apps may connect to Gemini too (vendors plan V1); agents only to OpenAI-shaped vendors, and must name themselves
     let app = json_of(
         t.c.post(format!("{}/v1/apps", t.base))
             .json(&json!({"name": "Demo"}))
@@ -10812,7 +10820,7 @@ async fn agent_pairing_is_limited_and_really_expires() {
             .send()
             .await
             .unwrap();
-    assert_eq!(r.status(), 400);
+    assert!(r.status().is_success(), "{}", r.status());
     for b in [
         json!({"vendor": "anthropic", "client_label": "x"}),
         json!({"vendor": "gemini", "client_label": " "}),
@@ -11131,7 +11139,7 @@ async fn agent_grants_ignore_the_prices_verified_override() {
         .bind(&uid).bind(ct).bind(n).execute(&t.state.db).await.unwrap();
     let (tok, _) = agent_pair(&t, "gemini").await;
     let r = agent_call(&t, &tok, Some("k"), gmsg()).await;
-    assert_eq!(error_type(r).await, "model_not_priced");
+    assert_eq!(error_type(r).await, "model_not_allowed"); // gated until G1
 }
 
 #[tokio::test]
@@ -11243,7 +11251,7 @@ async fn agents_off_by_default_hide_every_agent_surface() {
         .await,
     )
     .await;
-    for p in ["/v1/agent/connect", "/v1/gemini/chat/completions"] {
+    for p in ["/v1/agent/connect"] {
         let r =
             t.c.post(format!("{}{p}", t.base))
                 .json(&json!({}))
@@ -11259,16 +11267,17 @@ async fn agents_off_by_default_hide_every_agent_surface() {
             .unwrap(),
     )
     .await;
+    // Gemini no longer hangs on the agents switch: apps can use it (vendors plan V1)
     assert!(providers
         .as_array()
         .unwrap()
         .iter()
-        .all(|p| p["id"] != "gemini"));
+        .any(|p| p["id"] == "gemini"));
     assert_eq!(
         t.set_key("gemini", "AIzaTEST-gemini-KEY1234")
             .await
             .status(),
-        400
+        201
     );
     // an app request says so
     let tok = t.grant("openai", json!({"mode": "ask"})).await;
@@ -11409,4 +11418,125 @@ async fn agents_off_keeps_app_requests_working_and_agents_on_still_sends() {
     t.user_post(&format!("/v1/me/requests/{id}/approve"), json!({}))
         .await;
     t.wait_status(&id, "completed").await;
+}
+
+async fn vendor_call(t: &T, vendor: &str, tok: &str, body: Value) -> Response {
+    t.c.post(format!("{}/v1/{vendor}/chat/completions", t.base))
+        .bearer_auth(tok)
+        .header("X-Keyala-Wait", "5")
+        .json(&body)
+        .send()
+        .await
+        .unwrap()
+}
+
+#[tokio::test]
+async fn apps_reach_gemini_and_xai_at_their_fixed_hosts() {
+    let t = T::new().await;
+    // xAI documents no key prefix: any shape but another provider's
+    assert_eq!(t.set_key("xai", "sk-proj-not-xai0000").await.status(), 400);
+    assert_eq!(t.set_key("xai", "xai-TESTKEY00001234").await.status(), 201);
+    assert_eq!(
+        t.set_key("gemini", "AIzaTEST-gemini-KEY1234")
+            .await
+            .status(),
+        201
+    );
+    for (vendor, model, url) in [
+        ("xai", "grok-4.7", "https://api.x.ai/v1/chat/completions"),
+        (
+            "gemini",
+            "gemini-3.6-flash",
+            "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions",
+        ),
+    ] {
+        let tok = t.grant(vendor, json!({"mode": "trust"})).await;
+        let body = json!({"model": model, "messages": [{"role": "user", "content": "hi"}], "max_tokens": 50});
+        let r = vendor_call(&t, vendor, &tok, body).await;
+        assert_eq!(r.status(), 200, "{vendor}");
+        let v = json_of(r).await;
+        assert_eq!(v["mock_url"], url);
+        assert_eq!(v["usage"]["completion_tokens"], 12, "OpenAI shape");
+    }
+}
+
+#[tokio::test]
+async fn xai_refuses_options_that_change_the_price() {
+    let t = T::new().await;
+    assert_eq!(t.set_key("xai", "xai-TESTKEY00001234").await.status(), 201);
+    let tok = t.grant("xai", json!({"mode": "trust"})).await;
+    let base = json!({"model": "grok-4.20-0309-non-reasoning", "messages": [{"role": "user", "content": "hi"}], "max_tokens": 50});
+    for (k, v) in [
+        ("search_parameters", json!({"mode": "on"})),
+        ("service_tier", json!("priority")),
+        ("max_completion_tokens", json!(50)),
+        ("response_format", json!({"type": "json_object"})),
+        ("tools", json!([])),
+        ("reasoning_effort", json!("high")),
+        ("n", json!(1)),
+    ] {
+        let mut b = base.clone();
+        b[k] = v;
+        let r = vendor_call(&t, "xai", &tok, b).await;
+        assert_eq!(r.status(), 400, "{k}");
+        assert_eq!(error_type(r).await, "unsupported_option", "{k}");
+    }
+    let mut b = base.clone();
+    b["messages"][0]["name"] = json!("x");
+    assert_eq!(
+        error_type(vendor_call(&t, "xai", &tok, b).await).await,
+        "unsupported_option"
+    );
+    let mut b = base.clone();
+    b["model"] = json!("grok-4.20-multi-agent-0309");
+    assert_eq!(
+        error_type(vendor_call(&t, "xai", &tok, b).await).await,
+        "model_not_allowed"
+    );
+}
+
+#[tokio::test]
+async fn gated_models_stay_closed_to_apps_despite_the_price_override() {
+    // not mock mode, and the operator asserts prices: a gated model is still refused for an app grant
+    // built by hand: T::on would store an OpenAI key, which outside mock mode asks the real provider
+    let (base, c, state) = serve(Config {
+        vendor_mock: false,
+        prices_verified: true,
+        ..test_cfg()
+    })
+    .await;
+    let sess = json_of(
+        c.post(format!("{base}/v1/auth/dev"))
+            .json(&json!({"email": "a@b.co"}))
+            .send()
+            .await
+            .unwrap(),
+    )
+    .await["session_token"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let t = T {
+        base,
+        c,
+        sess,
+        state,
+    };
+    let uid: String = sqlx::query_scalar("SELECT id FROM users WHERE email='a@b.co'")
+        .fetch_one(&t.state.db)
+        .await
+        .unwrap();
+    let (ct, n) = keyala_server::encrypt(
+        &[7u8; 32],
+        &keyala_server::key_aad(&uid, "xai", "key_x"),
+        "xai-TESTKEY00001234",
+    );
+    sqlx::query("INSERT INTO keys (id,user_id,vendor,name,last4,ciphertext,nonce,created_at,updated_at,secret_updated_at) VALUES ('key_x',?,'xai','x','1234',?,?,'t','t','t')")
+        .bind(&uid).bind(ct).bind(n).execute(&t.state.db).await.unwrap();
+    let tok = t.grant("xai", json!({"mode": "trust"})).await;
+    let body = json!({"model": "grok-4.7", "messages": [{"role": "user", "content": "hi"}], "max_tokens": 50});
+    assert_eq!(
+        error_type(vendor_call(&t, "xai", &tok, body).await).await,
+        "model_not_allowed"
+    );
 }

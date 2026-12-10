@@ -476,7 +476,6 @@ pub fn router(state: AppState) -> Router {
     let mut developer = Router::new();
     if state.cfg.agents {
         developer = developer
-            .route("/v1/gemini/chat/completions", post(proxy::gemini))
             .route("/v1/agent/connect", post(agent::connect))
             .route("/v1/agent/grant", get(agent::grant_info))
             .route("/v1/agent/requests", get(agent::find_request));
@@ -488,6 +487,8 @@ pub fn router(state: AppState) -> Router {
         .route("/v1/anthropic/messages", post(proxy::anthropic))
         .route("/v1/anthropic/v1/messages", post(proxy::anthropic)) // official SDK: base_url + /v1/messages
         .route("/v1/openrouter/chat/completions", post(proxy::openrouter))
+        .route("/v1/gemini/chat/completions", post(proxy::gemini))
+        .route("/v1/xai/chat/completions", post(proxy::xai))
         .route("/v1/requests/{id}", get(proxy::poll_request))
         .route("/v1/apps", post(create_app))
         .route("/v1/app", get(get_app))
