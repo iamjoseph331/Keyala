@@ -71,7 +71,7 @@ class KeyalaViewModel(application: Application) : AndroidViewModel(application) 
                 if (epoch == generation && e !is GetCredentialCancellationException && e !is CreateCredentialCancellationException) {
                     if (e is IOException && e !is ApiException) connected.value = false
                     if (e is ApiException && e.status == 401 && e.code == "unauthorized" && session.value != null) clearSession()
-                    error.value = if (e is ApiException) e.code.takeIf { it in listOf("reauth_failed", "invalid_key", "request_in_flight", "no_key", "route_changed", "invalid_password", "provider_unavailable", "provider_permission_required") } ?: "http_${e.status}" else if (e is NoCredentialException) "no_credentials" else if (e.message == "google_not_configured") "google_not_configured" else "network_error"
+                    error.value = if (e is ApiException && e.code in listOf("trust_not_allowed", "policy_not_allowed_yet")) "server_message:${e.message.orEmpty()}" else if (e is ApiException) e.code.takeIf { it in listOf("reauth_failed", "invalid_key", "request_in_flight", "no_key", "route_changed", "invalid_password", "provider_unavailable", "provider_permission_required") } ?: "http_${e.status}" else if (e is NoCredentialException) "no_credentials" else if (e.message == "google_not_configured") "google_not_configured" else "network_error"
                 }
             }
         }

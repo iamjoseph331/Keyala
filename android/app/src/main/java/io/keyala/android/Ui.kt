@@ -85,7 +85,9 @@ private val sage = Color(0xFF507B66)
         }
     }
 }
-@Composable private fun errorText(value: String): String = androidx.compose.ui.res.stringResource(when(value) {
+@Composable private fun errorText(value: String): String {
+    if (value.startsWith("server_message:")) return value.removePrefix("server_message:")
+    return androidx.compose.ui.res.stringResource(when(value) {
     "no_credentials" -> R.string.error_no_credentials
     "google_not_configured" -> R.string.google_not_configured
     "logout_unconfirmed" -> R.string.logout_unconfirmed
@@ -109,6 +111,7 @@ private val sage = Color(0xFF507B66)
     "http_502", "http_503", "http_504" -> R.string.error_unavailable
     else -> R.string.error_generic
 })
+}
 @Composable private fun ServerLabel(vm: KeyalaViewModel) { val server by vm.server.collectAsStateWithLifecycle(); androidx.compose.material3.Text(server, style = MaterialTheme.typography.labelMedium) }
 @Composable internal fun Headline(text: String) { androidx.compose.material3.Text(text, fontFamily = FontFamily.Serif, style = MaterialTheme.typography.headlineSmall) }
 @Composable internal fun Hint(text: String) { androidx.compose.material3.Text(text, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant) }
@@ -138,8 +141,9 @@ private val sage = Color(0xFF507B66)
     var edit by remember { mutableStateOf<JsonObject?>(null) }; var revoke by remember { mutableStateOf<JsonObject?>(null) }
     Headline(t(Text.ConnectedApps)); Empty(grants)
     grants.forEach { grant -> Receipt {
-        androidx.compose.material3.Text(grant.obj("app").text("name"), style = MaterialTheme.typography.titleMedium)
-        Field(Text.Vendor, grant.text("vendor")); Field(Text.Billing, grant.text("billing_vendor").ifBlank { grant.text("vendor") }); Field(Text.Policy, policyDescription(grant.obj("policy"))); Field(Text.Actual, money(grant["spent_usd"]))
+        if (grant.isAgent()) { AgentIdentity(grant); AgentConnectionEnd(grant) }
+        else androidx.compose.material3.Text(grant.obj("app").text("name"), style = MaterialTheme.typography.titleMedium)
+        Field(Text.Vendor, providerTitle(grant.text("vendor"))); Field(Text.Billing, providerTitle(grant.text("billing_vendor").ifBlank { grant.text("vendor") })); Field(Text.Policy, policyDescription(grant.obj("policy"))); Field(Text.Actual, money(grant["spent_usd"]))
         if (grant.text("key_id").isNotBlank()) {
             Field(Text.ApiKey, grant.obj("key").takeIf { it.isNotEmpty() }?.let { bound ->
                 keyLabel(bound) + if (bound.flag("removed")) " • ${t(Text.KeyRemoved)}" else ""
@@ -153,7 +157,7 @@ private val sage = Color(0xFF507B66)
             vm.mutate("PUT", "/v1/me/grants/${grant.text("id")}/key", json("key_id" to id), verify) { rebind = null }
         }
     }
-    if (edit != null) PolicyDialog(Text.Edit, true, false, { edit = null }) { policy -> vm.mutate("PATCH", "/v1/me/grants/${edit!!.text("id")}", buildJsonObject { put("policy", policy!!) }, verify); edit = null }
+    if (edit != null) PolicyDialog(Text.Edit, true, false, { edit = null }, allowsTrust = !edit!!.isAgent()) { policy -> vm.mutate("PATCH", "/v1/me/grants/${edit!!.text("id")}", buildJsonObject { put("policy", policy!!) }, verify); edit = null }
     if (revoke != null) ConfirmDialog(Text.Revoke, Text.ConfirmHint, { revoke = null }) { vm.mutate("DELETE", "/v1/me/grants/${revoke!!.text("id")}"); revoke = null }
 }
 @Composable private fun Settings(vm: KeyalaViewModel, identity: Identity, verify: suspend () -> Boolean, notifications: () -> Unit) {
@@ -188,12 +192,39 @@ private val sage = Color(0xFF507B66)
         }; confirm = null
     }
 }
+@Composable private fun AgentIdentity(value: JsonObject) {
+    Column(Modifier.semantics(mergeDescendants = true) {}) {
+        androidx.compose.material3.Text(androidx.compose.ui.res.stringResource(R.string.agent_local), style = MaterialTheme.typography.titleMedium)
+        if (value.text("client_label").isNotBlank()) {
+            androidx.compose.material3.Text(value.text("client_label"))
+            Hint(androidx.compose.ui.res.stringResource(R.string.agent_self_reported))
+        }
+    }
+}
+@Composable private fun AgentDestination(vendor: String) {
+    Hint(androidx.compose.ui.res.stringResource(R.string.agent_data_destination, providerTitle(vendor)))
+}
+@Composable private fun AgentConnectionEnd(grant: JsonObject) {
+    val now by produceState(java.time.Instant.now(), grant) {
+        while (true) { value = java.time.Instant.now(); kotlinx.coroutines.delay(60_000) }
+    }
+    val minutes = grant.agentEndMinutes(now)
+    Hint(when {
+        minutes == null -> androidx.compose.ui.res.stringResource(R.string.agent_ends_at, grant.obj("policy").text("expires_at"))
+        minutes <= 0 -> androidx.compose.ui.res.stringResource(R.string.agent_ended)
+        minutes >= 60 -> androidx.compose.ui.res.stringResource(R.string.agent_ends_hours, (minutes + 59) / 60)
+        else -> androidx.compose.ui.res.stringResource(R.string.agent_ends_minutes, minutes)
+    })
+}
 @Composable private fun RequestDialog(vm: KeyalaViewModel, request: JsonObject, revision: Int, verify: suspend () -> Boolean) {
     val ready by vm.connected.collectAsStateWithLifecycle()
     val busy by vm.busy.collectAsStateWithLifecycle()
     var approve by remember { mutableStateOf(false) }
-    ReviewDialog(request.obj("app").text("name"), vm::closeRequest) {
-        Field(Text.Status, statusText(request.text("status"))); Field(Text.Vendor, request.text("vendor")); Field(Text.Billing, request.text("billing_vendor").ifBlank { request.text("vendor") }); Field(Text.Model, request.text("model"))
+    val grants by vm.grants.collectAsStateWithLifecycle()
+    val agent = grants.firstOrNull { it.text("id") == request.text("grant_id") && it.isAgent() }
+    ReviewDialog(if (agent != null) androidx.compose.ui.res.stringResource(R.string.agent_local) else request.obj("app").text("name"), vm::closeRequest) {
+        if (agent != null) { AgentIdentity(agent); AgentDestination(request.text("vendor")) }
+        Field(Text.Status, statusText(request.text("status"))); Field(Text.Vendor, providerTitle(request.text("vendor"))); Field(Text.Billing, providerTitle(request.text("billing_vendor").ifBlank { request.text("vendor") })); Field(Text.Model, request.text("model"))
         request.obj("key").takeIf { it.isNotEmpty() }?.let { key ->
             Field(Text.ApiKey, keyLabel(key) + if (key.flag("removed")) " • ${t(Text.KeyRemoved)}" else "")
         }
@@ -208,7 +239,7 @@ private val sage = Color(0xFF507B66)
         }
         if (request.text("status") == "pending") { Action(Text.Allow, ready && !busy) { approve = true }; Action(Text.Deny, ready && !busy) { vm.requestDecision(request.text("id"), revision, false, null, verify) } }
     }
-    if (approve) PolicyDialog(Text.Allow, true, true, { approve = false }) { policy -> vm.requestDecision(request.text("id"), revision, true, policy, verify); approve = false }
+    if (approve) PolicyDialog(Text.Allow, true, true, { approve = false }, allowsTrust = agent == null) { policy -> vm.requestDecision(request.text("id"), revision, true, policy, verify); approve = false }
 }
 @Composable private fun LinkDialog(vm: KeyalaViewModel, link: ReviewLink, preview: JsonObject, revision: Int, verify: suspend () -> Boolean) {
     var approve by remember { mutableStateOf(false) }
@@ -216,26 +247,35 @@ private val sage = Color(0xFF507B66)
     val busy by vm.busy.collectAsStateWithLifecycle()
     val keys = preview["keys"]?.objects().orEmpty()
     val sponsored = preview["coupon"] is JsonObject
-    val approvalBilling = preview.billingVendor()
+    val approvalBilling = if (preview.isAgent()) preview.text("vendor") else preview.billingVendor()
     var chooseKey by remember { mutableStateOf(false) }
     var approvalKey by remember { mutableStateOf<String?>(null) }
-    ReviewDialog(if (link.kind == "login") t(Text.WebLogin) else preview.obj("app").text("name").ifBlank { t(Text.Review) }, vm::closeLink) {
+    ReviewDialog(if (preview.isAgent()) androidx.compose.ui.res.stringResource(R.string.agent_local) else if (link.kind == "login") t(Text.WebLogin) else preview.obj("app").text("name").ifBlank { t(Text.Review) }, vm::closeLink) {
         ServerLabel(vm); Hint(t(Text.Phishing)); Field(Text.Expires, preview.text("expires_at"))
         when(link.kind) {
             "connect" -> {
-                Field(Text.Vendor, preview.text("vendor")); Field(Text.Billing, preview.text("billing_vendor").ifBlank { preview.text("vendor") })
-                val origin = preview.text("origin")
-                if (origin.isBlank()) Hint(t(Text.Unverified)) else Field(Text.Origin, origin)
+                Field(Text.Vendor, providerTitle(preview.text("vendor"))); Field(Text.Billing, providerTitle(preview.text("billing_vendor").ifBlank { preview.text("vendor") }))
+                if (preview.isAgent()) {
+                    AgentIdentity(preview)
+                    Hint(androidx.compose.ui.res.stringResource(R.string.agent_explanation))
+                    AgentDestination(preview.text("vendor"))
+                    Hint(androidx.compose.ui.res.stringResource(R.string.agent_lifetime))
+                } else {
+                    val origin = preview.text("origin")
+                    if (origin.isBlank()) Hint(t(Text.Unverified)) else Field(Text.Origin, origin)
+                }
                 if (preview.flag("requires_ask")) Hint(t(Text.FirstGrant))
-                Action(Text.Allow, ready && !busy) {
+                Button(onClick = {
                     if (sponsored) {
                         approvalKey = null
                         approve = true
                     } else chooseKey = true
+                }, enabled = ready && !busy, modifier = Modifier.fillMaxWidth()) {
+                    androidx.compose.material3.Text(if (preview.isAgent()) androidx.compose.ui.res.stringResource(R.string.agent_connect) else t(Text.Allow))
                 }; Action(Text.Deny, ready && !busy) { vm.decideLink(link, revision, "deny", policy("ask", ""), verify) }
             }
             "enroll" -> {
-                Field(Text.Vendor, preview.text("vendor")); Field(Text.Status, statusText(preview.text("status"))); Field(Text.CandidateKey, preview.text("last4").ifBlank { "—" }); Hint(t(Text.EnrollmentHint))
+                Field(Text.Vendor, providerTitle(preview.text("vendor"))); Field(Text.Status, statusText(preview.text("status"))); Field(Text.CandidateKey, preview.text("last4").ifBlank { "—" }); Hint(t(Text.EnrollmentHint))
                 when(preview.text("status")) {
                     "pending" -> Action(Text.Claim, ready && !busy) { vm.decideLink(link, revision, "claim", policy("ask", ""), verify) }
                     "submitted" -> Action(Text.ConfirmKey, ready && !busy) { vm.decideLink(link, revision, "confirm", policy("ask", ""), verify) }
@@ -251,9 +291,10 @@ private val sage = Color(0xFF507B66)
     if (chooseKey) KeyPicker(keys, approvalBilling, "", { chooseKey = false }) { id ->
         approvalKey = id
         chooseKey = false
-        approve = true
+        if (preview.isAgent()) vm.decideLink(link, revision, "approve", policy("ask", ""), verify, approvalBilling, id)
+        else approve = true
     }
-    if (approve) PolicyDialog(Text.Allow, !preview.flag("requires_ask"), false, { approve = false }) { selected -> vm.decideLink(link, revision, "approve", selected!!, verify, approvalBilling, approvalKey); approve = false }
+    if (approve) PolicyDialog(Text.Allow, !preview.isAgent() && !preview.flag("requires_ask"), false, { approve = false }) { selected -> vm.decideLink(link, revision, "approve", selected!!, verify, approvalBilling, approvalKey); approve = false }
 }
 @Composable private fun JsonContent(value: JsonElement?) { SelectionContainer { androidx.compose.material3.Text(value?.let { wireJson.encodeToString(JsonElement.serializer(), it) } ?: "—", fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall) } }
 @Composable internal fun ReviewDialog(title: String, dismiss: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
@@ -268,12 +309,13 @@ private val sage = Color(0xFF507B66)
     AlertDialog(onDismissRequest = onDismiss, title = { androidx.compose.material3.Text(t(title)) }, text = { Column(verticalArrangement = Arrangement.spacedBy(12.dp)) { if (hint != null) Hint(t(hint)); if (secret) OutlinedTextField(value, { value = it }, label = { androidx.compose.material3.Text(t(label)) }, visualTransformation = PasswordVisualTransformation(), singleLine = true, modifier = Modifier.fillMaxWidth()) else OutlinedTextField(value, { value = it }, label = { androidx.compose.material3.Text(t(label)) }, singleLine = true, modifier = Modifier.fillMaxWidth()) } }, confirmButton = { TextButton(onClick = { save(value) }, enabled = value.isNotBlank()) { androidx.compose.material3.Text(t(Text.Save)) } }, dismissButton = { TextButton(onClick = onDismiss) { androidx.compose.material3.Text(t(Text.Cancel)) } })
 }
 @Composable internal fun ConfirmDialog(title: Text, hint: Text, dismiss: () -> Unit, confirm: () -> Unit) { AlertDialog(onDismissRequest = dismiss, title = { androidx.compose.material3.Text(t(title)) }, text = { Hint(t(hint)) }, confirmButton = { TextButton(onClick = confirm) { androidx.compose.material3.Text(t(Text.Confirm)) } }, dismissButton = { TextButton(onClick = dismiss) { androidx.compose.material3.Text(t(Text.Cancel)) } }) }
-@Composable private fun PolicyDialog(title: Text, wide: Boolean, once: Boolean, dismiss: () -> Unit, confirm: (JsonObject?) -> Unit) {
+@Composable private fun PolicyDialog(title: Text, wide: Boolean, once: Boolean, dismiss: () -> Unit, allowsTrust: Boolean = true, confirm: (JsonObject?) -> Unit) {
     var mode by remember { mutableStateOf(if (once) "once" else "ask") }; var amount by remember { mutableStateOf("") }; var invalid by remember { mutableStateOf(false) }
     AlertDialog(onDismissRequest = dismiss, title = { androidx.compose.material3.Text(t(title)) }, text = { Column(Modifier.verticalScroll(rememberScrollState())) {
         val choices = if (once) listOf("once" to Text.Once) else listOf("ask" to Text.Ask)
-        (choices + if (wide) listOf("count" to Text.Count, "budget" to Text.Budget, "trust" to Text.Trust) else emptyList()).forEach { (value, label) -> Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).selectable(selected = mode == value, role = Role.RadioButton, onClick = { mode = value }), horizontalArrangement = Arrangement.spacedBy(8.dp)) { RadioButton(mode == value, null); androidx.compose.material3.Text(t(label), Modifier.padding(top = 12.dp)) } }
+        (choices + (if (wide) listOf("count" to Text.Count, "budget" to Text.Budget) else emptyList()) + (if (wide && allowsTrust) listOf("trust" to Text.Trust) else emptyList())).forEach { (value, label) -> Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).selectable(selected = mode == value, role = Role.RadioButton, onClick = { mode = value }), horizontalArrangement = Arrangement.spacedBy(8.dp)) { RadioButton(mode == value, null); androidx.compose.material3.Text(t(label), Modifier.padding(top = 12.dp)) } }
         if (mode !in listOf("once", "ask")) OutlinedTextField(amount, { amount = it }, label = { androidx.compose.material3.Text(t(Text.Amount)) }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), isError = invalid)
+        if (mode == "count" && once) Hint(androidx.compose.ui.res.stringResource(R.string.agent_count_includes_current))
         if (mode == "trust") Hint(t(Text.TrustHint)); if (invalid) Hint(t(Text.InvalidAmount))
     } }, confirmButton = { TextButton(onClick = { val result = runCatching { if (mode == "once") null else policy(mode, amount) }; if (result.isSuccess) confirm(result.getOrNull()) else invalid = true }) { androidx.compose.material3.Text(t(Text.Allow)) } }, dismissButton = { TextButton(onClick = dismiss) { androidx.compose.material3.Text(t(Text.Cancel)) } })
 }

@@ -237,4 +237,15 @@
     <string name="widget_other_total">その他（%1$d）%2$s</string>
     <string name="widget_trend_title">UTC の14日間の推移</string>
     <string name="widget_trend_description">日別の判明した料金、古い順：%1$s</string>
+    <string name="agent_local">ローカル Agent</string>
+    <string name="agent_self_reported">このコンピュータによる自己申告</string>
+    <string name="agent_explanation">コンピュータ上で動く AI Agent です。キーは渡されず、利用はあなたの承認から始まります。</string>
+    <string name="agent_data_destination">データの送信先：%1$s</string>
+    <string name="agent_lifetime">接続から24時間後に自動的に終了します。</string>
+    <string name="agent_connect">接続して毎回確認</string>
+    <string name="agent_count_includes_current">次の N 回には今回のリクエストも含まれます。</string>
+    <string name="agent_ended">終了しました。再度ペアリングしてください</string>
+    <string name="agent_ends_at">%1$s に終了</string>
+    <string name="agent_ends_hours">%1$d 時間後に終了</string>
+    <string name="agent_ends_minutes">%1$d 分後に終了</string>
 </resources>
