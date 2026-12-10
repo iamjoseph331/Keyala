@@ -45,6 +45,18 @@ class ContractTest {
         assertFalse(buildJsonObject {}.isAgent())
     }
 
+    @Test fun requestIdentityDoesNotDependOnLoadedGrants() {
+        for (kind in listOf("agent", "app", "unknown")) {
+            val request = wireJson.parseToJsonElement("""{"grant_id":"unloaded_grant","grant_kind":"$kind","client_label":"My computer","vendor":"openai"}""").jsonObject
+            assertEquals(kind == "agent", request.isAgentRequest())
+            assertEquals(kind == "app", request.requestAllowsTrust())
+            assertEquals("My computer", request.text("client_label"))
+        }
+        val legacy = wireJson.parseToJsonElement("""{"grant_id":"unloaded_grant","vendor":"gemini"}""").jsonObject
+        assertFalse(legacy.requestAllowsTrust())
+        assertFalse(legacy.isAgentRequest())
+    }
+
     @Test fun reviewSelectionRejectsOldResultAndOldApproval() {
         val selected = ReviewSelection<String>()
         val a = selected.select("A")

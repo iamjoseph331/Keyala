@@ -194,6 +194,7 @@ class KeyalaViewModel(application: Application) : AndroidViewModel(application) 
         if (approve && !verify()) return@action
         currentCoroutineContext().ensureActive()
         if (!connected.value || !requestSelection.matches(id, revision)) return@action
+        if (approve && policy?.text("mode") == "trust" && detail.value?.requestAllowsTrust() != true) return@action
         val body = buildJsonObject { if (policy != null) put("policy", policy) }
         val result = api.call("POST", "/v1/me/requests/${id}/${if (approve) "approve" else "deny"}", body).jsonObject
         if (requestSelection.matches(id, revision)) detail.value = result

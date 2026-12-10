@@ -148,7 +148,7 @@ private val sage = Color(0xFF507B66)
             Field(Text.ApiKey, grant.obj("key").takeIf { it.isNotEmpty() }?.let { bound ->
                 keyLabel(bound) + if (bound.flag("removed")) " • ${t(Text.KeyRemoved)}" else ""
             } ?: "—")
-            TextButton(onClick = { rebind = grant }) { androidx.compose.material3.Text(t(Text.ChangeKey)) }
+            if (!grant.isAgent()) TextButton(onClick = { rebind = grant }) { androidx.compose.material3.Text(t(Text.ChangeKey)) }
         }
         Row { TextButton(onClick = { edit = grant }) { androidx.compose.material3.Text(t(Text.Edit)) }; TextButton(onClick = { revoke = grant }) { androidx.compose.material3.Text(t(Text.Revoke)) } }
     } }
@@ -220,10 +220,9 @@ private val sage = Color(0xFF507B66)
     val ready by vm.connected.collectAsStateWithLifecycle()
     val busy by vm.busy.collectAsStateWithLifecycle()
     var approve by remember { mutableStateOf(false) }
-    val grants by vm.grants.collectAsStateWithLifecycle()
-    val agent = grants.firstOrNull { it.text("id") == request.text("grant_id") && it.isAgent() }
-    ReviewDialog(if (agent != null) androidx.compose.ui.res.stringResource(R.string.agent_local) else request.obj("app").text("name"), vm::closeRequest) {
-        if (agent != null) { AgentIdentity(agent); AgentDestination(request.text("vendor")) }
+    val agent = request.isAgentRequest()
+    ReviewDialog(if (agent) androidx.compose.ui.res.stringResource(R.string.agent_local) else request.obj("app").text("name"), vm::closeRequest) {
+        if (agent) { AgentIdentity(request); AgentDestination(request.text("vendor")) }
         Field(Text.Status, statusText(request.text("status"))); Field(Text.Vendor, providerTitle(request.text("vendor"))); Field(Text.Billing, providerTitle(request.text("billing_vendor").ifBlank { request.text("vendor") })); Field(Text.Model, request.text("model"))
         request.obj("key").takeIf { it.isNotEmpty() }?.let { key ->
             Field(Text.ApiKey, keyLabel(key) + if (key.flag("removed")) " • ${t(Text.KeyRemoved)}" else "")
@@ -239,7 +238,7 @@ private val sage = Color(0xFF507B66)
         }
         if (request.text("status") == "pending") { Action(Text.Allow, ready && !busy) { approve = true }; Action(Text.Deny, ready && !busy) { vm.requestDecision(request.text("id"), revision, false, null, verify) } }
     }
-    if (approve) PolicyDialog(Text.Allow, true, true, { approve = false }, allowsTrust = agent == null) { policy -> vm.requestDecision(request.text("id"), revision, true, policy, verify); approve = false }
+    if (approve) PolicyDialog(Text.Allow, true, true, { approve = false }, allowsTrust = request.requestAllowsTrust()) { policy -> vm.requestDecision(request.text("id"), revision, true, policy, verify); approve = false }
 }
 @Composable private fun LinkDialog(vm: KeyalaViewModel, link: ReviewLink, preview: JsonObject, revision: Int, verify: suspend () -> Boolean) {
     var approve by remember { mutableStateOf(false) }
@@ -317,7 +316,7 @@ private val sage = Color(0xFF507B66)
         if (mode !in listOf("once", "ask")) OutlinedTextField(amount, { amount = it }, label = { androidx.compose.material3.Text(t(Text.Amount)) }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), isError = invalid)
         if (mode == "count" && once) Hint(androidx.compose.ui.res.stringResource(R.string.agent_count_includes_current))
         if (mode == "trust") Hint(t(Text.TrustHint)); if (invalid) Hint(t(Text.InvalidAmount))
-    } }, confirmButton = { TextButton(onClick = { val result = runCatching { if (mode == "once") null else policy(mode, amount) }; if (result.isSuccess) confirm(result.getOrNull()) else invalid = true }) { androidx.compose.material3.Text(t(Text.Allow)) } }, dismissButton = { TextButton(onClick = dismiss) { androidx.compose.material3.Text(t(Text.Cancel)) } })
+    } }, confirmButton = { TextButton(onClick = { val result = runCatching { if (mode == "once") null else { require(mode != "trust" || allowsTrust); policy(mode, amount) } }; if (result.isSuccess) confirm(result.getOrNull()) else invalid = true }) { androidx.compose.material3.Text(t(Text.Allow)) } }, dismissButton = { TextButton(onClick = dismiss) { androidx.compose.material3.Text(t(Text.Cancel)) } })
 }
 @Composable private fun PasswordLogin(vm: KeyalaViewModel, dismiss: () -> Unit) {
     var username by remember { mutableStateOf("") }; var password by remember { mutableStateOf("") }

@@ -35,6 +35,8 @@ fun providerTitle(vendor: String): String = when (vendor) {
     else -> vendor
 }
 fun JsonObject.isAgent() = text("kind") == "agent"
+fun JsonObject.isAgentRequest() = text("grant_kind") == "agent"
+fun JsonObject.requestAllowsTrust() = text("grant_kind") == "app"
 fun JsonObject.agentEndMinutes(now: java.time.Instant): Long? = runCatching {
     java.time.Duration.between(now, java.time.Instant.parse(obj("policy").text("expires_at"))).seconds.let {
         if (it <= 0) 0 else (it + 59) / 60
