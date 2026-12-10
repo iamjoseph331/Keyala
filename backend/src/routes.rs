@@ -12,10 +12,13 @@ use tokio_stream::{wrappers::BroadcastStream, Stream, StreamExt};
 
 pub const CODE_ALPHABET: &[u8] = b"ABCDEFGHJKLMNPQRSTUVWXYZ23456789"; // no 0/O/1/I
 pub fn vendor_ok(v: &str) -> R<()> {
-    if matches!(v, "openai" | "anthropic" | "openrouter") {
+    if crate::keys::provider(v).is_some_and(|p| p.app) {
         Ok(())
     } else {
-        Err(bad("vendor must be openai, anthropic or openrouter"))
+        Err(bad(format!(
+            "vendor must be {}",
+            crate::keys::id_list(|p| p.app)
+        )))
     }
 }
 pub fn not_found(what: &str) -> ApiError {
