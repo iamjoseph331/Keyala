@@ -11314,7 +11314,8 @@ async fn agents_off_after_restart_blocks_approving_and_sending_agent_requests() 
     sqlx_exec(&t, "UPDATE grants SET kind='agent', mode='budget', remaining_micro=500000, expires_at=9999999999").await;
     sqlx_exec(&t, &format!("UPDATE requests SET status='approved', reserved_micro=5000, policy_gen=(SELECT policy_gen FROM grants WHERE id='{gid}') WHERE id='{queued_id}'")).await;
 
-    // lift the pause before the restart: the restarted server must be the only one able to act on the row
+    // the original server's pool is closed so its background tasks cannot race the restarted server for the row
+    t.state.db.close().await;
     std::fs::remove_file(&pause).unwrap();
     // restart with the switch off: startup resume runs inside build_state and must deny + refund, not send
     let (base, c, state) = serve(cfg_on(&url, false)).await;
