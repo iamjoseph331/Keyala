@@ -22,8 +22,8 @@ enum ContractTests {
             precondition(grants[0].provider.title == (vendor == "gemini" ? "Google Gemini" : vendor))
             precondition(grants[0].expiresAt == "2099-01-01T00:00:00Z")
         }
-        let agentRequest = try JSONDecoder().decode(RequestRecord.self, from: Data(#"{"id":"req_agent","grant_id":"gr_agent","app":{"id":"app_local_agent","name":"Local agent"},"vendor":"gemini","model":"test-model","status":"pending","created_at":"2026-12-10T00:00:00Z","estimated_usd":0.01}"#.utf8))
-        precondition(agentRequest.grantID == "gr_agent" && agentRequest.appID == "app_local_agent")
+        var legacyRequest = try JSONDecoder().decode(RequestRecord.self, from: Data(#"{"id":"req_agent","grant_id":"gr_agent","app":{"id":"app_local_agent","name":"Local agent"},"vendor":"gemini","model":"test-model","status":"pending","created_at":"2026-12-10T00:00:00Z","estimated_usd":0.01}"#.utf8))
+        precondition(legacyRequest.grantID == "gr_agent" && legacyRequest.appID == "app_local_agent")
         let loginID = "wl_abcdefghijklmnopqrstuv"
         for host in [AppPreferences.productionURL, AppPreferences.stagingURL] {
             precondition(WebLoginLink.id(from: host + "/login/" + loginID) == loginID)
@@ -217,7 +217,7 @@ enum ContractTests {
         precondition(!shortcut.canApproveWithSwipe)
         shortcut.estimatedCostMicrousd = 28; shortcut.payload = nil
         precondition(!shortcut.canApproveWithSwipe)
-        for kind in ["agent", "app", "unknown"] {
+        for kind in ["agent", "app", "unknown", ""] {
             let data = Data("""
             {"id":"req_agent","grant_id":"unloaded_grant","grant_kind":"\(kind)","client_label":"My computer","app":{"id":"app_local_agent","name":"Local agent"},"vendor":"openai","model":"test-model","status":"pending","created_at":"2026-12-10T00:00:00Z","estimated_usd":0.01,"payload":{"messages":[]}}
             """.utf8)
@@ -231,7 +231,8 @@ enum ContractTests {
             let merged = RequestHistory.merging(existing: [], incoming: [record]).first!
             precondition(merged.isAgent == record.isAgent && merged.clientLabel == "My computer")
         }
-        precondition(!agentRequest.allowsTrust && !agentRequest.canApproveWithSwipe && agentRequest.requiresFullReview, "Missing Agent metadata must not enable trust or swipe")
+        legacyRequest.payload = .object(["messages": .array([])])
+        precondition(!legacyRequest.allowsTrust && !legacyRequest.canApproveWithSwipe && legacyRequest.requiresFullReview, "Missing metadata must not enable trust or swipe")
         let browserPreview = try decoder.decode(ConnectPreview.self, from: Data(#"{"app":{"name":"Resume Tailor"},"vendor":"openai","origin":"https://example.invalid:8443","requires_ask":true}"#.utf8))
         precondition(browserPreview.sourceHost == "example.invalid:8443" && browserPreview.requiresAsk == true)
         let serverPreview = try decoder.decode(ConnectPreview.self, from: Data(#"{"app":{"name":"Example app"},"vendor":"anthropic","origin":null,"requires_ask":false}"#.utf8))

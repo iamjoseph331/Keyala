@@ -2,6 +2,9 @@ import Foundation
 
 @main enum AgentStoreChecks {
     @MainActor static func main() async throws {
+        precondition(DemoFixtures.requests.allSatisfy { $0.grantKind == "app" })
+        precondition(DemoFixtures.requests.first { $0.coupon == nil && $0.status == "pending" }!.canApproveWithSwipe)
+        precondition(!DemoFixtures.requests.first { $0.coupon != nil }!.canApproveWithSwipe)
         let suite = "keyala-agent-check-" + UUID().uuidString
         let defaults = UserDefaults(suiteName: suite)!
         defer { defaults.removePersistentDomain(forName: suite) }
