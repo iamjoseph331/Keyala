@@ -50,28 +50,33 @@ pub struct PasswordIn {
     password: String,
 }
 
+/// Length check and argon2id hash of a new web password.
+async fn new_password_hash(pw: String) -> R<String> {
+    if !(12..=200).contains(&pw.chars().count()) {
+        return Err(bad("password must be 12 to 200 characters"));
+    }
+    tokio::task::spawn_blocking(move || hash_password(&pw))
+        .await
+        .ok()
+        .flatten()
+        .ok_or_else(|| api(500, "internal", "internal error"))
+}
+
 pub async fn set_password(
     State(s): State<AppState>,
     h: HeaderMap,
     J(b): J<PasswordIn>,
 ) -> R<Json<Value>> {
     let u = auth_session(&s, &h).await?;
-    let n = b.password.chars().count();
-    if !(12..=200).contains(&n) {
-        return Err(bad("password must be 12 to 200 characters"));
-    }
-    let pw = b.password;
-    let hash = tokio::task::spawn_blocking(move || hash_password(&pw))
-        .await
-        .ok()
-        .flatten()
-        .ok_or_else(|| api(500, "internal", "internal error"))?;
+    let hash = new_password_hash(b.password).await?;
     let mut tx = s.db.begin().await?;
-    sqlx::query("UPDATE users SET password_hash=? WHERE id=?")
-        .bind(hash)
-        .bind(&u)
-        .execute(&mut *tx)
-        .await?;
+    sqlx::query(
+        "UPDATE users SET password_hash=?, reset_hash=NULL, reset_expires_at=NULL WHERE id=?",
+    )
+    .bind(hash)
+    .bind(&u)
+    .execute(&mut *tx)
+    .await?;
     end_web_sessions(&mut tx, &u).await?;
     tx.commit().await?;
     Ok(Json(json!({"has_password": true})))
@@ -80,10 +85,12 @@ pub async fn set_password(
 pub async fn delete_password(State(s): State<AppState>, h: HeaderMap) -> R<Json<Value>> {
     let u = auth_session(&s, &h).await?;
     let mut tx = s.db.begin().await?;
-    sqlx::query("UPDATE users SET password_hash=NULL WHERE id=?")
-        .bind(&u)
-        .execute(&mut *tx)
-        .await?;
+    sqlx::query(
+        "UPDATE users SET password_hash=NULL, reset_hash=NULL, reset_expires_at=NULL WHERE id=?",
+    )
+    .bind(&u)
+    .execute(&mut *tx)
+    .await?;
     end_web_sessions(&mut tx, &u).await?;
     tx.commit().await?;
     Ok(Json(json!({"has_password": false})))
@@ -96,6 +103,127 @@ async fn end_web_sessions(tx: &mut sqlx::SqliteConnection, uid: &str) -> R<()> {
         .execute(tx)
         .await?;
     Ok(())
+}
+
+// ---------- emailed password reset ----------
+
+const RESET_FROM: &str = "Keyala <support@keyala.io>";
+const RESET_TTL_SECS: i64 = 1800;
+
+#[derive(Deserialize)]
+pub struct ForgotIn {
+    email: String,
+}
+
+/// Always the same 200, whether or not the account exists, has a password or has a mail address, and the mail
+/// goes out after the answer, so neither the body nor the timing says anything about the account.
+pub async fn password_forgot(
+    State(s): State<AppState>,
+    ConnectInfo(peer): ConnectInfo<SocketAddr>,
+    headers: HeaderMap,
+    J(b): J<ForgotIn>,
+) -> R<Json<Value>> {
+    rate_limit(&s, peer, &headers, "pwforgot", 5, 3600, "reset requests")?;
+    let name = b.email.trim().to_lowercase();
+    let uid: Option<String> = sqlx::query_scalar(
+        "SELECT id FROM users WHERE lower(email)=? AND password_hash IS NOT NULL",
+    )
+    .bind(&name)
+    .fetch_optional(&s.db)
+    .await?;
+    // per account as well, quietly, so nobody can flood one inbox from many addresses
+    if let Some(uid) =
+        uid.filter(|u| !crate::routes::limited(&s, &format!("pwforgot:{u}"), 3, 3600))
+    {
+        let s = s.clone();
+        tokio::spawn(async move { send_reset(&s, &uid).await });
+    }
+    Ok(Json(json!({"sent": true})))
+}
+
+/// Mails a fresh link (replacing any older one) to the account's verified address, the same address rules as
+/// coupon mail (`coupons::recipient`): the requester never chooses where it goes. No address: nothing is sent.
+async fn send_reset(s: &AppState, uid: &str) {
+    let mock = s.cfg.email_mock;
+    if !mock && s.cfg.resend_api_key.is_none() {
+        tracing::info!("password reset email is off (set KEYALA_RESEND_API_KEY)");
+        return;
+    }
+    let Some(to) = crate::coupons::recipient(s, Some(uid)).await else {
+        return;
+    };
+    let token = new_token("pwr_");
+    let stored = sqlx::query("UPDATE users SET reset_hash=?, reset_expires_at=? WHERE id=? AND password_hash IS NOT NULL")
+        .bind(hash_token(&token))
+        .bind(after(RESET_TTL_SECS))
+        .bind(uid)
+        .execute(&s.db)
+        .await;
+    if !matches!(stored, Ok(r) if r.rows_affected() == 1) {
+        return;
+    }
+    let text = format!(
+        "Someone asked to reset the web password of your Keyala account.\n\n\
+         Set a new password here (the link works once, for 30 minutes):\n{}/console#reset={token}\n\n\
+         A new password signs out every web session. Your phone app stays signed in.\n\
+         If this was not you, ignore this email: your password stays as it is.\n"
+        , s.cfg.public_url
+    );
+    let body = json!({"from": RESET_FROM, "to": [to], "subject": "Reset your Keyala web password", "text": text});
+    let key = new_id("pwr");
+    let status = if mock {
+        let mut m = s.mail_mock.lock().unwrap_or_else(|e| e.into_inner());
+        m.sent.push(crate::coupons::SentMail {
+            idempotency_key: key,
+            body,
+        });
+        Ok(200)
+    } else {
+        crate::coupons::send_resend(s, &key, &body).await
+    };
+    match status {
+        Ok(200..=299) => tracing::info!("password reset email sent"),
+        Ok(c) => tracing::warn!("password reset email refused ({c})"),
+        Err(e) => tracing::warn!("password reset email failed: {e}"),
+    }
+}
+
+#[derive(Deserialize)]
+pub struct ResetIn {
+    token: String,
+    password: String,
+}
+
+/// Uses the link once: sets the password, clears the link, ends web sessions. Wrong, used or expired: 400.
+pub async fn password_reset(
+    State(s): State<AppState>,
+    ConnectInfo(peer): ConnectInfo<SocketAddr>,
+    headers: HeaderMap,
+    J(b): J<ResetIn>,
+) -> R<Json<Value>> {
+    rate_limit(&s, peer, &headers, "pwreset", 10, 600, "reset attempts")?;
+    let hash = new_password_hash(b.password).await?;
+    let mut tx = s.db.begin().await?;
+    let uid: Option<String> = sqlx::query_scalar(
+        "UPDATE users SET password_hash=?, reset_hash=NULL, reset_expires_at=NULL \
+         WHERE reset_hash=? AND reset_expires_at>? AND password_hash IS NOT NULL RETURNING id",
+    )
+    .bind(hash)
+    .bind(hash_token(&b.token))
+    .bind(now())
+    .fetch_optional(&mut *tx)
+    .await?;
+    let Some(uid) = uid else {
+        return Err(api(
+            400,
+            "invalid_reset_link",
+            "this reset link is wrong, used or expired",
+        ));
+    };
+    end_web_sessions(&mut tx, &uid).await?;
+    tx.commit().await?;
+    tracing::info!("web password reset by email link");
+    Ok(Json(json!({"has_password": true})))
 }
 
 pub async fn me(State(s): State<AppState>, h: HeaderMap) -> R<Json<Value>> {

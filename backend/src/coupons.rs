@@ -932,7 +932,7 @@ fn plain_address(e: &str) -> bool {
 /// (`users.notify_email`, written by sign-in; NULL for accounts that have not signed in since, so they fail closed).
 /// Dev-login accounts have no verified address and only count under the mock transport. Placeholders (`.invalid`)
 /// and anything that is not one plain address are refused. The client can never choose a recipient.
-async fn recipient(s: &AppState, owner: Option<&str>) -> Option<String> {
+pub(crate) async fn recipient(s: &AppState, owner: Option<&str>) -> Option<String> {
     let (email, notify, federated): (String, Option<String>, bool) = sqlx::query_as(
         "SELECT email, notify_email, apple_sub IS NOT NULL OR google_sub IS NOT NULL FROM users WHERE id=?",
     )
@@ -1125,7 +1125,7 @@ fn compose(kind: &str, code: &str, app: &str) -> (String, String) {
 
 /// The only outbound mail call: a fixed URL, bearer key from the environment, the stored message and its
 /// Idempotency-Key (the outbox id). Errors carry no URL, key, address or text.
-async fn send_resend(s: &AppState, key: &str, body: &Value) -> Result<u16, String> {
+pub(crate) async fn send_resend(s: &AppState, key: &str, body: &Value) -> Result<u16, String> {
     let Some(token) = &s.cfg.resend_api_key else {
         return Err("email not configured".into());
     };

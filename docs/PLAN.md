@@ -341,8 +341,16 @@ preferences PATCH. An expired web token is `401 unauthorized`.
 
 **Web password.** `PUT /v1/me/password {password}` (app session; 12..=200 chars else 400; stored as an argon2id hash on the
 user; -> `{has_password:true}`), `DELETE /v1/me/password` (-> `{has_password:false}`). Both end every web-scoped session of the account (password or phone
-sign-in); app sessions stay (**behavior change**, KEYALA-33). No email reset: a forgotten password is replaced from the app,
-or the user signs in to the web by phone. `POST /v1/auth/password
+sign-in); app sessions stay (**behavior change**, KEYALA-33). Both also void any outstanding reset link.
+**Emailed reset (KEYALA-33).** `POST /v1/auth/password/forgot {email}` (no auth) always answers `{sent:true}`; 429
+`rate_limited` at 5 per hour per address. Only when the email matches an account (case-insensitive) that has a web
+password, at most 3 per hour per account (silently), a mail goes out after the answer: from `Keyala <support@keyala.io>`
+to the account's verified address under the coupon-mail rules (`users.notify_email` for Apple/Google, never `.invalid`, never
+an address the client chose; dev accounts only under `KEYALA_EMAIL_MOCK`), with `{public_url}/console#reset={token}`. Needs
+`KEYALA_RESEND_API_KEY` (or the mock); otherwise nothing is sent. A new link replaces the older one (hash only on the user,
+30 min). `POST /v1/auth/password/reset {token, password}` (no auth; 10 per 10 min per address) sets the password, uses the
+link up, ends web sessions -> `{has_password:true}`; wrong, used or expired link `400 invalid_reset_link`; password length
+as above (400). The app, and phone sign-in for the web, still work for a forgotten password. `POST /v1/auth/password
 {username, password}` now has two meanings: the operator account (`KEYALA_PASSWORD_LOGIN`, unchanged: app-scoped session) or
 `username` = an account's email (case-insensitive) with a password set -> web-scoped session (response adds `expires_at`,
 `scope:"web"`). Unknown user and wrong password are the same `401 invalid_credentials` (an argon2 verify always runs); 10 per

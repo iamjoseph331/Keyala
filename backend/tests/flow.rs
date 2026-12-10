@@ -5134,6 +5134,121 @@ async fn web_password_set_login_and_operator_account_unchanged() {
 }
 
 #[tokio::test]
+async fn web_password_email_reset_link() {
+    let (base, c, state) = serve(Config {
+        email_mock: true,
+        ..test_cfg()
+    })
+    .await;
+    let t = T {
+        sess: dev_session(&c, &base, "Rs@b.co").await,
+        base,
+        c,
+        state,
+    };
+    let post = |path: &'static str, body: Value| call(&t, M::POST, path, None, Some(body));
+    let sent = || t.state.mail_mock.lock().unwrap().sent.clone();
+    let wait_mail = |n: usize| async move {
+        for _ in 0..100 {
+            if sent().len() >= n {
+                return;
+            }
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+        panic!("no reset mail");
+    };
+    // no password yet, unknown account: same answer, no mail
+    for e in ["rs@b.co", "nobody@b.co"] {
+        let r = json_of(post("/v1/auth/password/forgot", json!({"email": e})).await).await;
+        assert_eq!(r["sent"], true);
+    }
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    assert!(sent().is_empty());
+    call(
+        &t,
+        M::PUT,
+        "/v1/me/password",
+        Some(&t.sess),
+        Some(json!({"password": "first-long-password"})),
+    )
+    .await;
+    let web = json_of(
+        post(
+            "/v1/auth/password",
+            json!({"username": "rs@b.co", "password": "first-long-password"}),
+        )
+        .await,
+    )
+    .await;
+    let web = web["session_token"].as_str().unwrap().to_string();
+    // a second request replaces the first link
+    for _ in 0..2 {
+        assert_eq!(
+            post("/v1/auth/password/forgot", json!({"email": " RS@b.co "}))
+                .await
+                .status(),
+            200
+        );
+    }
+    wait_mail(2).await;
+    let mails = sent();
+    for m in &mails {
+        assert_eq!(m.body["from"], "Keyala <support@keyala.io>");
+        assert_eq!(m.body["to"][0], "rs@b.co");
+    }
+    let (old, tok) = (link_of(&mails[0].body), link_of(&mails[1].body));
+    let reset = |tok: String, pw: &'static str| {
+        post(
+            "/v1/auth/password/reset",
+            json!({"token": tok, "password": pw}),
+        )
+    };
+    let r = reset(old, "second-long-password").await;
+    assert_eq!(r.status(), 400);
+    assert_eq!(json_of(r).await["error"]["type"], "invalid_reset_link");
+    assert_eq!(reset(tok.clone(), "short").await.status(), 400);
+    assert_eq!(
+        reset(tok.clone(), "second-long-password").await.status(),
+        200
+    );
+    // once only; old password and web session gone, app session and new password work
+    assert_eq!(reset(tok, "third-long-password").await.status(), 400);
+    assert_eq!(
+        call(&t, M::GET, "/v1/me", Some(&web), None).await.status(),
+        401
+    );
+    assert_eq!(t.user_get("/v1/me").await["has_password"], true);
+    let login = |pw: &'static str| {
+        post(
+            "/v1/auth/password",
+            json!({"username": "rs@b.co", "password": pw}),
+        )
+    };
+    assert_eq!(login("first-long-password").await.status(), 401);
+    assert_eq!(login("second-long-password").await.status(), 200);
+    // an expired link does nothing
+    post("/v1/auth/password/forgot", json!({"email": "rs@b.co"})).await;
+    wait_mail(3).await;
+    let tok = link_of(&sent()[2].body);
+    sqlx::query("UPDATE users SET reset_expires_at='2000-01-01T00:00:00.000Z'")
+        .execute(&t.state.db)
+        .await
+        .unwrap();
+    assert_eq!(reset(tok, "fourth-long-password").await.status(), 400);
+}
+
+fn link_of(b: &Value) -> String {
+    let text = b["text"].as_str().unwrap();
+    text.split("#reset=")
+        .nth(1)
+        .unwrap()
+        .split_whitespace()
+        .next()
+        .unwrap()
+        .to_string()
+}
+
+#[tokio::test]
 async fn console_apps_create_list_claim_report_rotate_and_isolation() {
     let t = T::new().await;
     let web = web_via_phone(&t).await;

@@ -552,6 +552,8 @@ pub fn router(state: AppState) -> Router {
             axum::routing::delete(passkey::remove),
         )
         .route("/v1/auth/password", post(password_login))
+        .route("/v1/auth/password/forgot", post(console::password_forgot))
+        .route("/v1/auth/password/reset", post(console::password_reset))
         .route("/v1/me", get(console::me))
         .route(
             "/v1/me/password",
