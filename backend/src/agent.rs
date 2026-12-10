@@ -1,5 +1,6 @@
 //! Keyala For Agents (thin slice): a local agent pairs without an app secret and gets a grant of kind `agent`.
-//! Every call asks, the policy is locked, the grant ends 24 h after approval, and fixed limits apply
+//! It starts at ask and may be widened to count or budget like an app grant (never trust); it ends 24 h after
+//! pairing whatever its policy says, and fixed per-call limits apply even to auto-approved calls
 //! (docs/keyala-for-agents.md §8, §10, §11). Calls use the ordinary proxy routes.
 use crate::routes::{limit_key, rate_limit, CODE_ALPHABET};
 use crate::*;
@@ -20,23 +21,22 @@ const MAX_COST_MICRO: i64 = 500_000;
 /// OpenAI chat-completions shape only, so one adapter speaks to all of them. Never OpenRouter-routed.
 const VENDORS: [&str; 3] = ["gemini", "openai", "openrouter"];
 
-pub fn policy_locked() -> ApiError {
+pub fn trust_not_allowed() -> ApiError {
     api(
         400,
-        "policy_locked",
-        "an agent connection always asks for every call; its policy cannot be changed",
+        "trust_not_allowed",
+        "an agent connection can use ask, count or budget, never trust",
     )
 }
 
-/// The only policy an agent grant has: ask, ending TTL_SECS from now.
-pub fn policy() -> Policy {
-    Policy {
-        mode: "ask".into(),
-        count: None,
-        micro: None,
-        alert: None,
-        expires_at: Some(after(TTL_SECS)),
+/// An agent grant takes the same policies as an app grant except `trust`. Its expiry is the end of the
+/// connection: TTL_SECS after pairing (`end` None), then kept as is; a policy never moves it.
+pub fn fit(mut p: Policy, end: Option<&str>) -> R<Policy> {
+    if p.mode == "trust" {
+        return Err(trust_not_allowed());
     }
+    p.expires_at = Some(end.map_or_else(|| after(TTL_SECS), str::to_string));
+    Ok(p)
 }
 
 #[derive(Deserialize)]

@@ -450,7 +450,7 @@ import WidgetKit
         }
         guard let current = requests.first(where: { $0.id == request.id }), current.status == "pending" else { return }
         let coupon = current.coupon ?? request.coupon
-        guard !approve || (request.payload != nil && (coupon == nil || reviewed)) else {
+        guard !approve || (request.payload != nil && (!current.requiresFullReview || reviewed)) else {
             report(APIError.http(0, localized("Open the complete request and review it before approving."))); return
         }
         let generation = contextGeneration; let api = client
@@ -472,7 +472,9 @@ import WidgetKit
                       requests.first(where: { $0.id == request.id })?.status == "pending" else { return }
             }
             let funding = requests.first(where: { $0.id == request.id })?.coupon ?? coupon
-            guard !approve || funding == nil || reviewed else { return }
+            guard let latest = requests.first(where: { $0.id == request.id }) else { return }
+            guard !approve || !latest.requiresFullReview || reviewed else { return }
+            guard !approve || policy.mode != "trust" || latest.allowsTrust else { return }
             if approve, let funding, funding.status != .active {
                 throw APIError.coupon(APIError.couponMessage(for: "coupon_" + funding.status.rawValue) ?? "This coupon is unavailable for this connection.")
             }
@@ -654,6 +656,7 @@ import WidgetKit
         try acceptKey(updated, generation: generation)
     }
     func rebindGrant(_ grant: GrantRecord, keyID: String) async throws {
+        guard !(grants.first { $0.id == grant.id } ?? grant).isAgent else { throw APIError.http(409, localized("Revoke this agent connection and pair again to change its key.")) }
         guard !demoMode else { throw APIError.http(0, "Sample data is offline.") }
         let generation = contextGeneration, api = client
         let updated = try await api.rebindGrant(id: grant.id, keyID: keyID)
@@ -744,6 +747,7 @@ import WidgetKit
     }
     func update(_ grant: GrantRecord, policy: Policy) async -> Bool {
         guard grant.coupon == nil, grants.first(where: { $0.id == grant.id })?.coupon == nil else { return false }
+        guard policy.mode != "trust" || !(grants.first { $0.id == grant.id } ?? grant).isAgent else { return false }
         if demoMode { infoMessage = "Demo policy changes are not sent to a server."; return false }
         let generation = contextGeneration; let api = client
         do {
@@ -1038,9 +1042,9 @@ enum DemoFixtures {
     static let coupon = Coupon(id: "demo-coupon", batchID: "demo-batch", app: .init(id: "demo-app-3", name: "Flashcard Studio", homepage: nil, iconURL: nil), vendor: .openAI, models: ["gpt-4o-mini"], remainingUSD: 0.8587, expiresAt: "2099-12-01T00:00:00.000Z", status: .active)
 
     static let requests: [RequestRecord] = [
-        RequestRecord(id: "demo-req-4822", appID: coupon.app.id, appName: coupon.app.name, provider: coupon.vendor, model: coupon.models[0], status: "pending", createdAt: "2026-11-14T08:23:00Z", expiresAt: nil, payload: .object(["messages": .array([.object(["role": .string("system"), "content": .string("Create one practice flashcard.")]), .object(["role": .string("user"), "content": .string("What is a prime number?")])])]), estimatedCostMicrousd: 28, actualCostMicrousd: nil, response: nil, error: nil, isDemo: true, coupon: coupon),
-        RequestRecord(id: "demo-req-4821", appID: "demo-app-1", appName: "Sketchpad AI", provider: .openAI, model: "gpt-4.1-mini", status: "pending", createdAt: "2026-11-14T08:22:00Z", expiresAt: "2026-11-14T08:23:00Z", payload: .object(["model": .string("gpt-4.1-mini"), "messages": .array([.object(["role": .string("system"), "content": .string("You are a concise design assistant.")]), .object(["role": .string("user"), "content": .string("Suggest three calmer colors for this dashboard: #F05A28, #192B47. Keep the palette accessible and explain your choices.")])]), "max_tokens": .number(240)]), payloadSHA256: nil, estimatedCostMicrousd: 28, reservedCostMicrousd: 28, actualCostMicrousd: nil, response: nil, error: nil, isDemo: true),
-        RequestRecord(id: "demo-req-4817", appID: "demo-app-2", appName: "Quiet Research", provider: .anthropic, model: "claude-sonnet-4", status: "completed", createdAt: "2026-11-14T07:58:00Z", expiresAt: nil, payload: .object(["model": .string("claude-sonnet-4"), "max_tokens": .number(160), "messages": .array([.object(["role": .string("user"), "content": .string("Summarize the key tradeoffs in this paragraph in two bullets.")])])]), payloadSHA256: nil, estimatedCostMicrousd: 61, reservedCostMicrousd: 61, actualCostMicrousd: 54, response: .object(["content": .array([.object(["type": .string("text"), "text": .string("• Simplicity improves adoption, while explicit permissions add friction.\n• Smaller models cut cost, while larger models may improve quality.")])]), "demo": .bool(true)]), error: nil, isDemo: true)
+        RequestRecord(id: "demo-req-4822", appID: coupon.app.id, grantKind: "app", appName: coupon.app.name, provider: coupon.vendor, model: coupon.models[0], status: "pending", createdAt: "2026-11-14T08:23:00Z", expiresAt: nil, payload: .object(["messages": .array([.object(["role": .string("system"), "content": .string("Create one practice flashcard.")]), .object(["role": .string("user"), "content": .string("What is a prime number?")])])]), estimatedCostMicrousd: 28, actualCostMicrousd: nil, response: nil, error: nil, isDemo: true, coupon: coupon),
+        RequestRecord(id: "demo-req-4821", appID: "demo-app-1", grantKind: "app", appName: "Sketchpad AI", provider: .openAI, model: "gpt-4.1-mini", status: "pending", createdAt: "2026-11-14T08:22:00Z", expiresAt: "2026-11-14T08:23:00Z", payload: .object(["model": .string("gpt-4.1-mini"), "messages": .array([.object(["role": .string("system"), "content": .string("You are a concise design assistant.")]), .object(["role": .string("user"), "content": .string("Suggest three calmer colors for this dashboard: #F05A28, #192B47. Keep the palette accessible and explain your choices.")])]), "max_tokens": .number(240)]), payloadSHA256: nil, estimatedCostMicrousd: 28, reservedCostMicrousd: 28, actualCostMicrousd: nil, response: nil, error: nil, isDemo: true),
+        RequestRecord(id: "demo-req-4817", appID: "demo-app-2", grantKind: "app", appName: "Quiet Research", provider: .anthropic, model: "claude-sonnet-4", status: "completed", createdAt: "2026-11-14T07:58:00Z", expiresAt: nil, payload: .object(["model": .string("claude-sonnet-4"), "max_tokens": .number(160), "messages": .array([.object(["role": .string("user"), "content": .string("Summarize the key tradeoffs in this paragraph in two bullets.")])])]), payloadSHA256: nil, estimatedCostMicrousd: 61, reservedCostMicrousd: 61, actualCostMicrousd: 54, response: .object(["content": .array([.object(["type": .string("text"), "text": .string("• Simplicity improves adoption, while explicit permissions add friction.\n• Smaller models cut cost, while larger models may improve quality.")])]), "demo": .bool(true)]), error: nil, isDemo: true)
     ]
 }
 

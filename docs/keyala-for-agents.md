@@ -172,8 +172,10 @@ sequenceDiagram
   3. adapter 領到 grant 後在終端機顯示綁定結果（帳號 email 遮罩、vendor、Key 名稱與末四碼），
      使用者按 Enter 確認才寫入 Keychain。
 - 手機批准時選擇 Key（v1 該 vendor 只有一把時預設）。grant 綁定 `key_id + key_version`。
-- Agent grant 的 policy 固定為 `ask`：`PATCH /v1/me/grants/{id}` 對 Agent grant 改 policy 回
-  `400 policy_locked`。存活 24 小時（policy `expires_at`），到期需重新配對。
+- Agent grant 的 policy 跟 App grant 同一套邏輯（Joseph 12/10 決定）：配對時一律 `ask`（同 App 第一次連線），
+  之後批准某一筆時或在 Grants 可改成「接下來 N 次」（`count`）或「預算上限」（`budget`）；**不允許 `trust`**
+  （`400 trust_not_allowed`）。存活 24 小時（policy `expires_at`，任何 policy 變更都不會移動它），到期需重新配對。
+  固定門檻（單筆 ≤ US$0.50、20 次／10 分鐘、32 KB、允許模型）對自動放行的呼叫一樣生效。
 - **到期要真的生效，但只限 Agent grant**：既有 App grant 的 policy `expires_at` 到期代表「回到逐次詢問」，
   不是 token 失效（`proxy.rs` 的 `decide`），這個語意不變。現行 `auth_grant` 只檢查 `revoked_at`，送出時的
   `approved → sending` 也只檢查撤銷。修改範圍，**全部加 `kind='agent'` 條件**：
@@ -353,11 +355,12 @@ Key：個人 Gemini · 末四碼 1234
 完整請求（2,140 字）
 [全部訊息與參數，可展開]
 
-[拒絕]                  [批准這一次]
+[拒絕]   [批准：這一次 ▾]（這一次／接下來 N 次／預算，無「信任」）
 ```
 
 - 推播只寫「Open Keyala to review a request」，不含 prompt、模型、費用（不受 detailed 設定影響）。
-- 不提供「信任此 Agent」或自動批准。
+- 批准選項沿用 App 的 `ApprovalPolicyView`，拿掉「信任」。自動放行的風險：回傳內容若含指令，後續呼叫在額度內不會再問；
+  上限由 count／budget、單筆 US$0.50 與 24 小時到期封住。
 - 結果狀態與 Agent 端一致：已完成／已拒絕／已到期／Key 已變更（重新配對）／結果不確定（可能已執行，不自動重送）。
 - 三語、深淺色、大字級、VoiceOver／TalkBack。
 - **客戶端相容（P1 必做）**：iOS 現有 Provider enum 不接受 `gemini`，舊版解碼 grants／requests 列表會失敗；
@@ -368,6 +371,34 @@ Key：個人 Gemini · 末四碼 1234
   2. 正式開放：先定最低支援版本（容忍未知 vendor 的版本），確認 production 上沒有更舊的版本在用
      （或強制更新）之後才在 production 開旗標。關端點不能消除舊版列表解碼風險，所以順序不能反過來。
   3. 開過之後再關：端點回 404、撤銷所有 Agent grant；既有 Gemini 歷史保留，由支援版 App 顯示。
+
+### 15.1 手機實作規格（v1，沿用現有畫面，iOS 與 Android 同步）
+
+以既有元件擴充，不新增頁面。API 見 `docs/PLAN.md`「Keyala For Agents」。
+
+1. **配對碼**：輸入框與深連結（`keyala://connect/KY-…`、`https://…/connect/KY-…`）同時接受 `KY-` + 4 碼（App）
+   與 `KY-` + 8 碼（Agent），大小寫不拘。iOS `PairingLink.code`（`Models.swift`）、Android 對應解析。
+   提示文字改為「KY-… 或 KC-…」不變。
+2. **Provider**：新增 `gemini`（標題 Google Gemini）；解碼遇到未知 vendor 不可讓整個列表失敗（顯示原字串）。
+   新增 Key 的清單來自 `GET /v1/providers`，Gemini 會自動出現。
+3. **配對預覽**（`ConnectAppView` 的 Review connection，`preview.kind == "agent"` 時）：
+   - 標題「本機 Agent」＋ `client_label`，旁邊標「本機自稱」；不顯示 `sourceHost` 那行與「Unverified app」警告，
+     改一行說明：「在你電腦上執行的 AI Agent。它拿不到你的 Key，每次使用先經過你同意。」
+   - 「資料將送往 {vendor 名稱}」；Key 選擇沿用（只列該 vendor 的 Key，不經 OpenRouter）。
+   - 一行「連線 24 小時後自動結束」。
+   - 按鈕沿用「Connect and ask each time」（`requiresAsk` 為 true）；配對時不提供其他 policy。
+4. **請求批准**（`RequestDetailView` + `ApprovalPolicyView`，request 所屬 grant 為 Agent）：
+   - 頂部標「本機 Agent · {client_label}（本機自稱）」與「資料將送往 {vendor}」。
+   - 完整 payload 照現有方式顯示（Agent 請求上限 32 KB，可完整讀）。
+   - `ApprovalPolicyView` 選項：這一次／接下來 N 次／預算，**隱藏「Trust this app」**。說明「接下來 N 次」包含這一次。
+5. **Grants 列表與詳情**（`GrantCard`、`GrantDetailView`）：
+   - Agent grant 標「本機 Agent」徽章＋ `client_label`（本機自稱）；app 名稱「Local agent」不另外顯示。
+   - 到期顯示「{相對時間} 後結束」，已到期顯示「已結束，需重新配對」（Agent 的 `expires_at` 是連線終點，不是 policy 到期）。
+   - 修改 policy 的選項同樣隱藏 trust；撤銷沿用。
+6. **錯誤處理**：`trust_not_allowed`、`policy_not_allowed_yet` 顯示伺服器訊息；正常 UI 不會觸發。
+7. **共通**：三語（en／ja／zh-Hant）、深淺色、大字級、VoiceOver／TalkBack；ContractTests 補 Agent preview／grant 解碼與 8 碼解析。
+
+不在 v1：推播文字泛化與合併（後端尚未做）、金額 ↔ token toggle、`key_changed` 狀態、估價 log 顯示。
 
 ## 16. 上線閘門
 
@@ -392,7 +423,7 @@ Key：個人 Gemini · 末四碼 1234
 ## 18. 驗收
 
 - **授權**：跨使用者／跨 grant 的 Key 與 request 參照不可用；Agent grant 無法經任何 policy／proxy
-  入口自動執行；`PATCH` 放寬回 `policy_locked`；Key 更換與送出競態只用批准綁定的版本。
+  入口拿到 `trust`（`trust_not_allowed`），配對時只能 `ask`，count／budget 不移動 24 小時到期；Key 更換與送出競態只用批准綁定的版本。
 - **濫用**：待審上限、速率、推播合併；配對碼查無限流；`connect_secret` 第二次領取失敗；
   綁定確認畫面顯示正確帳號。
 - **費用**：未定價模型拒絕並寫估價 log；`cost_over_limit`；`max_completion_tokens`／`reasoning_effort`／

@@ -66,10 +66,11 @@ pub fn provider_name(vendor: &str) -> &str {
 }
 
 /// `GET /v1/providers`: no auth, readable from any origin (it is the same for everyone).
-pub async fn providers() -> Json<Value> {
+pub async fn providers(State(s): State<AppState>) -> Json<Value> {
     Json(Value::Array(
         PROVIDERS
             .iter()
+            .filter(|p| s.cfg.agents || p.0 != "gemini")
             .map(|(id, name, hint, caps, console)| {
                 json!({"id": id, "name": name, "logo_url": null, "key_pattern_hint": hint,
                        "capabilities": caps, "console_url": console})
@@ -162,7 +163,10 @@ pub fn storable_ok(v: &str) -> R<()> {
 }
 
 /// Shape check only (no network): admin keys and other vendors' keys are refused.
-fn shape_check_storable(vendor: &str, raw: &str) -> R<String> {
+fn shape_check_storable(s: &AppState, vendor: &str, raw: &str) -> R<String> {
+    if vendor == "gemini" && !s.cfg.agents {
+        vendor_ok(vendor)?;
+    }
     storable_ok(vendor)?;
     let key = raw.trim();
     if key.len() < 8 || key.len() > 512 || !key.bytes().all(|b| b.is_ascii_graphic()) {
@@ -243,7 +247,7 @@ pub async fn check_key(s: &AppState, vendor: &str, raw: &str) -> R<(String, KeyC
 
 /// Same, for the key routes: ElevenLabs allowed.
 async fn check_key_storable(s: &AppState, vendor: &str, raw: &str) -> R<(String, KeyCheck)> {
-    let key = shape_check_storable(vendor, raw)?;
+    let key = shape_check_storable(s, vendor, raw)?;
     let st = probe(s, vendor, &key).await;
     if st == MANAGEMENT {
         return Err(api(

@@ -3,6 +3,27 @@ import Foundation
 @main
 enum ContractTests {
     static func main() throws {
+        for code in ["KY-AB12", "KY-AB12CD34"] {
+            for input in [code.lowercased(), "keyala://connect/" + code.lowercased(), AppPreferences.productionURL + "/connect/" + code.lowercased()] {
+                precondition(PairingLink.code(from: input) == code)
+            }
+        }
+        for code in ["KY-1234567", "KY-123456789", "KY-AB12_CD3", "keyala://connect/KY-AB12CD34/extra"] {
+            precondition(PairingLink.code(from: code) == nil)
+        }
+        let agentPreview = try JSONDecoder().decode(ConnectPreview.self, from: Data(#"{"kind":"agent","client_label":"My computer","app":{"name":"Local agent"},"vendor":"gemini","requires_ask":true}"#.utf8))
+        precondition(agentPreview.isAgent && agentPreview.clientLabel == "My computer" && agentPreview.requiresAsk == true)
+        precondition(agentPreview.keyProvider == .gemini && agentPreview.vendor.title == "Gemini (Google)")
+        for vendor in ["gemini", "future_vendor"] {
+            let grants = try JSONDecoder().decode([GrantRecord].self, from: Data("""
+            [{"id":"gr_agent","kind":"agent","client_label":"My computer","app":{"id":"app_local_agent","name":"Local agent"},"vendor":"\(vendor)","policy":{"mode":"count","remaining_count":3,"expires_at":"2099-01-01T00:00:00Z"}}]
+            """.utf8))
+            precondition(grants[0].isAgent && grants[0].clientLabel == "My computer" && grants[0].maxRequests == 3)
+            precondition(grants[0].provider.title == (vendor == "gemini" ? "Gemini (Google)" : vendor))
+            precondition(grants[0].expiresAt == "2099-01-01T00:00:00Z")
+        }
+        var legacyRequest = try JSONDecoder().decode(RequestRecord.self, from: Data(#"{"id":"req_agent","grant_id":"gr_agent","app":{"id":"app_local_agent","name":"Local agent"},"vendor":"gemini","model":"test-model","status":"pending","created_at":"2026-12-10T00:00:00Z","estimated_usd":0.01}"#.utf8))
+        precondition(legacyRequest.grantID == "gr_agent" && legacyRequest.appID == "app_local_agent")
         let loginID = "wl_abcdefghijklmnopqrstuv"
         for host in [AppPreferences.productionURL, AppPreferences.stagingURL] {
             precondition(WebLoginLink.id(from: host + "/login/" + loginID) == loginID)
@@ -187,6 +208,7 @@ enum ContractTests {
         let pendingFlow = try decoder.decode(OpenRouterFlow.self, from: JSONSerialization.data(withJSONObject: ["flow_id": oauthFlowID, "provider": "openrouter", "status": "pending", "last4": "O123"]))
         precondition(pendingFlow.confirmedKey(in: [routerKey], expectedFlowID: oauthFlowID) == nil, "An existing key cannot confirm a pending authorization")
         var shortcut = makeRequest(id: "req_shortcut", status: "pending", createdAt: "2026-11-18T00:00:00Z", payload: .object(["messages": .array([.object(["role": .string("user"), "content": .string("繁體中文と日本語")])])]))
+        shortcut.grantKind = "app"
         shortcut.estimatedCostMicrousd = 50_000
         precondition(shortcut.canApproveWithSwipe && shortcut.readableMessages.first?.text == "繁體中文と日本語")
         shortcut.estimatedCostMicrousd = 50_001
@@ -195,6 +217,22 @@ enum ContractTests {
         precondition(!shortcut.canApproveWithSwipe)
         shortcut.estimatedCostMicrousd = 28; shortcut.payload = nil
         precondition(!shortcut.canApproveWithSwipe)
+        for kind in ["agent", "app", "unknown", ""] {
+            let data = Data("""
+            {"id":"req_agent","grant_id":"unloaded_grant","grant_kind":"\(kind)","client_label":"My computer","app":{"id":"app_local_agent","name":"Local agent"},"vendor":"openai","model":"test-model","status":"pending","created_at":"2026-12-10T00:00:00Z","estimated_usd":0.01,"payload":{"messages":[]}}
+            """.utf8)
+            let record = try decoder.decode(RequestRecord.self, from: data)
+            precondition(record.isAgent == (kind == "agent"))
+            precondition(record.allowsTrust == (kind == "app"))
+            precondition(record.canApproveWithSwipe == (kind == "app"))
+            precondition(record.requiresFullReview == (kind != "app"))
+            let encoded = try JSONSerialization.jsonObject(with: JSONEncoder().encode(record)) as! [String: Any]
+            precondition(encoded["grant_kind"] as? String == kind && encoded["client_label"] as? String == "My computer")
+            let merged = RequestHistory.merging(existing: [], incoming: [record]).first!
+            precondition(merged.isAgent == record.isAgent && merged.clientLabel == "My computer")
+        }
+        legacyRequest.payload = .object(["messages": .array([])])
+        precondition(!legacyRequest.allowsTrust && !legacyRequest.canApproveWithSwipe && legacyRequest.requiresFullReview, "Missing metadata must not enable trust or swipe")
         let browserPreview = try decoder.decode(ConnectPreview.self, from: Data(#"{"app":{"name":"Resume Tailor"},"vendor":"openai","origin":"https://example.invalid:8443","requires_ask":true}"#.utf8))
         precondition(browserPreview.sourceHost == "example.invalid:8443" && browserPreview.requiresAsk == true)
         let serverPreview = try decoder.decode(ConnectPreview.self, from: Data(#"{"app":{"name":"Example app"},"vendor":"anthropic","origin":null,"requires_ask":false}"#.utf8))

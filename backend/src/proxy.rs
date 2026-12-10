@@ -39,17 +39,15 @@ enum Decision {
 
 /// Runs inside the caller's transaction; the caller has already taken the write lock.
 async fn decide(c: &mut SqliteConnection, gid: &str, est: i64) -> R<(Decision, i64)> {
-    #[allow(clippy::type_complexity)]
-    let (mode, exp, alert, revoked, gen, coupon, kind): (
+    let (mode, exp, alert, revoked, gen, coupon): (
         String,
         Option<String>,
         Option<i64>,
         Option<String>,
         i64,
         Option<String>,
-        String,
     ) = sqlx::query_as(
-        "SELECT mode, expires_at, alert_micro, revoked_at, policy_gen, coupon_id, kind FROM grants WHERE id=?",
+        "SELECT mode, expires_at, alert_micro, revoked_at, policy_gen, coupon_id FROM grants WHERE id=?",
     )
     .bind(gid)
     .fetch_one(&mut *c)
@@ -57,8 +55,8 @@ async fn decide(c: &mut SqliteConnection, gid: &str, est: i64) -> R<(Decision, i
     if revoked.is_some() {
         return Err(api(401, "unauthorized", "grant revoked"));
     }
-    if coupon.is_some() || kind == "agent" {
-        // sponsored or agent: every call waits for the phone, whatever the stored policy says
+    if coupon.is_some() {
+        // sponsored: every call waits for the phone, whatever the stored policy says
         return Ok((Decision::Ask, gen));
     }
     let n = now();
@@ -326,22 +324,28 @@ pub async fn approve_request(
 ) -> R<Json<Value>> {
     let u = auth_level(&s, &h, ACT).await?;
     let policy = b.policy.map(PolicyIn::parse).transpose()?;
-    let (sponsored, kind): (Option<String>, String) = sqlx::query_as(
-        "SELECT r.coupon_id, g.kind FROM requests r JOIN grants g ON g.id=r.grant_id WHERE r.id=? AND r.user_id=?",
+    let (sponsored, kind, end): (Option<String>, String, Option<String>) = sqlx::query_as(
+        "SELECT r.coupon_id, g.kind, g.expires_at FROM requests r JOIN grants g ON g.id=r.grant_id WHERE r.id=? AND r.user_id=?",
     )
     .bind(&id)
     .bind(&u)
     .fetch_optional(&s.db)
     .await?
-    .unwrap_or((None, String::new()));
+    .unwrap_or((None, String::new(), None));
     // a sponsored call is approved once; approving it can never widen what later calls may do
     if sponsored.is_some() && policy.as_ref().is_some_and(|p| p.mode != "ask") {
         return Err(crate::routes::sponsored_ask_only());
     }
-    // an agent grant's policy is locked: `ask` is accepted and ignored (setting it would clear the 24 h expiry)
+    if kind == "agent" && !s.cfg.agents {
+        return Err(api(
+            403,
+            "agents_disabled",
+            "agent connections are turned off on this server",
+        ));
+    }
+    // an agent grant: no trust, and the connection's end never moves
     let policy = match policy {
-        Some(p) if kind == "agent" && p.mode != "ask" => return Err(crate::agent::policy_locked()),
-        Some(_) if kind == "agent" => None,
+        Some(p) if kind == "agent" => Some(crate::agent::fit(p, end.as_deref())?),
         p => p,
     };
     let mut tx = s.db.begin().await?;
@@ -536,9 +540,9 @@ async fn try_send(s: &AppState, id: &str) -> Result<(), sqlx::Error> {
     let won = sqlx::query("UPDATE requests SET status='sending', \
         key_id=CASE WHEN requests.coupon_id IS NULL THEN (SELECT key_id FROM grants WHERE id=requests.grant_id) END, \
         key_version=CASE WHEN requests.coupon_id IS NULL THEN (SELECT k.key_version FROM keys k WHERE k.id=(SELECT key_id FROM grants WHERE id=requests.grant_id) AND k.user_id=requests.user_id) END \
-        WHERE id=?1 AND status='approved' AND EXISTS (SELECT 1 FROM grants WHERE id=requests.grant_id AND revoked_at IS NULL AND (kind<>'agent' OR expires_at>?2)) \
+        WHERE id=?1 AND status='approved' AND EXISTS (SELECT 1 FROM grants WHERE id=requests.grant_id AND revoked_at IS NULL AND (kind<>'agent' OR (?3 AND expires_at>?2))) \
         AND (requests.coupon_id IS NULL OR EXISTS (SELECT 1 FROM coupons c JOIN coupon_batches b ON b.id=c.batch_id WHERE c.id=requests.coupon_id AND c.user_id=requests.user_id AND c.closed_at IS NULL AND c.expires_at>?2 \
-        AND b.revoked_at IS NULL AND b.stopped_at IS NULL AND b.app_id=requests.app_id AND b.vendor=requests.vendor))").bind(id).bind(now()).execute(&mut *tx).await?.rows_affected() == 1;
+        AND b.revoked_at IS NULL AND b.stopped_at IS NULL AND b.app_id=requests.app_id AND b.vendor=requests.vendor))").bind(id).bind(now()).bind(s.cfg.agents).execute(&mut *tx).await?.rows_affected() == 1;
     // (key id, ciphertext, nonce) of the frozen key; only an active key of the billed vendor, the user's own, has any
     let own_key: Option<(String, Vec<u8>, Vec<u8>)> = if won {
         sqlx::query_as("SELECT k.id, k.ciphertext, k.nonce FROM requests r JOIN keys k ON k.id=r.key_id AND k.user_id=r.user_id AND k.vendor=COALESCE(r.billing_vendor, r.vendor) \
@@ -557,7 +561,7 @@ async fn try_send(s: &AppState, id: &str) -> Result<(), sqlx::Error> {
     }
     tx.commit().await?;
     if !won {
-        // still approved here means the claim lost to a revoked (or expired agent) grant: deny and give the reservation back.
+        // still approved here means the claim lost to a revoked (or expired, or switched-off agent) grant: deny and give the reservation back.
         let mut tx = s.db.begin().await?;
         let r = sqlx::query(
             "UPDATE requests SET status='denied', decided_at=? WHERE id=? AND status='approved'",

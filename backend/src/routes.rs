@@ -815,12 +815,9 @@ pub async fn approve_connect(
             .map_err(|_| bad("bad suggested policy"))?
             .parse()?,
     };
-    // agent: always ask, and the connection ends 24 h after this approval (set here, never by the client)
+    // agent: no trust, and the connection ends 24 h after this approval (set here, never by the client)
     let p = if agent {
-        if p.mode != "ask" {
-            return Err(crate::agent::policy_locked());
-        }
-        crate::agent::policy()
+        crate::agent::fit(p, None)?
     } else {
         p
     };
@@ -871,7 +868,8 @@ pub async fn approve_connect(
             .bind(&c.app_id)
             .fetch_one(&mut *tx)
             .await?;
-    if !has_prior_grant && p.mode != "ask" {
+    // every agent pairing is a new, self-described client: it starts at ask like a first app connection
+    if (agent || !has_prior_grant) && p.mode != "ask" {
         return Err(api(
             400,
             "policy_not_allowed_yet",
@@ -979,6 +977,14 @@ pub async fn rebind_grant_key(
             409,
             "coupon_grant_key",
             "a coupon connection is funded by the coupon, not by a key of yours",
+        ));
+    }
+    // an agent was shown the key it is bound to when it paired; another key means pairing again
+    if g.kind == "agent" {
+        return Err(api(
+            409,
+            "agent_grant_key",
+            "an agent connection keeps the key it paired with; revoke it and pair again to use another key",
         ));
     }
     let billing = g.billing_vendor.clone();
@@ -1224,10 +1230,10 @@ pub async fn patch_grant(
 ) -> R<Json<Value>> {
     let u = auth_level(&s, &h, ACT).await?;
     let g = grant_for_user(&s, &u, &id).await?;
+    let mut p = b.policy.parse()?;
     if g.kind == "agent" {
-        return Err(crate::agent::policy_locked());
+        p = crate::agent::fit(p, g.expires_at())?;
     }
-    let p = b.policy.parse()?;
     if g.coupon_id.is_some() && p.mode != "ask" {
         return Err(sponsored_ask_only());
     }

@@ -1612,11 +1612,18 @@
       "extractionState": "manual"
     },
     "Connect and ask each time": {
+      "extractionState": "manual",
       "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Connect and ask each time"
+          }
+        },
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "連結並每次詢問"
+            "value": "連接並逐次詢問"
           }
         },
         "ja": {
@@ -1624,15 +1631,8 @@
             "state": "translated",
             "value": "接続して毎回確認"
           }
-        },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Connect and ask each time"
-          }
         }
-      },
-      "extractionState": "manual"
+      }
     },
     "Connect with coupon": {
       "localizations": {
@@ -16973,6 +16973,282 @@
           "stringUnit": {
             "state": "translated",
             "value": "利用量を表示"
+          }
+        }
+      }
+    },
+    "Local agent": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Local agent"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "本機 Agent"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ローカル Agent"
+          }
+        }
+      }
+    },
+    "Self-reported by this computer": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Self-reported by this computer"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "本機自稱"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "このコンピュータによる自己申告"
+          }
+        }
+      }
+    },
+    "An AI agent running on your computer. It cannot access your key; each use starts with your approval.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "An AI agent running on your computer. It cannot access your key; each use starts with your approval."
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "在你電腦上執行的 AI Agent。它拿不到你的 Key，每次使用先經過你同意。"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "コンピュータ上で動く AI Agent です。キーは渡されず、利用はあなたの承認から始まります。"
+          }
+        }
+      }
+    },
+    "Data goes to %@": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Data goes to %@"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "資料將送往 %@"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "データの送信先：%@"
+          }
+        }
+      }
+    },
+    "Ends 24 hours after connecting.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ends 24 hours after connecting."
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "連線 24 小時後自動結束。"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "接続から24時間後に自動的に終了します。"
+          }
+        }
+      }
+    },
+    "Next calls includes this call.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Next calls includes this call."
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "接下來 N 次包含這一次。"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "次の N 回には今回のリクエストも含まれます。"
+          }
+        }
+      }
+    },
+    "Ended, pair again": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ended, pair again"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已結束，需重新配對"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "終了しました。再度ペアリングしてください"
+          }
+        }
+      }
+    },
+    "Ends at %@": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ends at %@"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "於 %@ 結束"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ に終了"
+          }
+        }
+      }
+    },
+    "Ends in %@": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ends in %@"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ 後結束"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ 後に終了"
+          }
+        }
+      }
+    },
+    "Revoke this agent connection and pair again to change its key.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Revoke this agent connection and pair again to change its key."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "キーを変更するには、このエージェントの接続を解除して再ペアリングしてください。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "若要更換 Key，請撤銷這個 Agent 連線後重新配對。"
+          }
+        }
+      }
+    },
+    "Agent and sponsored requests always open review.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Agent and sponsored requests always open review."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "エージェントとスポンサー付きのリクエストは、必ず確認画面を開きます。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Agent 與贊助請求一律開啟審閱畫面。"
+          }
+        }
+      }
+    },
+    "One app call estimated at $0.05 or less can skip review. Agent and sponsored requests always open review.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "One app call estimated at $0.05 or less can skip review. Agent and sponsored requests always open review."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "推定 $0.05 以下のアプリの呼び出しは、1 回だけ確認を省略できます。エージェントとスポンサー付きのリクエストは、必ず確認画面を開きます。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "預估不超過 $0.05 的 App 單次呼叫可略過審閱；Agent 與贊助請求一律開啟審閱畫面。"
           }
         }
       }

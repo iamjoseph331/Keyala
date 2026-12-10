@@ -12,6 +12,7 @@ fn extra() -> Config {
         vendor_mock: false,
         public_url: String::new(),
         prices_verified: false,
+        agents: true,
         apple_bundle_id: "app.keyala.ios".into(),
         apple_team_id: "TEAMID".into(),
         apple_jwks_url: "http://127.0.0.1:1/none".into(),
@@ -179,7 +180,9 @@ async fn json_of(r: Response) -> Value {
 impl T {
     /// server + logged-in user with an OpenAI key
     async fn new() -> T {
-        let (base, c, state) = server().await;
+        Self::on(server().await).await
+    }
+    async fn on((base, c, state): (String, Client, AppState)) -> T {
         let r = json_of(
             c.post(format!("{base}/v1/auth/dev"))
                 .json(&json!({"email": "a@b.co"}))
@@ -10745,7 +10748,7 @@ fn gmsg() -> Value {
 }
 
 #[tokio::test]
-async fn agent_pairing_is_ask_only_limited_and_really_expires() {
+async fn agent_pairing_is_limited_and_really_expires() {
     let t = T::new().await;
     // a Gemini key may have any shape except another provider's
     assert_eq!(
@@ -10822,14 +10825,14 @@ async fn agent_pairing_is_ask_only_limited_and_really_expires() {
             &json!("gemini")
         ]
     );
-    // the phone can never widen an agent's policy
+    // an agent never gets `trust`
     let r = t
         .user_post(
             &format!("/v1/me/connect/{code}/approve"),
             json!({"policy": {"mode": "trust"}}),
         )
         .await;
-    assert_eq!(error_type(r).await, "policy_locked");
+    assert_eq!(error_type(r).await, "trust_not_allowed");
     let g = json_of(
         t.user_post(
             &format!("/v1/me/connect/{code}/approve"),
@@ -10851,11 +10854,11 @@ async fn agent_pairing_is_ask_only_limited_and_really_expires() {
     let r =
         t.c.patch(format!("{}/v1/me/grants/{gid}", t.base))
             .bearer_auth(&t.sess)
-            .json(&json!({"policy": {"mode": "ask"}}))
+            .json(&json!({"policy": {"mode": "trust"}}))
             .send()
             .await
             .unwrap();
-    assert_eq!(error_type(r).await, "policy_locked");
+    assert_eq!(error_type(r).await, "trust_not_allowed");
     let tok = json_of(
         t.c.get(format!("{}/v1/connect/{code}", t.base))
             .bearer_auth(&cs)
@@ -10909,11 +10912,11 @@ async fn agent_pairing_is_ask_only_limited_and_really_expires() {
     let r = t
         .user_post(
             &format!("/v1/me/requests/{id}/approve"),
-            json!({"policy": {"mode": "count", "remaining_count": 5}}),
+            json!({"policy": {"mode": "trust"}}),
         )
         .await;
-    assert_eq!(error_type(r).await, "policy_locked");
-    // `ask` is accepted and ignored; the call goes out with the bound key to Gemini's fixed URL
+    assert_eq!(error_type(r).await, "trust_not_allowed");
+    // approved once; the call goes out with the bound key to Gemini's fixed URL
     t.user_post(
         &format!("/v1/me/requests/{id}/approve"),
         json!({"policy": {"mode": "ask"}}),
@@ -10921,6 +10924,20 @@ async fn agent_pairing_is_ask_only_limited_and_really_expires() {
     .await;
     let done = t.wait_status(&id, "completed").await;
     assert_eq!(done["response"]["mock_key_last4"], "1234");
+    // a request says it came from an agent; no grant lookup needed
+    assert_eq!(
+        (&done["grant_kind"], &done["client_label"]),
+        (&json!("agent"), &json!("Claude Code (test)"))
+    );
+    // an agent keeps the key it paired with
+    let r = t
+        .user_put(
+            &format!("/v1/me/grants/{gid}/key"),
+            json!({"key_id": info["key"]["id"]}),
+        )
+        .await;
+    assert_eq!(r.status(), 409);
+    assert_eq!(error_type(r).await, "agent_grant_key");
     assert_eq!(
         done["response"]["mock_url"],
         "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions"
@@ -11080,4 +11097,281 @@ async fn agent_grants_ignore_the_prices_verified_override() {
     let (tok, _) = agent_pair(&t, "gemini").await;
     let r = agent_call(&t, &tok, Some("k"), gmsg()).await;
     assert_eq!(error_type(r).await, "model_not_priced");
+}
+
+#[tokio::test]
+async fn agent_grants_take_count_and_budget_but_keep_their_end() {
+    let t = T::new().await;
+    assert_eq!(
+        t.set_key("gemini", "AIzaTEST-gemini-KEY1234")
+            .await
+            .status(),
+        201
+    );
+    let conn = json_of(
+        t.c.post(format!("{}/v1/agent/connect", t.base))
+            .json(&json!({"vendor": "gemini", "client_label": "c"}))
+            .send()
+            .await
+            .unwrap(),
+    )
+    .await;
+    let code = conn["connect_code"].as_str().unwrap().to_string();
+    let cs = conn["connect_secret"].as_str().unwrap().to_string();
+    // a pairing starts at ask, like a first app connection; the client's expiry is ignored
+    let r = t
+        .user_post(
+            &format!("/v1/me/connect/{code}/approve"),
+            json!({"policy": {"mode": "count", "remaining_count": 2}}),
+        )
+        .await;
+    assert_eq!(error_type(r).await, "policy_not_allowed_yet");
+    let g = json_of(
+        t.user_post(
+            &format!("/v1/me/connect/{code}/approve"),
+            json!({"policy": {"mode": "ask", "expires_at": "2099-01-01T00:00:00Z"}}),
+        )
+        .await,
+    )
+    .await;
+    let end = g["policy"]["expires_at"].as_str().unwrap().to_string();
+    assert!(end <= keyala_server::after(24 * 3600), "{end}");
+    let gid = g["id"].as_str().unwrap().to_string();
+    let tok = json_of(
+        t.c.get(format!("{}/v1/connect/{code}", t.base))
+            .bearer_auth(&cs)
+            .send()
+            .await
+            .unwrap(),
+    )
+    .await["grant_token"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    // approving the first call can allow more, as for an app
+    assert_eq!(agent_call(&t, &tok, Some("a0"), gmsg()).await.status(), 202);
+    let id = t.pending().await;
+    // "next 3 calls" counts this one, as for an app
+    t.user_post(
+        &format!("/v1/me/requests/{id}/approve"),
+        json!({"policy": {"mode": "count", "remaining_count": 3}}),
+    )
+    .await;
+    t.wait_status(&id, "completed").await;
+    for k in ["a1", "a2"] {
+        let r = agent_call(&t, &tok, Some(k), gmsg()).await;
+        let st = r.status();
+        let b = json_of(r).await;
+        if st == 202 {
+            t.wait_status(b["request_id"].as_str().unwrap(), "completed")
+                .await;
+        } else {
+            assert_eq!(st, 200, "{b}");
+        }
+    }
+    assert_eq!(agent_call(&t, &tok, Some("a3"), gmsg()).await.status(), 202);
+    let id = t.pending().await;
+    // a budget set while approving keeps the end; fixed per-call limits still apply
+    t.user_post(
+        &format!("/v1/me/requests/{id}/approve"),
+        json!({"policy": {"mode": "budget", "remaining_usd": 1.0}}),
+    )
+    .await;
+    t.wait_status(&id, "completed").await;
+    let r =
+        t.c.patch(format!("{}/v1/me/grants/{gid}", t.base))
+            .bearer_auth(&t.sess)
+            .json(&json!({"policy": {"mode": "budget", "remaining_usd": 2.0, "expires_at": "2099-01-01T00:00:00Z"}}))
+            .send()
+            .await
+            .unwrap();
+    let g = json_of(r).await;
+    assert_eq!(
+        (&g["policy"]["mode"], &g["policy"]["expires_at"]),
+        (&json!("budget"), &json!(end))
+    );
+    let mut long = gmsg();
+    long["messages"][0]["content"] = "x".repeat(33_000).into();
+    assert_eq!(
+        error_type(agent_call(&t, &tok, Some("a4"), long).await).await,
+        "input_too_large"
+    );
+}
+
+#[tokio::test]
+async fn agents_off_by_default_hide_every_agent_surface() {
+    let t = T::on(
+        serve(Config {
+            agents: false,
+            ..test_cfg()
+        })
+        .await,
+    )
+    .await;
+    for p in ["/v1/agent/connect", "/v1/gemini/chat/completions"] {
+        let r =
+            t.c.post(format!("{}{p}", t.base))
+                .json(&json!({}))
+                .send()
+                .await
+                .unwrap();
+        assert_eq!(r.status(), 404, "{p}");
+    }
+    let providers = json_of(
+        t.c.get(format!("{}/v1/providers", t.base))
+            .send()
+            .await
+            .unwrap(),
+    )
+    .await;
+    assert!(providers
+        .as_array()
+        .unwrap()
+        .iter()
+        .all(|p| p["id"] != "gemini"));
+    assert_eq!(
+        t.set_key("gemini", "AIzaTEST-gemini-KEY1234")
+            .await
+            .status(),
+        400
+    );
+    // an app request says so
+    let tok = t.grant("openai", json!({"mode": "ask"})).await;
+    let r =
+        t.c.post(format!("{}/v1/openai/chat/completions", t.base))
+            .bearer_auth(&tok)
+            .header("X-Keyala-Wait", "0")
+            .json(&msg())
+            .send()
+            .await
+            .unwrap();
+    assert_eq!(r.status(), 202);
+    let id = t.pending().await;
+    let req = t.user_get(&format!("/v1/me/requests/{id}")).await;
+    assert_eq!(
+        (&req["grant_kind"], &req["client_label"]),
+        (&json!("app"), &Value::Null)
+    );
+    // an agent grant left from before the switch was turned off is refused
+    sqlx::query("UPDATE grants SET kind='agent'")
+        .execute(&t.state.db)
+        .await
+        .unwrap();
+    let r =
+        t.c.post(format!("{}/v1/openai/chat/completions", t.base))
+            .bearer_auth(&tok)
+            .json(&msg())
+            .send()
+            .await
+            .unwrap();
+    assert_eq!(r.status(), 403);
+    assert_eq!(error_type(r).await, "agents_disabled");
+}
+
+/// a server on `url`'s database (a restart of the same disposable DB) with the agents switch set as given
+fn cfg_on(url: &str, agents: bool) -> Config {
+    Config {
+        database_url: url.to_string(),
+        agents,
+        ..test_cfg()
+    }
+}
+
+async fn chat_id(t: &T, tok: &str) -> String {
+    let r =
+        t.c.post(format!("{}/v1/openai/chat/completions", t.base))
+            .bearer_auth(tok)
+            .header("X-Keyala-Wait", "0")
+            .header("Idempotency-Key", keyala_server::rand_b64(8))
+            .json(&msg())
+            .send()
+            .await
+            .unwrap();
+    assert_eq!(r.status(), 202);
+    json_of(r).await["request_id"].as_str().unwrap().to_string()
+}
+
+#[tokio::test]
+async fn agents_off_after_restart_blocks_approving_and_sending_agent_requests() {
+    let url = test_cfg().database_url;
+    let t = T::on(serve(cfg_on(&url, true)).await).await;
+    let tok = t.grant("openai", json!({"mode": "ask"})).await;
+    let pending = chat_id(&t, &tok).await; // submitted with ask while on: 202 pending
+    let queued_id = chat_id(&t, &tok).await;
+    let gid = t.user_get("/v1/me/grants").await[0]["id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    // pause upstream (file beside the db) so this server's sweeper cannot send the synthetic approved request
+    let pause = std::path::PathBuf::from(
+        url.trim_start_matches("sqlite://")
+            .split('?')
+            .next()
+            .unwrap(),
+    )
+    .with_file_name("PAUSE_UPSTREAM");
+    std::fs::write(&pause, "").unwrap();
+    sqlx_exec(&t, "UPDATE grants SET kind='agent', mode='budget', remaining_micro=500000, expires_at=9999999999").await;
+    sqlx_exec(&t, &format!("UPDATE requests SET status='approved', reserved_micro=5000, policy_gen=(SELECT policy_gen FROM grants WHERE id='{gid}') WHERE id='{queued_id}'")).await;
+
+    // the original server's pool is closed so its background tasks cannot race the restarted server for the row
+    t.state.db.close().await;
+    std::fs::remove_file(&pause).unwrap();
+    // restart with the switch off: startup resume runs inside build_state and must deny + refund, not send
+    let (base, c, state) = serve(cfg_on(&url, false)).await;
+    let t2 = T {
+        base,
+        c,
+        sess: t.sess.clone(),
+        state,
+    };
+    t2.wait_status(&queued_id, "denied").await;
+    let rem = || async {
+        sqlx::query_scalar::<_, i64>("SELECT remaining_micro FROM grants WHERE id=?")
+            .bind(&gid)
+            .fetch_one(&t2.state.db)
+            .await
+            .unwrap()
+    };
+    assert_eq!(rem().await, 505_000);
+    // the shared send path (sweeper, direct) stays shut and never refunds twice
+    send_request(t2.state.clone(), queued_id.clone()).await;
+    assert_eq!(rem().await, 505_000);
+
+    // the phone cannot approve the pending one while off, and it stays pending
+    let r = t2
+        .user_post(&format!("/v1/me/requests/{pending}/approve"), json!({}))
+        .await;
+    assert_eq!(r.status(), 403);
+    assert_eq!(error_type(r).await, "agents_disabled");
+    assert_eq!(
+        t2.user_get(&format!("/v1/me/requests/{pending}")).await["status"],
+        "pending"
+    );
+}
+
+#[tokio::test]
+async fn agents_off_keeps_app_requests_working_and_agents_on_still_sends() {
+    // off: an ordinary app request approves and completes
+    let t = T::on(
+        serve(Config {
+            agents: false,
+            ..test_cfg()
+        })
+        .await,
+    )
+    .await;
+    let tok = t.grant("openai", json!({"mode": "ask"})).await;
+    let id = chat_id(&t, &tok).await;
+    t.user_post(&format!("/v1/me/requests/{id}/approve"), json!({}))
+        .await;
+    t.wait_status(&id, "completed").await;
+    // on: an agent-kind grant's approved request is still sent
+    let t = T::new().await;
+    let tok = t.grant("openai", json!({"mode": "ask"})).await;
+    sqlx_exec(&t, "UPDATE grants SET kind='agent', expires_at=9999999999").await;
+    let id = chat_id(&t, &tok).await;
+    t.user_post(&format!("/v1/me/requests/{id}/approve"), json!({}))
+        .await;
+    t.wait_status(&id, "completed").await;
 }
