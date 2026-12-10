@@ -54,6 +54,16 @@ import Foundation
         precondition(MainTabSwipe.destination(from: -1, horizontal: -120, vertical: 0) == nil)
         precondition(ComingSoonProvider.ids == ["gemini", "grok", "elevenlabs"])
         precondition(!ComingSoonProvider.contains(.openAI))
+        let removalKey = KeyRecord(id: "remove-key", provider: .openAI, label: "Fixture", lastFour: "fake")
+        let removal = ProviderRemoval(provider: .openAI, keys: [removalKey], generation: 0)
+        precondition(removal.confirms("OpenAI") && removal.confirms(" openai "))
+        precondition(!removal.confirms("") && !removal.confirms("Open") && !removal.confirms("Anthropic"))
+        precondition(!removal.containsUnexpectedKeys([removalKey]))
+        precondition(!removal.containsUnexpectedKeys([]))
+        let newKey = KeyRecord(id: "new-key", provider: .openAI, label: "Added later", lastFour: "fake")
+        precondition(removal.containsUnexpectedKeys([removalKey, newKey]))
+        let otherKey = KeyRecord(id: "other-key", provider: .anthropic, label: "Other", lastFour: "fake")
+        precondition(!removal.containsUnexpectedKeys([removalKey, otherKey]))
         print("R6 presentation checks passed")
     }
 }

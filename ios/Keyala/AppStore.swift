@@ -727,14 +727,50 @@ import WidgetKit
         do {
             try await api.deleteKey(id: key.id)
             guard generation == contextGeneration else { return }
-            keys.removeAll { $0.id == key.id }
-            usageConnectionRevision += 1
-            usageConnectionLifecycleRevision += 1
-            usageConnections.removeAll { $0.keyID == key.id }
+            forgetRemovedKey(key.id)
             showSuccess("Key removed.")
         }
         catch { if generation == contextGeneration { report(error) } }
     }
+    private func forgetRemovedKey(_ id: String) {
+        keys.removeAll { $0.id == id }
+        usageConnectionRevision += 1
+        usageConnectionLifecycleRevision += 1
+        usageConnections.removeAll { $0.keyID == id }
+    }
+
+    func removeProviderKeys(_ selection: ProviderRemoval) async throws {
+        let generation = selection.generation
+        func checkContext() throws {
+            try Task.checkCancellation()
+            guard generation == contextGeneration else { throw CancellationError() }
+        }
+        try checkContext()
+        // Empty watchlist entries are local only; any known keys still prevent hiding.
+        if selection.keys.isEmpty {
+            guard !selection.containsUnexpectedKeys(keys) else { throw ProviderRemovalError.keysChanged }
+            return
+        }
+        let api = client
+        let current = demoMode ? keys : try await api.keys()
+        try checkContext()
+        keys = current
+        guard !selection.containsUnexpectedKeys(current) else { throw ProviderRemovalError.keysChanged }
+        for key in current where key.provider == selection.provider && key.status == "active" {
+            try checkContext()
+            if !demoMode { try await api.deleteKey(id: key.id) }
+            try checkContext()
+            forgetRemovedKey(key.id)
+        }
+        // This API deletes one key at a time. Keep the provider visible if new keys appeared.
+        let remaining = demoMode ? keys : try await api.keys()
+        try checkContext()
+        keys = remaining
+        guard !remaining.contains(where: { $0.provider == selection.provider && $0.status == "active" }) else {
+            throw ProviderRemovalError.keysChanged
+        }
+    }
+
     func revoke(_ grant: GrantRecord) async -> Bool {
         if demoMode { grants.removeAll { $0.id == grant.id }; infoMessage = "Demo grant revoked on this device only."; return true }
         let generation = contextGeneration; let api = client

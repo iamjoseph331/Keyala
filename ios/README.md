@@ -393,3 +393,27 @@ xcrun --sdk iphonesimulator swiftc \
   ios/Tests/R6NoticeChecks.swift -o /private/tmp/keyala-r6-notices
 xcrun simctl spawn booted /private/tmp/keyala-r6-notices
 ```
+
+Provider removal is available from each Keys row's ellipsis menu, its accessibility
+action, and the minus control in edit mode. Every removal requires typing the
+displayed provider name (case-insensitive, surrounding whitespace ignored). The
+confirmation lists stored keys and warns that deleting them breaks bindings until
+apps receive another key; history and statements remain. Empty entries only leave
+the local watchlist.
+
+Stored keys are removed sequentially through the existing key-delete API. The
+confirmed key ids are fixed, new ids require review, and partial failures leave the
+provider visible with an explanation. A fresh read verifies no keys remain before
+hiding it. Account changes cancel the operation. Calls already sending may finish.
+
+Run the store safety checks with the simulator app's source dependencies:
+```sh
+xcrun --sdk iphonesimulator swiftc \
+  -sdk "$(xcrun --sdk iphonesimulator --show-sdk-path)" \
+  -target arm64-apple-ios17.0-simulator \
+  -module-cache-path /private/tmp/keyala-swift-ios-modules \
+  ios/Keyala/Models.swift ios/Keyala/Networking.swift ios/Keyala/R6Models.swift \
+  ios/Keyala/Widgets/WidgetSnapshot.swift ios/Keyala/AppStore.swift \
+  ios/Tests/ProviderRemovalChecks.swift -o /private/tmp/keyala-provider-removal
+xcrun simctl spawn booted /private/tmp/keyala-provider-removal
+```

@@ -76,3 +76,25 @@ enum ComingSoonProvider {
     static let ids = ["gemini", "grok", "elevenlabs"]
     static func contains(_ provider: Provider) -> Bool { ids.contains(provider.rawValue) }
 }
+
+struct ProviderRemoval: Identifiable {
+    let id = UUID()
+    let provider: Provider
+    let keys: [KeyRecord]
+    let generation: Int
+
+    func confirms(_ input: String) -> Bool {
+        input.trimmingCharacters(in: .whitespacesAndNewlines).caseInsensitiveCompare(provider.title) == .orderedSame
+    }
+    func containsUnexpectedKeys(_ current: [KeyRecord]) -> Bool {
+        let confirmed = Set(keys.map(\.id))
+        return current.contains { $0.provider == provider && $0.status == "active" && !confirmed.contains($0.id) }
+    }
+}
+
+enum ProviderRemovalError: LocalizedError {
+    case keysChanged
+    var errorDescription: String? {
+        localized("The keys for this provider changed. Close this screen and review them before trying again.")
+    }
+}
