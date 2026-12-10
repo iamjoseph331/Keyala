@@ -6,6 +6,7 @@ import AuthenticationServices
 import LocalAuthentication
 import CryptoKit
 import Security
+import WidgetKit
 
 @MainActor final class AppStore: ObservableObject {
     @Published var requests: [RequestRecord] = []
@@ -14,6 +15,10 @@ import Security
     @Published var olderRequestsError: String?
     @Published var keys: [KeyRecord] = []
     @Published var providers: [ProviderDefinition] = []
+    @Published private(set) var usageConnections: [UsageConnection] = []
+    private var usageConnectionRevision = 0
+    private var usageConnectionLifecycleRevision = 0
+    private var widgetRefresh = WidgetRefreshState()
     @Published private(set) var routingPreferences = RoutingPreferences()
     @Published private(set) var routingPreferencesLoaded = false
     @Published private(set) var updatingRoutingPreferences = false
@@ -29,7 +34,10 @@ import Security
     @Published private(set) var isConnectingOpenRouter = false
     @Published var showError = false
     @Published var errorMessage = ""
-    @Published var infoMessage: String?
+    @Published var infoMessage: String? { didSet { infoArea = nil } }
+    @Published var infoArea: NoticeArea?
+    @Published var successNotice: SuccessNotice?
+    @Published var pendingKeyProvider: Provider?
     @Published var pendingConnectCode: String?
     @Published var pendingWebLoginID: String?
     private var pendingWebLoginOrigin: String?
@@ -73,6 +81,10 @@ import Security
         if demoMode { loadDemo(); return }
         session = vault.read(origin: origin)
         if session != nil { await refresh(); await restorePushRegistration() }
+        else {
+            WidgetSnapshotCache.clear(WidgetSnapshotCache.file)
+            WidgetCenter.shared.reloadAllTimelines()
+        }
     }
     func saveSettings() {
         UserDefaults.standard.set(demoMode, forKey: "developerSampleData")
@@ -156,7 +168,7 @@ import Security
             _ = try await api.registerPasskey(PasskeyProof(challengeID: challenge.challengeID, credential: credential))
             guard generation == contextGeneration else { return false }
             await loadPasskeys()
-            infoMessage = localized("Passkey added. You can now use it to sign in to this Keyala account.")
+            showSuccess("Passkey added.")
             return true
         } catch { if generation == contextGeneration { reportAuthenticationError(error) }; return false }
     }
@@ -248,6 +260,14 @@ import Security
         }
         catch { if generation == contextGeneration { reportAuthenticationError(error) } }
     }
+    func showSuccess(_ message: String) {
+        successNotice = SuccessNotice(message: localized(message))
+    }
+    func showPersistent(_ message: String, area: NoticeArea) {
+        infoMessage = localized(message)
+        infoArea = area
+    }
+
     func signOut(preservePendingCoupon: Bool = false) {
         providerBrowser.cancel()
         passkeyAuthorization.cancel()
@@ -256,6 +276,13 @@ import Security
         approvalAuthentication?.invalidate()
         approvalAuthentication = nil
         contextGeneration += 1
+        successNotice = nil
+        pendingKeyProvider = nil
+        infoMessage = nil
+        infoArea = nil
+        widgetRefresh.invalidate()
+        WidgetSnapshotCache.clear(WidgetSnapshotCache.file)
+        WidgetCenter.shared.reloadAllTimelines()
         registeredDeviceToken = nil
         try? vault.write(nil, origin: origin)
         session = nil
@@ -267,6 +294,8 @@ import Security
         connected = false
         resetRequestPaging()
         keys = []; providers = []
+        usageConnections = []
+        usageConnectionRevision += 1
         grants = []
     }
     func signOutRemotely() async {
@@ -278,7 +307,7 @@ import Security
             try await api.logout()
             guard generation == contextGeneration else { return }
             signOut()
-            infoMessage = localized("Signed out on this iPhone. Other devices and app permissions are unchanged.")
+            showSuccess("Signed out.")
         } catch {
             guard generation == contextGeneration else { return }
             if case APIError.unauthorized = error { signOut() }
@@ -293,7 +322,7 @@ import Security
         do {
             try await api.revokeOtherSessions()
             guard generation == contextGeneration else { return }
-            infoMessage = localized("Other devices have been signed out. App permissions are unchanged.")
+            showSuccess("Other devices signed out.")
         } catch { if generation == contextGeneration { report(error) } }
     }
     func stopAllPermissions() async {
@@ -306,9 +335,9 @@ import Security
             guard generation == contextGeneration else { return }
             await refresh()
             guard generation == contextGeneration else { return }
-            infoMessage = localized(result.requestsInFlight > 0
-                ? "All app permissions stopped. A request already sent to a provider may still finish. Check Activity and provider usage."
-                : "All app permissions stopped. Your keys are still stored. Connect again before using an app.")
+            if result.requestsInFlight > 0 {
+                showPersistent("All app permissions stopped. A request already sent to a provider may still finish. Check Activity and provider usage.", area: .account)
+            } else { showSuccess("App permissions stopped.") }
         } catch { if generation == contextGeneration { report(error) } }
     }
     func deleteAccount(_ body: AccountDeletionRequest) async {
@@ -323,9 +352,9 @@ import Security
             signOut()
             pendingConnectCode = nil; pendingEnrollmentID = nil; pendingRequestID = nil; keySetupReturnCode = nil
             linkGeneration += 1
-            infoMessage = localized(result.appleRevoked == false
-                ? "Account deleted. You can also remove Keyala in iPhone Settings > Apple Account > Sign in with Apple."
-                : "Account deleted. Your provider accounts and subscriptions are unchanged.")
+            if result.appleRevoked == false {
+                showPersistent("Account deleted. You can also remove Keyala in iPhone Settings > Apple Account > Sign in with Apple.", area: .account)
+            } else { showSuccess("Account deleted.") }
         } catch { if generation == contextGeneration { report(error) } }
     }
     func useServer(_ value: String) {
@@ -421,7 +450,7 @@ import Security
         }
         guard let current = requests.first(where: { $0.id == request.id }), current.status == "pending" else { return }
         let coupon = current.coupon ?? request.coupon
-        guard !approve || (request.payload != nil && (coupon == nil || reviewed)) else {
+        guard !approve || (request.payload != nil && (!current.requiresFullReview || reviewed)) else {
             report(APIError.http(0, localized("Open the complete request and review it before approving."))); return
         }
         let generation = contextGeneration; let api = client
@@ -443,14 +472,16 @@ import Security
                       requests.first(where: { $0.id == request.id })?.status == "pending" else { return }
             }
             let funding = requests.first(where: { $0.id == request.id })?.coupon ?? coupon
-            guard !approve || funding == nil || reviewed else { return }
+            guard let latest = requests.first(where: { $0.id == request.id }) else { return }
+            guard !approve || !latest.requiresFullReview || reviewed else { return }
+            guard !approve || policy.mode != "trust" || latest.allowsTrust else { return }
             if approve, let funding, funding.status != .active {
                 throw APIError.coupon(APIError.couponMessage(for: "coupon_" + funding.status.rawValue) ?? "This coupon is unavailable for this connection.")
             }
             let detail = try await api.decide(id: request.id, approve: approve, policy: funding == nil ? policy : .once)
             guard generation == contextGeneration else { return }
             requests = RequestHistory.merging(existing: requests, incoming: [detail])
-            infoMessage = approve ? "Request approved." : "Request denied."
+            showSuccess(approve ? "Request approved." : "Request denied.")
             await refresh()
         } catch {
             guard generation == contextGeneration else { return }
@@ -475,6 +506,94 @@ import Security
         let generation = contextGeneration, api = client
         let value = try await api.usage(from: from, to: to, provider: provider, groupBy: groupBy, keyID: keyID)
         try requireReportContext(generation); return value
+    }
+    func refreshWidgetSnapshot() async {
+        guard !demoMode, account != nil, !Task.isCancelled,
+              let file = WidgetSnapshotCache.file,
+              let refresh = widgetRefresh.begin(at: .now, context: contextGeneration) else { return }
+        let hasInstalledWidget = await withCheckedContinuation { continuation in
+            WidgetCenter.shared.getCurrentConfigurations { result in
+                let installed = (try? result.get())?.contains { $0.kind == "KeyalaSpending" || $0.kind == "KeyalaInbox" } ?? false
+                continuation.resume(returning: installed)
+            }
+        }
+        guard hasInstalledWidget, !Task.isCancelled,
+              widgetRefresh.isCurrent(refresh, context: contextGeneration) else { return }
+        let api = client
+        let now = Date.now
+        let month = UsagePeriod.days(30, now: now)
+        let trend = UsagePeriod.days(14, now: now)
+        async let spending = api.usage(from: month.from, to: month.to, groupBy: "vendor")
+        async let daily = api.usage(from: trend.from, to: trend.to, groupBy: nil)
+        async let inbox = api.inboxSummary()
+        do {
+            let (spending, daily, inbox) = try await (spending, daily, inbox)
+            guard !Task.isCancelled, widgetRefresh.isCurrent(refresh, context: contextGeneration),
+                  spending.source == "keyala", daily.source == "keyala",
+                  spending.period == month, daily.period == trend,
+                  let spendingAsOf = widgetDate(spending.generatedAt), let dailyAsOf = widgetDate(daily.generatedAt),
+                  let pendingAsOf = widgetDate(inbox.asOf),
+                  let breakdown = WidgetSnapshot.breakdown(total: spending.totals.costMicro,
+                    groups: spending.groups.compactMap { group in
+                        group.id.map { ($0, group.totals.costMicro) }
+                    }),
+                  spending.groups.allSatisfy({ $0.id != nil }) else { return }
+            let snapshot = WidgetSnapshot(spendingAsOf: min(spendingAsOf, dailyAsOf), pendingAsOf: pendingAsOf,
+                totalMicro: spending.totals.costMicro, topProvider: breakdown.top, otherCount: breakdown.otherCount,
+                otherMicro: breakdown.otherMicro, dailyMicro: daily.series.map { $0.stats.costMicro },
+                unmetered: spending.totals.unmetered, uncertain: spending.totals.uncertain,
+                pendingCount: inbox.pendingCount, language: AppLanguage.selected.rawValue)
+            try WidgetSnapshotCache.write(snapshot, to: file)
+            WidgetCenter.shared.reloadAllTimelines()
+        } catch {
+            // Keep the last successful, complete widget snapshot.
+        }
+    }
+
+    private func widgetDate(_ timestamp: String) -> Date? {
+        let formatter = ISO8601DateFormatter()
+        formatter.formatOptions.insert(.withFractionalSeconds)
+        if let date = formatter.date(from: timestamp) { return date }
+        formatter.formatOptions.remove(.withFractionalSeconds)
+        return formatter.date(from: timestamp)
+    }
+
+    func loadUsageConnections() async throws {
+        guard !demoMode, account != nil else { return }
+        usageConnectionRevision += 1
+        let generation = contextGeneration, revision = usageConnectionRevision
+        let result = try await client.usageConnections()
+        try requireReportContext(generation)
+        guard revision == usageConnectionRevision else { return }
+        usageConnections = result
+    }
+    func enableUsageConnection(keyID: String) async throws {
+        try await changeUsageConnection { try await $0.enableUsageConnection(keyID: keyID) }
+    }
+    func syncUsageConnection(id: String) async throws {
+        try await changeUsageConnection { try await $0.syncUsageConnection(id: id) }
+    }
+    func disconnectUsageConnection(id: String) async throws {
+        guard !demoMode, account != nil else { throw APIError.missingSession }
+        let generation = contextGeneration
+        try await client.disconnectUsageConnection(id: id)
+        try requireReportContext(generation)
+        usageConnectionRevision += 1
+        usageConnectionLifecycleRevision += 1
+        usageConnections.removeAll { $0.id == id }
+    }
+    private func changeUsageConnection(_ operation: (APIClient) async throws -> UsageConnection) async throws {
+        guard !demoMode, account != nil else { throw APIError.missingSession }
+        let generation = contextGeneration, lifecycle = usageConnectionLifecycleRevision
+        let row = try await operation(client)
+        try requireReportContext(generation)
+        guard lifecycle == usageConnectionLifecycleRevision else {
+            try await loadUsageConnections()
+            return
+        }
+        usageConnectionRevision += 1
+        if let index = usageConnections.firstIndex(where: { $0.id == row.id }) { usageConnections[index] = row }
+        else { usageConnections.append(row) }
     }
     func statementOptions(_ draft: StatementDraft) async throws -> StatementOptions {
         guard !demoMode else { throw APIError.http(0, "Sample data is offline.") }
@@ -524,6 +643,11 @@ import Security
         let generation = contextGeneration, api = client
         let updated = try await api.replaceKey(id: key.id, secret: secret)
         try acceptKey(updated, generation: generation)
+        usageConnectionRevision += 1
+        usageConnectionLifecycleRevision += 1
+        for index in usageConnections.indices where usageConnections[index].keyID == key.id {
+            usageConnections[index].latest = nil
+        }
     }
     func checkKey(_ key: KeyRecord) async throws {
         guard !demoMode else { throw APIError.http(0, "Sample data is offline.") }
@@ -532,6 +656,7 @@ import Security
         try acceptKey(updated, generation: generation)
     }
     func rebindGrant(_ grant: GrantRecord, keyID: String) async throws {
+        guard !(grants.first { $0.id == grant.id } ?? grant).isAgent else { throw APIError.http(409, localized("Revoke this agent connection and pair again to change its key.")) }
         guard !demoMode else { throw APIError.http(0, "Sample data is offline.") }
         let generation = contextGeneration, api = client
         let updated = try await api.rebindGrant(id: grant.id, keyID: keyID)
@@ -543,7 +668,7 @@ import Security
         guard !value.isEmpty else { report(APIError.http(0, "Enter an API key.")); return false }
         if demoMode { infoMessage = "Sample data is offline. Turn it off in Developer options to save a key."; return false }
         let generation = contextGeneration; let api = client
-        do { let result = try await api.addKey(provider: provider, value: value, label: label, purpose: purpose, project: project); guard generation == contextGeneration else { return false }; keys.removeAll { $0.id == result.id }; keys.append(result); infoMessage = result.checked == false ? "Key saved. The provider could not verify it; check the key’s permissions if requests fail." : "Key saved. Apps receive permission to use it, never the key itself."; return true }
+        do { let result = try await api.addKey(provider: provider, value: value, label: label, purpose: purpose, project: project); guard generation == contextGeneration else { return false }; keys.removeAll { $0.id == result.id }; keys.append(result); if result.checked == false { showPersistent("Key saved. The provider could not verify it; check the key’s permissions if requests fail.", area: .keys) } else { showSuccess("Key saved.") }; return true }
         catch { if generation == contextGeneration { report(error) }; return false }
     }
     func connectOpenRouter(limitUSD: Double = 10) async {
@@ -576,7 +701,7 @@ import Security
             guard flow.confirmedKey(in: updated, expectedFlowID: authorization.flowID) != nil else {
                 throw APIError.http(0, "OpenRouter finished, but its saved key has since changed. Check Keys before trying again.")
             }
-            infoMessage = "OpenRouter connected. Requests use your OpenRouter balance."
+            showSuccess("OpenRouter connected.")
         } catch {
             let cancelled = error is CancellationError || (error as? ASWebAuthenticationSessionError)?.code == .canceledLogin
             let finalFlow: OpenRouterFlow?
@@ -587,9 +712,9 @@ import Security
                 if let updated = try? await api.keys(), generation == contextGeneration { keys = updated }
                 guard generation == contextGeneration else { return }
                 switch finalFlow?.status {
-                case "saved": infoMessage = "OpenRouter finished before the window closed. Check the connected provider in Keys."
-                case "cancelled", "expired", "failed": infoMessage = "OpenRouter connection closed. No retry was sent."
-                default: infoMessage = "Connection closed. Refresh Keys to check whether it finished before trying again."
+                case "saved": showSuccess("OpenRouter connected.")
+                case "cancelled", "expired", "failed": showPersistent("OpenRouter connection closed. No retry was sent.", area: .keys)
+                default: showPersistent("Connection closed. Refresh Keys to check whether it finished before trying again.", area: .keys)
                 }
                 return
             }
@@ -599,7 +724,15 @@ import Security
     func removeKey(_ key: KeyRecord) async {
         if demoMode { keys.removeAll { $0.id == key.id }; infoMessage = "Demo key metadata removed from this device."; return }
         let generation = contextGeneration; let api = client
-        do { try await api.deleteKey(id: key.id); guard generation == contextGeneration else { return }; keys.removeAll { $0.id == key.id }; infoMessage = "Key removed." }
+        do {
+            try await api.deleteKey(id: key.id)
+            guard generation == contextGeneration else { return }
+            keys.removeAll { $0.id == key.id }
+            usageConnectionRevision += 1
+            usageConnectionLifecycleRevision += 1
+            usageConnections.removeAll { $0.keyID == key.id }
+            showSuccess("Key removed.")
+        }
         catch { if generation == contextGeneration { report(error) } }
     }
     func revoke(_ grant: GrantRecord) async -> Bool {
@@ -608,12 +741,13 @@ import Security
         do {
             try await api.revoke(id: grant.id)
             guard generation == contextGeneration else { return false }
-            grants.removeAll { $0.id == grant.id }; infoMessage = localized("App disconnected.")
+            grants.removeAll { $0.id == grant.id }; showSuccess("App disconnected.")
             return true
         } catch { if generation == contextGeneration { report(error) }; return false }
     }
     func update(_ grant: GrantRecord, policy: Policy) async -> Bool {
         guard grant.coupon == nil, grants.first(where: { $0.id == grant.id })?.coupon == nil else { return false }
+        guard policy.mode != "trust" || !(grants.first { $0.id == grant.id } ?? grant).isAgent else { return false }
         if demoMode { infoMessage = "Demo policy changes are not sent to a server."; return false }
         let generation = contextGeneration; let api = client
         do {
@@ -832,7 +966,7 @@ import Security
         let key = try await api.confirmEnrollment(id: enrollment.id)
         guard generation == contextGeneration, !Task.isCancelled else { throw CancellationError() }
         keys.removeAll { $0.id == key.id }; keys.append(key)
-        infoMessage = "\(key.provider.title) key saved. Connected apps never receive the key itself."
+        showSuccess("Key saved.")
     }
     func cancelEnrollment(id: String) async throws {
         guard !demoMode else { throw APIError.missingSession }
@@ -851,7 +985,7 @@ import Security
         do {
             try await api.connectDecision(code: code, approve: approve, policy: preview.coupon == nil ? policy : .once, billingVendor: preview.keyProvider, keyID: preview.coupon == nil ? keyID : nil)
             guard generation == contextGeneration else { return false }
-            infoMessage = approve ? "App connected." : "Connection denied."
+            showSuccess(approve ? "App connected." : "Connection denied.")
             await refresh()
             return generation == contextGeneration
         } catch {
@@ -864,9 +998,9 @@ import Security
         let center = UNUserNotificationCenter.current()
         do {
             let granted = try await center.requestAuthorization(options: [.alert, .badge, .sound])
-            guard granted else { infoMessage = "Notifications are off. Keyala refreshes requests whenever the app opens."; return }
+            guard granted else { showPersistent("Notifications are off. Keyala refreshes requests whenever the app opens.", area: .notifications); return }
             UIApplication.shared.registerForRemoteNotifications()
-            infoMessage = "Push registration requested. Foreground refresh remains available."
+            showSuccess("Notifications enabled.")
         } catch { report(error) }
     }
     func uploadDeviceToken(_ token: String) async {
@@ -908,9 +1042,9 @@ enum DemoFixtures {
     static let coupon = Coupon(id: "demo-coupon", batchID: "demo-batch", app: .init(id: "demo-app-3", name: "Flashcard Studio", homepage: nil, iconURL: nil), vendor: .openAI, models: ["gpt-4o-mini"], remainingUSD: 0.8587, expiresAt: "2099-12-01T00:00:00.000Z", status: .active)
 
     static let requests: [RequestRecord] = [
-        RequestRecord(id: "demo-req-4822", appID: coupon.app.id, appName: coupon.app.name, provider: coupon.vendor, model: coupon.models[0], status: "pending", createdAt: "2026-11-14T08:23:00Z", expiresAt: nil, payload: .object(["messages": .array([.object(["role": .string("system"), "content": .string("Create one practice flashcard.")]), .object(["role": .string("user"), "content": .string("What is a prime number?")])])]), estimatedCostMicrousd: 28, actualCostMicrousd: nil, response: nil, error: nil, isDemo: true, coupon: coupon),
-        RequestRecord(id: "demo-req-4821", appID: "demo-app-1", appName: "Sketchpad AI", provider: .openAI, model: "gpt-4.1-mini", status: "pending", createdAt: "2026-11-14T08:22:00Z", expiresAt: "2026-11-14T08:23:00Z", payload: .object(["model": .string("gpt-4.1-mini"), "messages": .array([.object(["role": .string("system"), "content": .string("You are a concise design assistant.")]), .object(["role": .string("user"), "content": .string("Suggest three calmer colors for this dashboard: #F05A28, #192B47. Keep the palette accessible and explain your choices.")])]), "max_tokens": .number(240)]), payloadSHA256: nil, estimatedCostMicrousd: 28, reservedCostMicrousd: 28, actualCostMicrousd: nil, response: nil, error: nil, isDemo: true),
-        RequestRecord(id: "demo-req-4817", appID: "demo-app-2", appName: "Quiet Research", provider: .anthropic, model: "claude-sonnet-4", status: "completed", createdAt: "2026-11-14T07:58:00Z", expiresAt: nil, payload: .object(["model": .string("claude-sonnet-4"), "max_tokens": .number(160), "messages": .array([.object(["role": .string("user"), "content": .string("Summarize the key tradeoffs in this paragraph in two bullets.")])])]), payloadSHA256: nil, estimatedCostMicrousd: 61, reservedCostMicrousd: 61, actualCostMicrousd: 54, response: .object(["content": .array([.object(["type": .string("text"), "text": .string("• Simplicity improves adoption, while explicit permissions add friction.\n• Smaller models cut cost, while larger models may improve quality.")])]), "demo": .bool(true)]), error: nil, isDemo: true)
+        RequestRecord(id: "demo-req-4822", appID: coupon.app.id, grantKind: "app", appName: coupon.app.name, provider: coupon.vendor, model: coupon.models[0], status: "pending", createdAt: "2026-11-14T08:23:00Z", expiresAt: nil, payload: .object(["messages": .array([.object(["role": .string("system"), "content": .string("Create one practice flashcard.")]), .object(["role": .string("user"), "content": .string("What is a prime number?")])])]), estimatedCostMicrousd: 28, actualCostMicrousd: nil, response: nil, error: nil, isDemo: true, coupon: coupon),
+        RequestRecord(id: "demo-req-4821", appID: "demo-app-1", grantKind: "app", appName: "Sketchpad AI", provider: .openAI, model: "gpt-4.1-mini", status: "pending", createdAt: "2026-11-14T08:22:00Z", expiresAt: "2026-11-14T08:23:00Z", payload: .object(["model": .string("gpt-4.1-mini"), "messages": .array([.object(["role": .string("system"), "content": .string("You are a concise design assistant.")]), .object(["role": .string("user"), "content": .string("Suggest three calmer colors for this dashboard: #F05A28, #192B47. Keep the palette accessible and explain your choices.")])]), "max_tokens": .number(240)]), payloadSHA256: nil, estimatedCostMicrousd: 28, reservedCostMicrousd: 28, actualCostMicrousd: nil, response: nil, error: nil, isDemo: true),
+        RequestRecord(id: "demo-req-4817", appID: "demo-app-2", grantKind: "app", appName: "Quiet Research", provider: .anthropic, model: "claude-sonnet-4", status: "completed", createdAt: "2026-11-14T07:58:00Z", expiresAt: nil, payload: .object(["model": .string("claude-sonnet-4"), "max_tokens": .number(160), "messages": .array([.object(["role": .string("user"), "content": .string("Summarize the key tradeoffs in this paragraph in two bullets.")])])]), payloadSHA256: nil, estimatedCostMicrousd: 61, reservedCostMicrousd: 61, actualCostMicrousd: 54, response: .object(["content": .array([.object(["type": .string("text"), "text": .string("• Simplicity improves adoption, while explicit permissions add friction.\n• Smaller models cut cost, while larger models may improve quality.")])]), "demo": .bool(true)]), error: nil, isDemo: true)
     ]
 }
 
@@ -945,6 +1079,7 @@ final class APNSDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCen
 extension Notification.Name {
     static let keyalaAddFromComputer = Notification.Name("keyalaAddFromComputer")
     static let keyalaOpenKeys = Notification.Name("keyalaOpenKeys")
+    static let keyalaOpenSettings = Notification.Name("keyalaOpenSettings")
     static let keyalaConnectApp = Notification.Name("keyalaConnectApp")
     static let keyalaAPNSToken = Notification.Name("keyalaAPNSToken")
     static let keyalaAPNSError = Notification.Name("keyalaAPNSError")

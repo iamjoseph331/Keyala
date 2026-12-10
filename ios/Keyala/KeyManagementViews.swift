@@ -13,186 +13,219 @@ struct VaultView: View {
     var returnConnectCode: String? = nil
     var suggestedProvider: Provider? = nil
     @EnvironmentObject private var store: AppStore
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @AppStorage("providerWatchlist.v1") private var savedWatchlist = Data()
     @State private var showAdd = false
+    @State private var showUsage = false
+    @State private var selectedProvider: Provider?
+    @Environment(\.colorScheme) private var colorScheme
+    @State private var addingProvider: Provider?
+    @State private var computerSetupContext: Int?
+    @State private var showProviders = false
+    @State private var showStatements = false
+    @State private var showUsageExplanation = false
+    @State private var editing = false
+    @State private var wiggle = false
     @State private var walletUsage: UsageReport?
-    @State private var selectedGrant: GrantRecord?
-    @State private var usageUnavailable = false
     @State private var walletLoading = false
 
-    private var providers: [Provider] {
-        Set(store.keys.map(\.provider)).sorted { $0.title.localizedStandardCompare($1.title) == .orderedAscending }
+    private var watchlist: ProviderWatchlist {
+        (try? JSONDecoder().decode(ProviderWatchlist.self, from: savedWatchlist)) ?? ProviderWatchlist()
+    }
+    private var keyVendors: [String] { store.keys.filter { $0.status == "active" }.map { $0.provider.rawValue } }
+    private var providers: [Provider] { watchlist.visible(keyVendors: keyVendors).map(Provider.init(rawValue:)) }
+    private var addable: [ProviderDefinition] {
+        store.providers.filter { $0.capabilities.contains("key_check") && !providers.contains($0.provider) }
     }
 
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 16) {
-                ModeBanner()
-                InfoBanner()
-                NavigationLink {
-                    KeyUsageView()
-                } label: {
-                    VStack(alignment: .leading, spacing: 8) {
-                        Label("Keyala usage", systemImage: "wallet.bifold").font(.headline)
-                        if let totals = walletUsage?.totals {
-                            if let amount = totals.costMicro {
-                                Text(usageUSD(amount)).font(.largeTitle.bold()).monospacedDigit()
-                            } else { Text("No known amount").font(.headline) }
-                            if totals.unmetered > 0 {
-                                LabeledContent("Unmetered requests", value: totals.unmetered.formatted()).font(.footnote)
-                            }
-                            if totals.uncertain > 0 {
-                                LabeledContent("Uncertain requests", value: totals.uncertain.formatted()).font(.footnote)
-                            }
-                        } else if walletLoading {
-                            ProgressView().tint(.white)
-                        } else if usageUnavailable {
-                            Text("Usage unavailable").font(.headline)
-                        } else {
-                            Text("No known amount").font(.headline)
-                        }
-                        Label("Past 30 UTC days", systemImage: "chart.xyaxis.line")
+        List {
+            Section {
+                R6PageTitle(title: "Keys")
+                InfoBanner(areas: [.keys, .developer])
+            }.listRowBackground(Color.clear).listRowSeparator(.hidden)
+            Section {
+                HStack(spacing: 10) {
+                    Button { showUsage = true } label: {
+                        VStack(alignment: .leading, spacing: 7) {
+                            Text(R6UsageAmount(walletUsage?.totals).micro.map(usageUSD) ?? "—")
+                                .font(.largeTitle.bold()).monospacedDigit()
+                                .lineLimit(1).minimumScaleFactor(0.5)
+                            Text(periodCaption).font(.subheadline)
+                        }.frame(maxWidth: .infinity, alignment: .leading).padding(.vertical, 8)
+                    }.buttonStyle(.borderless).foregroundStyle(.white)
+                    if R6UsageAmount(walletUsage?.totals).partial {
+                        Button { showUsageExplanation = true } label: {
+                            Image(systemName: "info.circle").frame(width: 44, height: 44)
+                        }.foregroundStyle(.white).accessibilityLabel("About partial costs")
                     }
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(20)
-                    .foregroundStyle(.white)
-                    .background(Color(red: 0.13, green: 0.34, blue: 0.23), in: RoundedRectangle(cornerRadius: 22))
-                }.buttonStyle(.plain)
-                NavigationLink {
-                    StatementHistoryView()
-                } label: {
-                    Card { Label("Usage statements", systemImage: "doc.text") }.foregroundStyle(KeyalaStyle.cream)
-                }.buttonStyle(.plain)
-                attention
-                if !providers.isEmpty {
-                    Text("Providers").font(.title2.bold()).accessibilityAddTraits(.isHeader)
-                    ForEach(providers) { provider in
-                        let count = store.keys.filter { $0.provider == provider }.count
-                        let group = walletUsage?.groups.first { $0.id == provider.rawValue || $0.vendor == provider.rawValue }
-                        NavigationLink {
-                            ProviderKeysView(provider: provider)
-                        } label: {
-                            Card {
-                                HStack(spacing: 12) {
-                                    providerTile(provider)
-                                    VStack(alignment: .leading) {
-                                        Text(store.providers.first { $0.provider == provider }?.name ?? provider.title).font(.headline)
-                                        VStack(alignment: .leading, spacing: 4) {
-                                            LabeledContent("Stored keys", value: count.formatted())
-                                            if let amount = group?.totals.costMicro {
-                                                LabeledContent("Calculated usage", value: usageUSD(amount))
-                                            } else if walletUsage != nil { Text("No known amount") }
-                                        }.font(.subheadline).foregroundStyle(KeyalaStyle.muted)
-                                    }
-                                    Image(systemName: "chevron.right").foregroundStyle(KeyalaStyle.muted).accessibilityHidden(true)
-                                }
-                            }.foregroundStyle(KeyalaStyle.cream)
-                        }.buttonStyle(.plain)
+                    if walletLoading { ProgressView().tint(.white).accessibilityLabel("Loading usage") }
+                    Button { showUsage = true } label: {
+                        Image(systemName: "chevron.right").font(.subheadline).frame(width: 44, height: 44)
+                    }.buttonStyle(.borderless).foregroundStyle(.white.opacity(0.75))
+                        .accessibilityLabel("View usage")
+                }.buttonStyle(.borderless)
+            }.listRowBackground(Color(red: 0.13, green: 0.34, blue: 0.23))
+            if store.routingPreferencesLoaded && store.routingPreferences.openRouterForDirectAPIs {
+                Section {
+                    Button {
+                        NotificationCenter.default.post(name: .keyalaOpenSettings, object: nil)
+                    } label: {
+                        HStack(spacing: 5) {
+                            Spacer()
+                            Text("New apps:").font(.caption.weight(.semibold))
+                            ProviderMark(provider: .openRouter, size: 18)
+                        }.frame(minHeight: 44)
+                    }.foregroundStyle(colorScheme == .dark ? Color(red: 0.95, green: 0.64, blue: 0.61) : Color(red: 0.62, green: 0.20, blue: 0.18))
+                        .accessibilityLabel("New apps use OpenRouter. Open Settings.")
+                }.listRowBackground(Color.clear).listRowSeparator(.hidden)
+                    .listRowInsets(EdgeInsets(top: 0, leading: 0, bottom: 0, trailing: 0))
+            }
+            Section {
+                ForEach(providers) { provider in providerRow(provider) }
+                    .onMove { source, destination in
+                        var order = providers.map(\.rawValue)
+                        order.move(fromOffsets: source, toOffset: destination)
+                        var value = watchlist
+                        value.order = order + value.order.filter { !order.contains($0) }
+                        save(value)
                     }
-                }
-                if let report = walletUsage {
-                    VStack(alignment: .leading, spacing: 6) {
-                        Text("Keyala records for the past 30 UTC days")
-                        LabeledContent("Updated", value: report.generatedAt.asDate)
-                    }
-                    .font(.footnote).foregroundStyle(KeyalaStyle.muted)
-                }
-                Card {
-                    VStack(alignment: .leading, spacing: 15) {
-                        Button { showAdd = true } label: { Label("Paste a key on this iPhone", systemImage: "doc.on.clipboard") }
-                        Button {
-                            NotificationCenter.default.post(name: .keyalaAddFromComputer, object: returnConnectCode)
-                        } label: { Label("Paste from your computer", systemImage: "desktopcomputer") }
-                        Button {
-                            Task { await store.connectOpenRouter() }
-                        } label: {
-                            Label("Connect OpenRouter", systemImage: "link")
-                        }.disabled(store.isConnectingOpenRouter)
-                        Text("Connect your OpenRouter account without copying a key. Requests use your OpenRouter balance.")
-                            .font(.footnote).foregroundStyle(KeyalaStyle.muted)
-                        Text("A $10 spending cap is suggested on the consent page. You can change it there.")
-                            .font(.footnote).foregroundStyle(KeyalaStyle.muted)
-                    }
-                    .buttonStyle(.borderless)
-                    .disabled(store.demoMode)
-                }
-            }.padding(16)
+                Button { showProviders = true } label: {
+                    Label("Add provider", systemImage: "plus").frame(maxWidth: .infinity, minHeight: 44)
+                }.listRowBackground(KeyalaStyle.muted.opacity(0.15))
+                    .disabled(addable.isEmpty || store.demoMode)
+            }
+            .listRowSeparator(.hidden)
+            .listRowBackground(KeyalaStyle.panel)
         }
-        .background(KeyalaStyle.navy)
-        .localizedNavigationTitle("Keys").navigationBarTitleDisplayMode(.large)
-        .sheet(isPresented: $showAdd) { KeyEditorView(provider: suggestedProvider ?? .openAI) }
-        .sheet(item: $selectedGrant) { GrantDetailView(grant: $0) }
+        .listStyle(.insetGrouped).listSectionSpacing(8).scrollContentBackground(.hidden).background(KeyalaStyle.navy)
+        .navigationBarTitleDisplayMode(.inline)
+        .environment(\.editMode, .constant(.active))
+        .toolbar {
+            if editing { ToolbarItem(placement: .topBarTrailing) { Button("Done") { editing = false; wiggle = false } } }
+        }
+        .modifier(R6FloatingMenu(actions: editing ? [] : [
+            R6Action(id: "statements", title: "Usage statements", systemImage: "doc.text") { showStatements = true },
+            R6Action(id: "key", title: "Add a key", systemImage: "key.badge.plus") { showAdd = true }
+        ]))
+        .navigationDestination(isPresented: $showUsage) { KeyUsageView() }
+        .navigationDestination(item: $selectedProvider) { ProviderKeysView(provider: $0) }
+        .sheet(isPresented: $showAdd, onDismiss: openComputerAfterDismissal) {
+            R6KeySetupView(initialProvider: suggestedProvider ?? .openAI) { computerSetupContext = store.contextGeneration }
+        }
+        .sheet(item: $addingProvider, onDismiss: openComputerAfterDismissal) { provider in
+            R6KeySetupView(initialProvider: provider) { computerSetupContext = store.contextGeneration }
+        }
+        .sheet(isPresented: $showStatements) { NavigationStack { StatementHistoryView().toolbar { ToolbarItem(placement: .cancellationAction) { Button("Done") { showStatements = false } } } } }
+        .confirmationDialog("Add provider", isPresented: $showProviders, titleVisibility: .visible) {
+            ForEach(addable) { definition in
+                Button(definition.name) {
+                    var value = watchlist; value.add(definition.id); save(value)
+                }
+            }
+            Button("Cancel", role: .cancel) {}
+        }
+        .alert("Keyala usage", isPresented: $showUsageExplanation) {
+            Button("OK", role: .cancel) {}
+        } message: { Text("Only known costs calculated by Keyala are included. Some requests have unknown costs. This is not a provider bill.") }
         .onChange(of: store.contextGeneration) { _, _ in
-            showAdd = false
-            selectedGrant = nil
-            walletUsage = nil
+            computerSetupContext = nil
+            showAdd = false; addingProvider = nil; selectedProvider = nil; showUsage = false; showStatements = false; walletUsage = nil; editing = false
         }
-        .task(id: store.contextGeneration) { await loadWallet() }
+        .task(id: store.pendingKeyProvider) {
+            if let provider = store.pendingKeyProvider { addingProvider = provider; store.pendingKeyProvider = nil }
+        }
+        .task(id: store.contextGeneration) { await loadWallet(); await store.loadRoutingPreferences() }
         .refreshable { await store.refresh(); await loadWallet() }
     }
 
-    private func providerTile(_ provider: Provider) -> some View {
+    private func providerRow(_ provider: Provider) -> some View {
+        let keys = store.keys.filter { $0.provider == provider && $0.status == "active" }
         let definition = store.providers.first { $0.provider == provider }
-        let name = definition?.name ?? provider.title
-        let logo = definition?.logoURL.flatMap { URL(string: $0) }
-        return Group {
-            if let logo, logo.scheme == "https" {
-                AsyncImage(url: logo) { phase in
-                    if let image = phase.image { image.resizable().scaledToFit().frame(width: 24, height: 24) }
-                    else { Text(String(name.prefix(2)).uppercased()).font(.subheadline.bold()) }
-                }
-            } else { Text(String(name.prefix(2)).uppercased()).font(.subheadline.bold()) }
-        }
-        .padding(10).foregroundStyle(KeyalaStyle.teal)
-        .background(KeyalaStyle.teal.opacity(0.14), in: RoundedRectangle(cornerRadius: 10))
-        .accessibilityHidden(true)
-    }
-
-    @ViewBuilder private var attention: some View {
-        let flagged = store.keys.filter { key in
-            ["invalid", "unverified", "unreachable"].contains(key.check?.result ?? "")
-        }
-        let activeIDs = Set(store.keys.map(\.id))
-        let unbound = store.grants.filter { grant in
-            grant.coupon == nil && grant.keyID.map { !activeIDs.contains($0) } == true
-        }
-        if !flagged.isEmpty || !unbound.isEmpty {
-            Text("Needs attention").font(.title2.bold()).accessibilityAddTraits(.isHeader)
-            ForEach(unbound) { grant in
+        let canProxy = definition?.capabilities.contains("proxy") ?? Provider.allCases.contains(provider)
+        let needsAttention = keys.contains { ["invalid", "unverified", "unreachable"].contains($0.check?.result ?? "") }
+            || store.grants.contains { grant in
+                (grant.billingVendor ?? grant.provider) == provider && grant.needsKey(in: store.keys)
+            }
+        let amount: R6UsageAmount = {
+            guard canProxy, let report = walletUsage else { return R6UsageAmount(nil) }
+            if let group = report.groups.first(where: { $0.id == provider.rawValue || $0.vendor == provider.rawValue }) { return R6UsageAmount(group.totals) }
+            return R6UsageAmount(UsageStats())
+        }()
+        return HStack(spacing: 10) {
+            if editing && keys.isEmpty {
                 Button {
-                    selectedGrant = grant
-                } label: {
-                    Card {
-                        Label {
-                            VStack(alignment: .leading) {
-                                Text(grant.appName).foregroundStyle(KeyalaStyle.cream)
-                                Text("This app needs a key").font(.subheadline)
-                            }
-                        } icon: { Image(systemName: "exclamationmark.triangle") }
-                        .foregroundStyle(KeyalaStyle.warning)
-                    }
+                    var value = watchlist; value.hide(provider.rawValue, keyVendors: keyVendors); save(value)
+                } label: { Image(systemName: "minus.circle.fill").foregroundStyle(.red).frame(width: 44, height: 44) }
+                    .accessibilityLabel(Text("Remove \(provider.title)"))
+            }
+            if keys.isEmpty {
+                Button { if !editing { addingProvider = provider } } label: {
+                    providerLabel(provider, name: definition?.name ?? provider.title, count: keys.count, amount: amount, attention: needsAttention)
+                }.buttonStyle(.plain)
+            } else {
+                Button { if !editing { selectedProvider = provider } } label: {
+                    providerLabel(provider, name: definition?.name ?? provider.title, count: keys.count, amount: amount, attention: needsAttention)
                 }.buttonStyle(.plain)
             }
-            ForEach(flagged) { key in
-                NavigationLink {
-                    KeyDetailsView(keyID: key.id)
-                } label: {
-                    Card {
-                        Label {
-                            VStack(alignment: .leading) {
-                                Text(key.selectionTitle).foregroundStyle(KeyalaStyle.cream)
-                                Text("Provider check did not verify this key").font(.subheadline)
-                            }
-                        } icon: { Image(systemName: "exclamationmark.triangle") }
-                        .foregroundStyle(KeyalaStyle.warning)
-                    }
-                }.buttonStyle(.plain)
+        }
+        .rotationEffect(.degrees(editing && !reduceMotion ? (wiggle ? 0.55 : -0.55) : 0))
+        .animation(editing && !reduceMotion ? .easeInOut(duration: 0.15).repeatForever(autoreverses: true) : nil, value: wiggle)
+        .onChange(of: editing) { _, value in wiggle = value && !reduceMotion }
+        .simultaneousGesture(LongPressGesture(minimumDuration: 0.5).onEnded { _ in editing = true })
+        .accessibilityAction(named: Text("Edit providers")) { editing = true }
+        .accessibilityAction(named: Text("Move up")) { move(provider, by: -1) }
+        .accessibilityAction(named: Text("Move down")) { move(provider, by: 1) }
+        .accessibilityActions {
+            if keys.isEmpty {
+                Button("Remove provider") { var value = watchlist; value.hide(provider.rawValue, keyVendors: keyVendors); save(value) }
             }
         }
     }
 
+    private func providerLabel(_ provider: Provider, name: String, count: Int, amount: R6UsageAmount, attention: Bool) -> some View {
+        let layout = dynamicTypeSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8))
+            : AnyLayout(HStackLayout(spacing: 12))
+        return layout {
+            HStack(spacing: 12) {
+                ProviderMark(provider: provider, size: 34)
+                    .overlay(alignment: .topTrailing) {
+                        if attention { Image(systemName: "exclamationmark.circle.fill").foregroundStyle(KeyalaStyle.warning).font(.caption) }
+                    }
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(name).font(.headline).foregroundStyle(KeyalaStyle.cream)
+                    Group { if count == 1 { Text("1 key") } else { Text("\(count) keys") } }
+                        .font(.caption).foregroundStyle(KeyalaStyle.muted)
+                }
+            }
+            if !dynamicTypeSize.isAccessibilitySize { Spacer(minLength: 4) }
+            Text(amount.micro.map(usageUSD) ?? "—").font(.subheadline.weight(.semibold)).monospacedDigit()
+                .foregroundStyle(KeyalaStyle.cream).fixedSize(horizontal: false, vertical: true)
+        }.frame(minHeight: 44)
+            .accessibilityElement(children: .combine)
+            .accessibilityValue(attention ? Text("Needs attention") : Text(""))
+    }
+
+    private var periodCaption: String {
+        let dates = walletUsage?.period ?? UsagePeriod.days(30)
+        guard let end = utcDate(dates.to), let last = usageCalendar.date(byAdding: .day, value: -1, to: end) else { return "—" }
+        return String(dates.from.suffix(5)).replacingOccurrences(of: "-", with: "/") + " – " + String(utcDay(last).suffix(5)).replacingOccurrences(of: "-", with: "/") + " UTC"
+    }
+    private func openComputerAfterDismissal() {
+        let context = computerSetupContext
+        computerSetupContext = nil
+        guard context == store.contextGeneration else { return }
+        NotificationCenter.default.post(name: .keyalaAddFromComputer, object: returnConnectCode)
+    }
+
+    private func move(_ provider: Provider, by delta: Int) {
+        var value = watchlist; value.move(provider.rawValue, by: delta, keyVendors: keyVendors); save(value)
+    }
+    private func save(_ value: ProviderWatchlist) { if let data = try? JSONEncoder().encode(value) { savedWatchlist = data } }
     private func loadWallet() async {
         walletUsage = nil
-        usageUnavailable = false
         guard store.account != nil, !store.demoMode else { return }
         let generation = store.contextGeneration
         walletLoading = true
@@ -204,7 +237,84 @@ struct VaultView: View {
             walletUsage = report
         } catch {
             guard !Task.isCancelled, generation == store.contextGeneration else { return }
-            usageUnavailable = true
+            walletUsage = nil
+        }
+    }
+}
+
+private struct R6KeySetupView: View {
+    let initialProvider: Provider
+    let onComputer: () -> Void
+    @EnvironmentObject private var store: AppStore
+    @Environment(\.dismiss) private var dismiss
+    @State private var selected: Provider?
+    @State private var paste = false
+    private var provider: Provider { selected ?? initialProvider }
+    private var availableProviders: [Provider] {
+        let values = store.providers.filter { $0.capabilities.contains("key_check") }.map(\.provider)
+        return values.isEmpty ? Provider.allCases : values
+    }
+    private var methods: [KeySetupMethod] {
+        let caps = store.providers.first { $0.provider == provider }?.capabilities
+            ?? (Provider.allCases.contains(provider) ? ["proxy", "key_check"] + (provider == .openRouter ? ["oauth"] : []) : [])
+        return KeySetupMethod.available(provider: provider, capabilities: caps)
+    }
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 24) {
+                    InfoBanner(areas: [.keys])
+                ScrollView(.horizontal) {
+                    HStack(spacing: 20) {
+                        ForEach(availableProviders) { item in
+                            Button { selected = item } label: {
+                                VStack(spacing: 8) {
+                                    ProviderMark(provider: item, size: 42)
+                                    Text(item.title).font(.caption)
+                                }.padding(8)
+                                    .overlay(RoundedRectangle(cornerRadius: 14).stroke(provider == item ? KeyalaStyle.teal : .clear, lineWidth: 2))
+                            }.accessibilityAddTraits(provider == item ? .isSelected : [])
+                        }
+                    }
+                }
+                LazyVGrid(columns: [GridItem(.adaptive(minimum: 100))], spacing: 12) {
+                    ForEach(methods, id: \.rawValue) { method in
+                        Button { perform(method) } label: {
+                            VStack(spacing: 12) {
+                                Image(systemName: icon(method)).font(.title2)
+                                Text(LocalizedStringKey(title(method))).font(.subheadline.weight(.semibold))
+                            }.frame(maxWidth: .infinity, minHeight: 98)
+                                .background(KeyalaStyle.muted.opacity(0.12), in: RoundedRectangle(cornerRadius: 18))
+                        }.disabled(store.demoMode || store.isConnectingOpenRouter)
+                    }
+                }
+                }
+            }.padding(20).background(KeyalaStyle.navy)
+                .localizedNavigationTitle("Add a key").navigationBarTitleDisplayMode(.inline)
+                .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Done") { dismiss() } } }
+                .sheet(isPresented: $paste) { KeyEditorView(provider: provider, fixedProvider: true, onSaved: { dismiss() }) }
+                .onChange(of: store.contextGeneration) { _, _ in dismiss() }
+        }.presentationDetents([.medium, .large]).presentationDragIndicator(.visible)
+    }
+    private func title(_ method: KeySetupMethod) -> String {
+        switch method { case .paste: "Paste"; case .computer: "Computer"; case .signIn: "Sign in" }
+    }
+    private func icon(_ method: KeySetupMethod) -> String {
+        switch method { case .paste: "doc.on.clipboard"; case .computer: "laptopcomputer"; case .signIn: "link" }
+    }
+    private func perform(_ method: KeySetupMethod) {
+        switch method {
+        case .paste: paste = true
+        case .computer:
+            onComputer()
+            dismiss()
+        case .signIn:
+            let generation = store.contextGeneration
+            let priorIDs = Set(store.keys.map(\.id))
+            Task {
+                await store.connectOpenRouter()
+                if generation == store.contextGeneration && store.keys.contains(where: { !priorIDs.contains($0.id) }) { dismiss() }
+            }
         }
     }
 }
@@ -220,9 +330,11 @@ private struct ProviderKeysView: View {
     var body: some View {
         List {
             Section {
-                NavigationLink {
-                    KeyUsageView(provider: provider)
-                } label: { Label("Keyala usage", systemImage: "chart.xyaxis.line") }
+                if store.providers.first(where: { $0.provider == provider })?.capabilities.contains("proxy") ?? Provider.allCases.contains(provider) {
+                    NavigationLink {
+                        KeyUsageView(provider: provider)
+                    } label: { Label("Keyala usage", systemImage: "chart.xyaxis.line") }
+                }
                 Button { showAdd = true } label: { Label("Add a key", systemImage: "plus") }.disabled(store.demoMode)
             }
             ForEach(groups.keys.sorted(by: { $0.localizedStandardCompare($1) == .orderedAscending }), id: \.self) { project in
@@ -243,7 +355,7 @@ private struct ProviderKeysView: View {
             }
         }
         .scrollContentBackground(.hidden).background(KeyalaStyle.navy)
-        .navigationTitle(provider.title)
+        .navigationTitle(provider.title).navigationBarTitleDisplayMode(.inline)
         .sheet(isPresented: $showAdd) { KeyEditorView(provider: provider, fixedProvider: true) }
     }
 }
@@ -261,10 +373,12 @@ private struct KeyEditorView: View {
     @State private var saving = false
     let mode: Mode
     let fixedProvider: Bool
+    let onSaved: (() -> Void)?
 
-    init(provider: Provider, fixedProvider: Bool = false, mode: Mode = .add) {
+    init(provider: Provider, fixedProvider: Bool = false, mode: Mode = .add, onSaved: (() -> Void)? = nil) {
         self.mode = mode
         self.fixedProvider = fixedProvider
+        self.onSaved = onSaved
         _provider = State(initialValue: provider)
         if case .metadata(let key) = mode {
             _label = State(initialValue: key.label)
@@ -279,7 +393,7 @@ private struct KeyEditorView: View {
 
     private var definition: ProviderDefinition? { store.providers.first { $0.provider == provider } }
     private var eligibleProviders: [Provider] {
-        let providers = store.providers.filter { $0.capabilities.contains("proxy") }.map(\.provider)
+        let providers = store.providers.filter { $0.capabilities.contains("key_check") }.map(\.provider)
         return providers.isEmpty ? Provider.allCases : providers
     }
 
@@ -372,7 +486,7 @@ private struct KeyEditorView: View {
                 }
                 guard generation == store.contextGeneration else { return }
                 secret = ""
-                dismiss()
+                if let onSaved { onSaved() } else { dismiss() }
             } catch {
                 guard generation == store.contextGeneration else { return }
                 errorMessage = error.localizedDescription
@@ -398,6 +512,10 @@ private struct KeyDetailsView: View {
                 Form {
                     Section {
                         LabeledContent("Provider", value: key.provider.title)
+                        if store.providers.first(where: { $0.provider == key.provider })?.capabilities.contains("proxy") == false {
+                            Text("This key can import provider usage. Apps cannot use it for requests through Keyala.")
+                                .font(.footnote).foregroundStyle(KeyalaStyle.muted)
+                        }
                         LabeledContent("Key ending", value: key.lastFour)
                         if let project = key.project, !project.isEmpty { LabeledContent("Project", value: project) }
                         if let purpose = key.purpose, !purpose.isEmpty { LabeledContent("Purpose", value: purpose) }
@@ -539,6 +657,15 @@ private struct KeyUsageView: View {
                 Text("Usage calculated by Keyala in UTC. Provider bills may differ. Missing costs are left blank.")
                     .font(.footnote).foregroundStyle(KeyalaStyle.muted)
             }
+            if !store.usageConnections.isEmpty {
+                Section("Provider usage observations") {
+                    Text("Readings from providers are separate from Keyala’s calculated usage. Account readings can repeat across keys.")
+                        .font(.footnote).foregroundStyle(KeyalaStyle.muted)
+                    ForEach(store.usageConnections.filter { provider == nil || $0.vendor == provider }) { connection in
+                        UsageObservation(connection: connection)
+                    }
+                }
+            }
             if let errorMessage {
                 Section {
                     Text(errorMessage).foregroundStyle(KeyalaStyle.warning)
@@ -578,6 +705,7 @@ private struct KeyUsageView: View {
         }
         .scrollContentBackground(.hidden).background(KeyalaStyle.navy)
         .localizedNavigationTitle("Keyala usage").navigationBarTitleDisplayMode(.inline)
+        .task { try? await store.loadUsageConnections() }
         .task(id: "\(period):\(store.contextGeneration):\(reload)") { await load() }
         .onChange(of: store.contextGeneration) { _, _ in report = nil; dismiss() }
         .onChange(of: selectedDate) { _, date in
@@ -950,11 +1078,13 @@ private struct StatementCreateView: View {
         switch scope {
         case .all: []
         case .vendor:
-            Set(Provider.allCases + store.keys.map(\.provider)).sorted { $0.title < $1.title }.map { ($0.rawValue, $0.title) }
+            Set(Provider.allCases + store.providers.filter { $0.capabilities.contains("proxy") }.map(\.provider)).sorted { $0.title < $1.title }.map { ($0.rawValue, $0.title) }
         case .project:
             Set(store.keys.compactMap(\.project)).filter { !$0.isEmpty }.sorted().map { ($0, $0) }
         case .key:
-            store.keys.map { ($0.id, $0.selectionTitle) }
+            store.keys.filter { key in
+                store.providers.first(where: { $0.provider == key.provider })?.capabilities.contains("proxy") ?? Provider.allCases.contains(key.provider)
+            }.map { ($0.id, $0.selectionTitle) }
         case .app:
             scopedApps.map { ($0.id, $0.name) }
         }
@@ -1229,5 +1359,193 @@ private struct ExportedStatement: FileDocument {
 
     func fileWrapper(configuration: WriteConfiguration) throws -> FileWrapper {
         FileWrapper(regularFileWithContents: data)
+    }
+}
+
+struct UsageConnectionsView: View {
+    @EnvironmentObject private var store: AppStore
+    @Environment(\.dismiss) private var dismiss
+    @State private var selectedKeyID: String?
+    @State private var addingKey: Provider?
+    @State private var consentKey: KeyRecord?
+    @State private var disconnecting: UsageConnection?
+    @State private var loading = false
+    @State private var busy = false
+    @State private var errorMessage: String?
+
+    private var providers: [ProviderDefinition] {
+        store.providers.filter { $0.capabilities.contains("usage_connection") }
+    }
+    private var availableKeys: [KeyRecord] {
+        let supported = Set(providers.map(\.provider))
+        let connected = Set(store.usageConnections.map(\.keyID))
+        return store.keys.filter { $0.status == "active" && supported.contains($0.provider) && !connected.contains($0.id) }
+    }
+
+    var body: some View {
+        Form {
+            Section {
+                Text("Sync reads provider usage through Keyala using a key you already saved. You choose when to sync.")
+                    .font(.footnote).foregroundStyle(KeyalaStyle.muted)
+                if store.usageConnections.contains(where: { $0.scope == .account }) {
+                    Text("Readings from providers are separate from Keyala’s calculated usage. Account readings can repeat across keys.")
+                        .font(.footnote).foregroundStyle(KeyalaStyle.muted)
+                }
+                if !availableKeys.isEmpty {
+                    Picker("Choose a key", selection: $selectedKeyID) {
+                        Text("Choose a key").tag(nil as String?)
+                        ForEach(availableKeys) { key in
+                            Text("\(key.provider.title) / \(key.selectionTitle)").tag(Optional(key.id))
+                        }
+                    }
+                    Button("Enable usage tracking for this key") {
+                        consentKey = availableKeys.first { $0.id == selectedKeyID }
+                    }.disabled(!availableKeys.contains { $0.id == selectedKeyID })
+                } else if !loading {
+                    Text(providers.isEmpty
+                         ? "Supported providers are unavailable. Refresh to try again."
+                         : "Add a supported key to enable usage tracking.").foregroundStyle(KeyalaStyle.muted)
+                }
+                ForEach(providers) { provider in
+                    Button {
+                        addingKey = provider.provider
+                    } label: {
+                        Label("Add a key for \(provider.name)", systemImage: "plus")
+                    }
+                }
+            }.disabled(loading || busy)
+            ForEach(store.usageConnections) { connection in
+                Section {
+                    UsageObservation(connection: connection)
+                    Button("Sync provider usage") { run { try await store.syncUsageConnection(id: connection.id) } }
+                    Button("Disconnect usage tracking", role: .destructive) { disconnecting = connection }
+                }.disabled(loading || busy)
+            }
+            if loading || busy { ProgressView() }
+            if let errorMessage {
+                Section {
+                    Text(errorMessage).foregroundStyle(KeyalaStyle.warning)
+                    Button("Refresh connections") { Task { await load() } }.disabled(loading || busy)
+                }
+            }
+        }
+        .scrollContentBackground(.hidden).background(KeyalaStyle.navy)
+        .localizedNavigationTitle("Provider usage connections").navigationBarTitleDisplayMode(.inline)
+        .task(id: store.contextGeneration) { await load() }
+        .refreshable { await load() }
+        .sheet(item: $addingKey) { provider in KeyEditorView(provider: provider, fixedProvider: true) }
+        .confirmationDialog("Enable usage tracking?", isPresented: Binding(
+            get: { consentKey != nil }, set: { if !$0 { consentKey = nil } }
+        ), titleVisibility: .visible) {
+            if let key = consentKey {
+                Button("Enable usage tracking for this key") {
+                    consentKey = nil
+                    run {
+                        try await store.enableUsageConnection(keyID: key.id)
+                        selectedKeyID = nil
+                    }
+                }
+            }
+        } message: {
+            Text("When you tap Sync, Keyala will send this saved key to its provider to read usage and store the latest reading.")
+        }
+        .confirmationDialog("Disconnect usage tracking?", isPresented: Binding(
+            get: { disconnecting != nil }, set: { if !$0 { disconnecting = nil } }
+        ), titleVisibility: .visible) {
+            if let connection = disconnecting {
+                Button("Disconnect usage tracking", role: .destructive) {
+                    disconnecting = nil
+                    run { try await store.disconnectUsageConnection(id: connection.id) }
+                }
+            }
+        } message: {
+            Text("This removes the imported reading from Keyala. Your key and provider account stay active.")
+        }
+        .onChange(of: store.contextGeneration) { _, _ in
+            selectedKeyID = nil
+            addingKey = nil
+            consentKey = nil
+            disconnecting = nil
+            errorMessage = nil
+            dismiss()
+        }
+    }
+
+    private func load() async {
+        guard !loading, !busy else { return }
+        let generation = store.contextGeneration
+        loading = true
+        errorMessage = nil
+        defer { if generation == store.contextGeneration { loading = false } }
+        if providers.isEmpty { await store.refresh() }
+        do { try await store.loadUsageConnections() }
+        catch {
+            guard !Task.isCancelled, generation == store.contextGeneration else { return }
+            errorMessage = error.localizedDescription
+        }
+    }
+
+    private func run(_ operation: @escaping () async throws -> Void) {
+        guard !busy else { return }
+        let generation = store.contextGeneration
+        busy = true
+        errorMessage = nil
+        Task {
+            defer { if generation == store.contextGeneration { busy = false } }
+            do { try await operation() }
+            catch {
+                guard generation == store.contextGeneration else { return }
+                errorMessage = error.localizedDescription
+            }
+        }
+    }
+}
+
+private struct UsageObservation: View {
+    let connection: UsageConnection
+    @Environment(\.locale) private var locale
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text(connection.vendor.title).font(.headline)
+            Text("\(connection.keyName) / ••••\(connection.keyLast4)").font(.subheadline)
+            Text(connection.scope == .key ? "Key scope" : "Whole account scope")
+                .font(.footnote).foregroundStyle(KeyalaStyle.muted)
+            if let snapshot = connection.latest {
+                LabeledContent("Provider source") {
+                    switch snapshot.source {
+                    case "openrouter:key": Text("OpenRouter key metadata")
+                    case "elevenlabs:subscription": Text("ElevenLabs subscription")
+                    default: Text(snapshot.source)
+                    }
+                }
+                LabeledContent("Last synced", value: snapshot.syncedAt.asDate)
+                if snapshot.isStale(at: .now) {
+                    Label("Reading is older than 24 hours", systemImage: "clock.badge.exclamationmark")
+                        .font(.footnote).foregroundStyle(KeyalaStyle.warning)
+                }
+                LabeledContent(snapshot.unit == .usd ? "Cumulative usage" : "Subscription usage",
+                               value: amount(snapshot.used, unit: snapshot.unit))
+                LabeledContent(snapshot.unit == .usd ? "Key spending limit" : "Character limit",
+                               value: amount(snapshot.limit, unit: snapshot.unit))
+                LabeledContent(snapshot.unit == .usd ? "Remaining key spending limit" : "Remaining characters",
+                               value: amount(snapshot.remaining, unit: snapshot.unit))
+                if let reset = snapshot.resetAt { LabeledContent("Next reset", value: reset.asDate) }
+            } else {
+                Text("No provider reading yet.").font(.footnote).foregroundStyle(KeyalaStyle.muted)
+            }
+        }
+    }
+
+    private func amount(_ value: Decimal?, unit: ProviderUsageSnapshot.Unit) -> String {
+        guard let value else { return localized("Unknown", locale: locale) }
+        switch unit {
+        case .usd:
+            return value.formatted(.currency(code: "USD").precision(.fractionLength(2...6)).locale(locale))
+        case .characters:
+            let count = value.formatted(.number.precision(.fractionLength(0)).locale(locale))
+            let template = localized("%@ characters", locale: locale)
+            return String(format: template, locale: locale, count)
+        }
     }
 }

@@ -4,6 +4,8 @@ import AuthenticationServices
 import VisionKit
 import AVFoundation
 import LocalAuthentication
+import UserNotifications
+import UIKit
 
 struct PageHeader: View {
     let eyebrow: String
@@ -24,9 +26,10 @@ struct Card<Content: View>: View {
 }
 
 struct InfoBanner: View {
+    var areas: [NoticeArea]? = nil
     @EnvironmentObject private var store: AppStore
     var body: some View {
-        if let message = store.infoMessage {
+        if let message = store.infoMessage, areas == nil || store.infoArea == nil || areas!.contains(store.infoArea!) {
             Button { store.infoMessage = nil } label: {
                 HStack(alignment: .top, spacing: 10) { Image(systemName: "info.circle.fill").foregroundStyle(KeyalaStyle.teal); Text(message).font(.footnote).foregroundStyle(KeyalaStyle.cream); Spacer() }.padding(12).background(KeyalaStyle.teal.opacity(0.12), in: RoundedRectangle(cornerRadius: 14))
             }.buttonStyle(.plain)
@@ -45,8 +48,8 @@ struct InboxView: View {
     var body: some View {
         List {
             Section {
-                ModeBanner()
-                InfoBanner()
+                R6PageTitle(title: "Inbox")
+                InfoBanner(areas: [.requests, .developer])
                 Picker("Request list", selection: $showHistory) {
                     Text("Waiting").tag(false)
                     Text("Activity").tag(true)
@@ -108,7 +111,7 @@ struct InboxView: View {
                 }.listRowBackground(Color.clear)
             }
         }.listStyle(.insetGrouped).scrollContentBackground(.hidden).background(KeyalaStyle.navy)
-            .localizedNavigationTitle("Inbox").navigationBarTitleDisplayMode(.large)
+            .navigationTitle("").navigationBarTitleDisplayMode(.inline)
             .refreshable { await store.refresh() }
             .onAppear { Task { await store.refresh() } }
             .sheet(item: $selected) { RequestDetailView(request: request(for: $0)) }
@@ -133,15 +136,14 @@ struct InboxView: View {
 
 struct ModeBanner: View {
     @EnvironmentObject private var store: AppStore
+
     var body: some View {
-        if store.demoMode {
-            Label("Sample data: offline, no provider calls or charges", systemImage: "testtube.2")
-                .font(.footnote).foregroundStyle(KeyalaStyle.warning).padding(12)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .background(KeyalaStyle.warning.opacity(0.1), in: RoundedRectangle(cornerRadius: 12))
-        } else if store.serverURL != AppPreferences.productionURL {
-            Label("Development server", systemImage: "wrench.and.screwdriver")
-                .font(.caption).foregroundStyle(KeyalaStyle.warning)
+        if store.demoMode || store.serverURL != AppPreferences.productionURL {
+            Text("DEV").font(.caption2.weight(.semibold)).foregroundStyle(KeyalaStyle.warning)
+                .padding(.horizontal, 6).padding(.vertical, 3)
+                .background(RoundedRectangle(cornerRadius: 5).strokeBorder(KeyalaStyle.warning.opacity(0.65), lineWidth: 1))
+                .accessibilityLabel(store.demoMode ? "Sample data: offline, no provider calls or charges" : "Development server")
+                .accessibilityValue(store.demoMode ? "" : store.serverHost)
         }
     }
 }
@@ -209,7 +211,12 @@ struct RequestDetailView: View {
                         Text(String(current.appName.prefix(1)).uppercased())
                             .font(.title.bold()).foregroundStyle(KeyalaStyle.teal)
                             .frame(width: 60, height: 60).background(KeyalaStyle.teal.opacity(0.10), in: RoundedRectangle(cornerRadius: 17))
-                        Text(current.appName).font(.title2.bold()).multilineTextAlignment(.center)
+                        if current.isAgent {
+                            AgentIdentity(clientLabel: current.clientLabel)
+                            Text("Data goes to \(current.provider.title)").font(.subheadline)
+                        } else {
+                            Text(current.appName).font(.title2.bold()).multilineTextAlignment(.center)
+                        }
                         Text("\(current.provider.title) / \(current.model)").font(.subheadline).foregroundStyle(KeyalaStyle.muted).multilineTextAlignment(.center)
                         if current.coupon == nil, current.billingVendor == .openRouter && current.provider != .openRouter {
                             Label("Billed through OpenRouter credits", systemImage: "arrow.triangle.branch").font(.subheadline).foregroundStyle(KeyalaStyle.teal)
@@ -291,8 +298,9 @@ struct RequestDetailView: View {
             }.background(KeyalaStyle.navy).localizedNavigationTitle("Review request").navigationBarTitleDisplayMode(.inline)
                 .toolbar { ToolbarItem(placement: .topBarTrailing) { Button("Done") { dismiss() } } }
                 .sheet(isPresented: $showPolicy) {
-                    ApprovalPolicyView(actionTitle: "Use this access") { policy in access = policy; showPolicy = false }
+                    ApprovalPolicyView(allowsTrust: current.allowsTrust, includesCurrentCall: true, actionTitle: "Use this access") { policy in access = policy; showPolicy = false }
                 }
+                .onChange(of: current.allowsTrust) { _, allowed in if !allowed && access.mode == "trust" { access = .once } }
                 .onChange(of: current.coupon?.id) { _, id in if id != nil { showPolicy = false } }
                 .onChange(of: store.contextGeneration) { _, _ in dismiss() }
                 .task(id: "\(request.id):\(current.status)") { loadingDetail = true; await store.loadRequestDetails(id: current.id); loadingDetail = false }
@@ -320,21 +328,26 @@ struct ApprovalPolicyView: View {
     @State private var budget = 1.0
     @State private var alert = 0.5
     var isApplying = false
+    var allowsTrust = true
+    var includesCurrentCall = false
     var actionTitle = "Apply access"
     var onApprove: (Policy) -> Void
     var body: some View {
         NavigationStack {
             Form {
                 Section("Approval scope") {
-                    Picker("Allow", selection: $mode) { Text("Once").tag("ask"); Text("Next calls").tag("count"); Text("Budget").tag("budget"); Text("Trust this app").tag("trust") }
-                    if mode == "count" { Stepper("\(count) requests", value: $count, in: 1...100) }
+                    Picker("Allow", selection: $mode) { Text("Once").tag("ask"); Text("Next calls").tag("count"); Text("Budget").tag("budget"); if allowsTrust { Text("Trust this app").tag("trust") } }
+                    if mode == "count" {
+                        Stepper("\(count) requests", value: $count, in: 1...100)
+                        if includesCurrentCall { Text("Next calls includes this call.").font(.footnote) }
+                    }
                     if mode == "budget" { HStack { Text("Total budget"); Spacer(); TextField("USD", value: $budget, format: .number.precision(.fractionLength(2))).keyboardType(.decimalPad).multilineTextAlignment(.trailing).frame(width: 100) } }
                     if mode == "trust" { HStack { Text("Daily alert"); Spacer(); TextField("USD", value: $alert, format: .number.precision(.fractionLength(2))).keyboardType(.decimalPad).multilineTextAlignment(.trailing).frame(width: 100) } }
                 }
                 Section { Text("You can change or remove app access any time. Estimates are not guaranteed final charges.").font(.footnote).foregroundStyle(KeyalaStyle.muted) }
                 Section {
                     Button(actionTitle) { onApprove(Policy(mode: mode, remainingCount: mode == "count" ? count : nil, remainingUSD: mode == "budget" ? budget : nil, alertUSDPerDay: mode == "trust" ? alert : nil)) }
-                        .disabled(isApplying)
+                        .disabled(isApplying || (mode == "trust" && !allowsTrust))
                         .fontWeight(.semibold)
                         .frame(maxWidth: .infinity)
                         .buttonStyle(.borderedProminent)
@@ -350,20 +363,133 @@ struct ApprovalPolicyView: View {
 struct GrantsView: View {
     @EnvironmentObject private var store: AppStore
     @State private var selected: GrantRecord?
+    @State private var showCoupons = false
+
     var body: some View {
-        ScrollView { VStack(alignment: .leading, spacing: 18) {
-            PageHeader(eyebrow: "Access under your control", title: "Connected apps", subtitle: "Choose which apps can use your providers.")
-            ModeBanner(); InfoBanner()
-            NavigationLink { CouponsView() } label: {
-                Card { Label("Coupons", systemImage: "ticket").frame(maxWidth: .infinity, alignment: .leading) }
-            }.buttonStyle(.plain)
-            if store.grants.isEmpty { Card { Text("Connect an app using the QR code on its website. You’ll review the source before allowing access.").foregroundStyle(KeyalaStyle.muted) } }
-            ForEach(store.grants) { grant in
-                Button { selected = grant } label: { GrantCard(grant: grant) }.buttonStyle(.plain)
+        VStack(alignment: .leading, spacing: 12) {
+            R6PageTitle(title: "Apps")
+            InfoBanner(areas: [.keys])
+            if store.grants.isEmpty {
+                ContentUnavailableView("No apps yet", systemImage: "square.grid.2x2")
+                    .foregroundStyle(KeyalaStyle.muted)
+                    .frame(maxHeight: .infinity)
+            } else {
+                ScrollView {
+                    LazyVStack(spacing: 0) {
+                        ForEach(store.grants) { grant in
+                            Button {
+                                selected = grant
+                            } label: {
+                                CompactGrantRow(grant: grant, needsKey: grant.needsKey(in: store.keys))
+                            }.buttonStyle(.plain)
+                        }
+                    }.padding(4).background(KeyalaStyle.panel, in: RoundedRectangle(cornerRadius: 18))
+                }
             }
-            Text("Tap an app to change its access or disconnect it.").font(.caption).foregroundStyle(KeyalaStyle.muted)
-        }.padding(20) }.background(KeyalaStyle.navy.ignoresSafeArea()).navigationBarTitleDisplayMode(.inline)
-            .sheet(item: $selected) { item in GrantDetailView(grant: store.grants.first(where: { $0.id == item.id }) ?? item) }
+        }
+        .padding(.horizontal, 20)
+        .background(KeyalaStyle.navy.ignoresSafeArea())
+        .modifier(R6FloatingMenu(actions: [
+                R6Action(id: "coupons", title: "Coupons", systemImage: "ticket") { showCoupons = true },
+                R6Action(id: "scan", title: "Scan QR code", systemImage: "qrcode.viewfinder") {
+                    NotificationCenter.default.post(name: .keyalaConnectApp, object: true)
+                }
+        ]))
+        .toolbar(.hidden, for: .navigationBar)
+        .navigationDestination(isPresented: $showCoupons) { CouponsView().toolbar(.visible, for: .navigationBar) }
+        .sheet(item: $selected) { GrantDetailView(grant: $0) }
+        .onChange(of: store.contextGeneration) { _, _ in selected = nil; showCoupons = false }
+    }
+}
+
+private struct CompactGrantRow: View {
+    let grant: GrantRecord
+    let needsKey: Bool
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+
+    var body: some View {
+        HStack(spacing: 12) {
+            avatar
+            if dynamicTypeSize.isAccessibilitySize {
+                VStack(alignment: .leading, spacing: 5) { identity; status }
+                Spacer(minLength: 0)
+            } else {
+                identity
+                Spacer(minLength: 6)
+                status
+            }
+        }
+        .padding(.horizontal, 10).padding(.vertical, 8)
+        .frame(minHeight: 44)
+        .contentShape(Rectangle())
+        .accessibilityElement(children: .combine)
+    }
+
+    private var avatar: some View {
+        let colors = [Color(red: 0.23, green: 0.37, blue: 0.61),
+                      Color(red: 0.17, green: 0.41, blue: 0.29),
+                      Color(red: 0.52, green: 0.27, blue: 0.47)]
+        let index = grant.id.utf8.reduce(0) { ($0 + Int($1)) % colors.count }
+        return Text(grant.appName.first.map { String($0).uppercased() } ?? "?")
+            .font(.headline).foregroundStyle(.white).lineLimit(1).minimumScaleFactor(0.6)
+            .frame(width: 38, height: 38)
+            .background(colors[index], in: RoundedRectangle(cornerRadius: 11))
+            .accessibilityHidden(true)
+    }
+
+    private var identity: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            if grant.isAgent { AgentIdentity(clientLabel: grant.clientLabel) }
+            else { Text(grant.appName).font(.headline).foregroundStyle(KeyalaStyle.cream) }
+            HStack(spacing: 4) {
+                ProviderMark(provider: grant.provider, size: 16).accessibilityHidden(true)
+                Text(grant.provider.title)
+                if grant.billingVendor == .openRouter, grant.provider != .openRouter {
+                    Text("via").accessibilityLabel("Billed through OpenRouter credits")
+                    ProviderMark(provider: .openRouter, size: 16)
+                }
+            }
+            .font(.caption).foregroundStyle(KeyalaStyle.muted)
+            if grant.isAgent { AgentConnectionEnd(expiresAt: grant.expiresAt).font(.caption).foregroundStyle(KeyalaStyle.muted) }
+        }
+    }
+
+    @ViewBuilder private var status: some View {
+        if let coupon = grant.coupon {
+            HStack(spacing: 4) {
+                Image(systemName: "ticket").accessibilityHidden(true)
+                if coupon.status == .active {
+                    Text(coupon.remainingUSD, format: .currency(code: "USD").precision(.fractionLength(2...6)))
+                        .accessibilityLabel(Text("Coupon credit remaining"))
+                        .accessibilityValue(coupon.remainingUSD.formatted(.currency(code: "USD").precision(.fractionLength(2...6))))
+                } else {
+                    Text(LocalizedStringKey(coupon.status.title))
+                }
+            }
+            .font(.caption.weight(.semibold))
+            .padding(.horizontal, 8).padding(.vertical, 5)
+            .foregroundStyle(coupon.status == .active ? Color.white : KeyalaStyle.muted)
+            .background(coupon.status == .active ? CouponStyle.green : KeyalaStyle.muted.opacity(0.12), in: RoundedRectangle(cornerRadius: 7))
+        } else if needsKey {
+            Text("Needs key").font(.caption.weight(.semibold)).foregroundStyle(KeyalaStyle.warning)
+                .padding(.horizontal, 8).padding(.vertical, 5)
+                .background(RoundedRectangle(cornerRadius: 7).strokeBorder(KeyalaStyle.warning.opacity(0.7)))
+        } else {
+            HStack(spacing: 5) {
+                Text(grant.spentUSD).font(.subheadline.bold()).monospacedDigit()
+                    .accessibilityLabel(Text("Spent")).accessibilityValue(grant.spentUSD)
+                Image(systemName: policy.symbol).font(.caption).foregroundStyle(KeyalaStyle.muted)
+                    .accessibilityLabel(Text(policy.label))
+            }
+            .foregroundStyle(KeyalaStyle.cream)
+        }
+    }
+
+    private var policy: (symbol: String, label: LocalizedStringKey) {
+        if grant.trust { return ("checkmark.shield", "Trusted") }
+        if grant.budgetMicrousd != nil { return ("dollarsign.circle", "Budget") }
+        if grant.maxRequests != nil { return ("number.circle", "Count") }
+        return ("hand.raised", "Ask each time")
     }
 }
 
@@ -665,27 +791,60 @@ struct CouponClaimView: View {
     }
 }
 
+struct AgentIdentity: View {
+    let clientLabel: String?
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Label("Local agent", systemImage: "desktopcomputer").font(.headline)
+            if let clientLabel, !clientLabel.isEmpty {
+                Text(clientLabel).textSelection(.enabled)
+                Text("Self-reported by this computer").font(.caption).foregroundStyle(KeyalaStyle.muted)
+            }
+        }.accessibilityElement(children: .combine)
+    }
+}
+
+struct AgentConnectionEnd: View {
+    let expiresAt: String
+    var body: some View {
+        TimelineView(.periodic(from: .now, by: 60)) { context in
+            let formatter = ISO8601DateFormatter()
+            let plain = formatter.date(from: expiresAt)
+            let _ = formatter.formatOptions.insert(.withFractionalSeconds)
+            if let end = plain ?? formatter.date(from: expiresAt) {
+                if end <= context.date { Text("Ended, pair again") }
+                else { Text("Ends in \(end, style: .relative)") }
+            } else { Text("Ends at \(expiresAt.asDate)") }
+        }
+    }
+}
+
 struct GrantCard: View {
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    private var metricLayout: AnyLayout {
+        dynamicTypeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 14)) : AnyLayout(HStackLayout(spacing: 14))
+    }
     let grant: GrantRecord
     var body: some View {
         Card { VStack(alignment: .leading, spacing: 14) {
-            HStack { VStack(alignment: .leading, spacing: 4) { Text(grant.appName).font(.headline).foregroundStyle(KeyalaStyle.cream); Text(grant.model.isEmpty ? grant.provider.title : "\(grant.provider.title)  /  \(grant.model)").font(.caption).foregroundStyle(KeyalaStyle.muted) }; Spacer(); Image(systemName: "chevron.right").font(.caption.bold()).foregroundStyle(KeyalaStyle.muted) }
+            HStack { VStack(alignment: .leading, spacing: 4) { if grant.isAgent { AgentIdentity(clientLabel: grant.clientLabel) } else { Text(grant.appName).font(.headline).foregroundStyle(KeyalaStyle.cream) }; Text(grant.model.isEmpty ? grant.provider.title : "\(grant.provider.title)  /  \(grant.model)").font(.caption).foregroundStyle(KeyalaStyle.muted) }; Spacer(); Image(systemName: "chevron.right").font(.caption.bold()).foregroundStyle(KeyalaStyle.muted) }
             if let coupon = grant.coupon {
                 CouponDetails(coupon: coupon)
             } else {
-                HStack(spacing: 14) {
+                metricLayout {
                     metric("REQUESTS", value: grant.maxRequests.map { "\($0) left" } ?? "\(grant.usedRequests) used")
-                    Rectangle().fill(.white.opacity(0.1)).frame(width: 1, height: 32)
+                    if !dynamicTypeSize.isAccessibilitySize { Rectangle().fill(.white.opacity(0.1)).frame(width: 1, height: 32) }
                     metric("SPENT", value: grant.spentUSD)
-                    Rectangle().fill(.white.opacity(0.1)).frame(width: 1, height: 32)
+                    if !dynamicTypeSize.isAccessibilitySize { Rectangle().fill(.white.opacity(0.1)).frame(width: 1, height: 32) }
                     metric("POLICY", value: grant.trust ? "Trusted" : (grant.budgetMicrousd != nil ? "Budget" : (grant.maxRequests != nil ? "Count" : "Ask each time")))
                 }
                 if let remaining = grant.budgetMicrousd { Text(String(format: "$%.2f remaining", Double(remaining) / 1_000_000)).font(.caption).foregroundStyle(KeyalaStyle.teal) }
-                Text(grant.expiresAt.isEmpty ? "No expiry" : "Expires \(grant.expiresAt.asDate)").font(.caption).foregroundStyle(KeyalaStyle.muted)
+                if grant.isAgent { AgentConnectionEnd(expiresAt: grant.expiresAt).font(.caption).foregroundStyle(KeyalaStyle.muted) }
+                else { Text(grant.expiresAt.isEmpty ? "No expiry" : "Expires \(grant.expiresAt.asDate)").font(.caption).foregroundStyle(KeyalaStyle.muted) }
             }
         } }
     }
-    func metric(_ name: String, value: String) -> some View { VStack(alignment: .leading, spacing: 4) { Text(name).font(.system(size: 9, weight: .bold)).tracking(0.8).foregroundStyle(KeyalaStyle.muted); Text(value).font(.subheadline.weight(.semibold)).foregroundStyle(KeyalaStyle.cream) }.frame(maxWidth: .infinity, alignment: .leading) }
+    func metric(_ name: String, value: String) -> some View { VStack(alignment: .leading, spacing: 4) { Text(name).font(.caption2.bold()).tracking(0.8).foregroundStyle(KeyalaStyle.muted); Text(value).font(.subheadline.weight(.semibold)).foregroundStyle(KeyalaStyle.cream) }.frame(maxWidth: .infinity, alignment: .leading) }
 }
 
 struct GrantDetailView: View {
@@ -714,11 +873,13 @@ struct GrantDetailView: View {
                     } else {
                         Label("This app needs a key", systemImage: "exclamationmark.triangle").foregroundStyle(KeyalaStyle.warning)
                     }
-                    Button("Change key") {
-                        rebindError = nil
-                        rebindKeyID = current.keyID
-                        showRebind = true
-                    }.disabled(updating || store.demoMode || !choices.contains(where: { $0.id != current.keyID }))
+                    if !current.isAgent {
+                        Button("Change key") {
+                            rebindError = nil
+                            rebindKeyID = current.keyID
+                            showRebind = true
+                        }.disabled(updating || store.demoMode || !choices.contains(where: { $0.id != current.keyID }))
+                    }
                     Button { showPolicy = true } label: { Label("Change policy", systemImage: "slider.horizontal.3").frame(maxWidth: .infinity).padding(14).background(.white.opacity(0.08), in: Capsule()) }.disabled(updating)
                 } else {
                     Text("Coupon calls must be approved one at a time.").font(.footnote).foregroundStyle(KeyalaStyle.muted)
@@ -759,13 +920,14 @@ struct GrantDetailView: View {
                     }
                 }
                 .sheet(isPresented: $showPolicy) {
-                    ApprovalPolicyView(isApplying: updating) { policy in
+                    ApprovalPolicyView(isApplying: updating, allowsTrust: !current.isAgent) { policy in
                         guard !updating else { return }
                         updating = true
                         Task { defer { updating = false }; if await store.update(grant, policy: policy) { showPolicy = false } }
                     }
                 }
-                .onChange(of: store.contextGeneration) { _, _ in dismiss() }
+                .onChange(of: current.isAgent) { _, agent in if agent { showRebind = false } }
+            .onChange(of: store.contextGeneration) { _, _ in dismiss() }
         }
     }
 
@@ -815,7 +977,7 @@ struct AccountView: View {
                         Text("Google manages your sign-in identity. This Keyala account is independent of Sign in with Apple.").font(.footnote).foregroundStyle(KeyalaStyle.muted)
                     }
                     if account.authProvider == "apple" {
-                        Text("Apple manages your sign-in identity. Change your email or Apple Account settings with Apple. You can set a separate web password in Settings > Web password.").font(.footnote).foregroundStyle(KeyalaStyle.muted)
+                        Text("Apple manages your sign-in identity. Change your email or Apple Account settings with Apple. You can set a separate web password in Account > Web password.").font(.footnote).foregroundStyle(KeyalaStyle.muted)
                     }
                     Button("Sign out on this iPhone") { confirmSignOut = true }.disabled(store.busy)
                 } else {
@@ -825,6 +987,8 @@ struct AccountView: View {
             }
             if !store.demoMode, store.account != nil {
                 Section("Security & access") {
+                    NavigationLink("Web password") { WebPasswordView() }
+                    NavigationLink("Sign in on the web") { WebSignInHelpView() }
                     if store.authenticationMethods?.passkeys == true { NavigationLink("Passkeys") { PasskeysView() } }
                     Button("Sign out other devices") { confirmSessions = true }.disabled(store.busy)
                     Button("Stop all app permissions", role: .destructive) { confirmStop = true }.disabled(store.busy)
@@ -1057,62 +1221,245 @@ struct WelcomeView: View {
 }
 
 struct SettingsView: View {
+    var presentedInSheet = false
     @EnvironmentObject private var store: AppStore
+    @Environment(\.openURL) private var openURL
+    @Environment(\.scenePhase) private var scenePhase
     @AppStorage("allowSwipeOnce") private var allowSwipeOnce = false
     @AppStorage("requireDeviceAuthentication") private var requireDeviceAuthentication = false
-    @AppStorage("hideOpenRouterRoutingGuide") private var hideRoutingGuide = false
+    @AppStorage("appearance") private var appearance = AppearancePreference.system.rawValue
+    @AppStorage("appLanguage") private var appLanguage = AppLanguage.system.rawValue
     @State private var showSwipeWarning = false
-    @State private var canAuthenticate = true
+    @State private var canAuthenticate = false
+    @State private var biometry: LABiometryType = .none
+    @State private var notificationStatus: UNAuthorizationStatus?
+    @State private var activeInfo: Info?
+
+    private enum Info: String, Identifiable {
+        case authentication, swipe, routing
+        var id: Self { self }
+        var title: LocalizedStringKey {
+            switch self {
+            case .authentication: "Approval verification"
+            case .swipe: "Swipe to allow"
+            case .routing: "OpenRouter routing"
+            }
+        }
+    }
+
     var body: some View {
         Form {
-            Section("Account") {
-                NavigationLink { AccountView() } label: { Label(store.account == nil ? "Sign in" : "Account", systemImage: "person.crop.circle") }
-                if store.account != nil && !store.demoMode {
-                    NavigationLink("Web password") { WebPasswordView() }
-                    NavigationLink("Sign in on the web") { WebSignInHelpView() }
+            Section {
+                R6PageTitle(title: "Settings")
+                    .listRowInsets(EdgeInsets(top: 0, leading: 0, bottom: 0, trailing: 0))
+                if store.infoMessage != nil { InfoBanner(areas: [.account, .notifications, .developer]) }
+            }.listRowBackground(Color.clear).listRowSeparator(.hidden)
+            Section {
+                NavigationLink {
+                    AccountView().toolbar(.visible, for: .navigationBar)
+                } label: {
+                    HStack(spacing: 12) {
+                        accountAvatar
+                        if let account = store.account { Text(account.displayEmail ?? localized("Account")) }
+                        else { Text("Sign in") }
+                    }.frame(minHeight: 44)
                 }
             }
-            Section("Requests") {
-                Button { Task { await store.requestNotifications() } } label: { Label("Notification permission", systemImage: "bell") }
-                Toggle("Verify approvals on this device", isOn: $requireDeviceAuthentication).disabled(!canAuthenticate && !requireDeviceAuthentication)
-                Text(canAuthenticate ? "Use Face ID, Touch ID or your device passcode before allowing a request." : "Set up a device passcode or biometrics in iPhone Settings to enable approval verification.").font(.footnote).foregroundStyle(KeyalaStyle.muted)
-                Toggle("Swipe to allow", isOn: Binding(get: { allowSwipeOnce }, set: { value in
-                    if value { showSwipeWarning = true } else { allowSwipeOnce = false }
-                }))
-                Text("Off by default. Only one-call approvals with an estimate of $0.05 or less can use this shortcut. Larger estimates open the review sheet.").font(.footnote).foregroundStyle(KeyalaStyle.muted)
+            Section("Approvals") {
+                HStack(spacing: 6) {
+                    Text(authenticationTitle).accessibilityHidden(true)
+                    Spacer(minLength: 0)
+                    infoButton(.authentication)
+                    Toggle(authenticationTitle, isOn: $requireDeviceAuthentication)
+                        .labelsHidden().disabled(!canAuthenticate && !requireDeviceAuthentication)
+                }.frame(minHeight: 44)
+                HStack(spacing: 6) {
+                    Text("Swipe to allow").accessibilityHidden(true)
+                    Spacer(minLength: 0)
+                    infoButton(.swipe)
+                    Toggle("Swipe to allow", isOn: Binding(get: { allowSwipeOnce }, set: { value in
+                        if value { showSwipeWarning = true } else { allowSwipeOnce = false }
+                    })).labelsHidden()
+                }.frame(minHeight: 44)
+                Button {
+                    Task { await manageNotifications() }
+                } label: {
+                    HStack {
+                        LabeledContent("Notifications") { Text(notificationTitle) }
+                        Image(systemName: "chevron.right").font(.caption.weight(.semibold))
+                            .foregroundStyle(KeyalaStyle.muted).accessibilityHidden(true)
+                    }.frame(minHeight: 44)
+                }.buttonStyle(.plain).disabled(notificationStatus == nil)
             }
-            Section("OpenRouter credits") {
-                Toggle("Use OpenRouter for OpenAI and Anthropic", isOn: Binding(
-                    get: { store.routingPreferences.openRouterForDirectAPIs },
-                    set: { enabled in Task { await store.setOpenRouterRouting(enabled) } }
-                )).disabled(!store.routingPreferencesLoaded || store.updatingRoutingPreferences || (store.keys.allSatisfy { $0.provider != .openRouter } && !store.routingPreferences.openRouterForDirectAPIs))
-                if store.updatingRoutingPreferences { ProgressView() }
-                if store.account == nil { Text("Sign in to manage routing for this server.").font(.footnote) }
-                else if !store.routingPreferencesLoaded { Text("Routing settings are unavailable. Check the server connection.").font(.footnote) }
-                else if store.keys.allSatisfy({ $0.provider != .openRouter }) { Text("Connect OpenRouter in Keys first.").font(.footnote) }
-                if !hideRoutingGuide {
-                    Text("Off by default. New OpenAI and Anthropic app connections can use supported models with your OpenRouter key and credits. Requests pass through OpenRouter and its downstream providers; prices follow OpenRouter.").font(.footnote)
-                    Text("Existing app connections keep their billing provider. Disconnect and reconnect an app to change its route. Unsupported models and API features are not converted.").font(.footnote)
-                    Button("Don’t show this guide again") { hideRoutingGuide = true }
-                } else { Button("Show routing guide") { hideRoutingGuide = false } }
-            }.task(id: store.contextGeneration) { await store.loadRoutingPreferences() }
-            Section("Language") { LanguagePicker() }
-            Section("Appearance") { AppearancePicker() }
-            Section("Help & privacy") {
-                NavigationLink("Getting started") { FirstUseGuideView() }
-                NavigationLink("Help & contact") { SupportView() }
-                NavigationLink("Privacy & data") { PrivacyView() }
+            Section("Billing") {
+                routingRow
+                if store.account != nil && !store.demoMode {
+                    NavigationLink {
+                        UsageConnectionsView().toolbar(.visible, for: .navigationBar)
+                    } label: {
+                        LabeledContent("Usage connections", value: store.usageConnections.count.formatted())
+                    }
+                }
             }
-            Section("Developer") { NavigationLink("Developer options") { DeveloperOptionsView() } }
-            Section { InfoBanner() }
-        }.scrollContentBackground(.hidden).background(KeyalaStyle.navy).localizedNavigationTitle("Settings")
-            .task { var error: NSError?; canAuthenticate = LAContext().canEvaluatePolicy(.deviceOwnerAuthentication, error: &error) }
-            .alert("Allow requests with a swipe?", isPresented: $showSwipeWarning) {
-                Button("Turn on", role: .destructive) { allowSwipeOnce = true }
-                Button("Keep off", role: .cancel) { }
-            } message: {
-                Text("This can skip the review sheet. Someone holding your unlocked phone could approve spending when device verification is off. Only a loaded request with an estimate of $0.05 or less can be allowed, for this call only. Estimates are not guaranteed final charges.")
+            Section {
+                NavigationLink {
+                    Form { LanguagePicker().pickerStyle(.inline) }
+                        .localizedNavigationTitle("Language").navigationBarTitleDisplayMode(.inline)
+                        .toolbar(.visible, for: .navigationBar)
+                } label: {
+                    LabeledContent("Language", value: (AppLanguage(rawValue: appLanguage) ?? .system).title)
+                }
+                NavigationLink {
+                    Form {
+                        Picker("Appearance", selection: $appearance) {
+                            ForEach(AppearancePreference.allCases) { option in
+                                Text(LocalizedStringKey(option.title)).tag(option.rawValue)
+                            }
+                        }.pickerStyle(.inline)
+                    }
+                        .localizedNavigationTitle("Appearance").navigationBarTitleDisplayMode(.inline)
+                        .toolbar(.visible, for: .navigationBar)
+                } label: {
+                    LabeledContent("Appearance") {
+                        Text(LocalizedStringKey((AppearancePreference(rawValue: appearance) ?? .system).title))
+                    }
+                }
             }
+            Section {
+                NavigationLink("Help") {
+                    Form {
+                        NavigationLink("Getting started") { FirstUseGuideView() }
+                        NavigationLink("Help & contact") { SupportView() }
+                    }.localizedNavigationTitle("Help").navigationBarTitleDisplayMode(.inline)
+                        .toolbar(.visible, for: .navigationBar)
+                }
+                NavigationLink("Privacy") { PrivacyView().toolbar(.visible, for: .navigationBar) }
+                NavigationLink("Developer options") { DeveloperOptionsView().toolbar(.visible, for: .navigationBar) }
+            }
+        }
+        .listSectionSpacing(12)
+        .scrollContentBackground(.hidden).background(KeyalaStyle.navy)
+        .toolbar(presentedInSheet ? .visible : .hidden, for: .navigationBar)
+        .task(id: scenePhase) {
+            guard scenePhase == .active else { return }
+            let context = LAContext()
+            canAuthenticate = context.canEvaluatePolicy(.deviceOwnerAuthentication, error: nil)
+            biometry = context.canEvaluatePolicy(.deviceOwnerAuthenticationWithBiometrics, error: nil) ? context.biometryType : .none
+            await readNotificationStatus()
+        }
+        .task(id: store.contextGeneration) {
+            await store.loadRoutingPreferences()
+            try? await store.loadUsageConnections()
+        }
+        .alert("Allow requests with a swipe?", isPresented: $showSwipeWarning) {
+            Button("Turn on", role: .destructive) { allowSwipeOnce = true }
+            Button("Keep off", role: .cancel) {}
+        } message: {
+            Text("This can skip the review sheet. Someone holding your unlocked phone could approve spending when device verification is off. Only a loaded request with an estimate of $0.05 or less can be allowed, for this call only. Estimates are not guaranteed final charges.")
+            Text("Agent and sponsored requests always open review.")
+        }
+    }
+
+    private var accountAvatar: some View {
+        Group {
+            if let initial = store.account?.displayEmail?.first { Text(String(initial).uppercased()) }
+            else { Image(systemName: "person") }
+        }.font(.subheadline.weight(.semibold)).foregroundStyle(KeyalaStyle.buttonText)
+            .frame(width: 36, height: 36).background(KeyalaStyle.teal, in: Circle())
+            .accessibilityHidden(true)
+    }
+
+    private var authenticationTitle: LocalizedStringKey {
+        switch biometry {
+        case .faceID: "Face ID to approve"
+        case .touchID: "Touch ID to approve"
+        default: "Passcode to approve"
+        }
+    }
+
+    private var notificationTitle: LocalizedStringKey {
+        switch notificationStatus {
+        case .authorized, .provisional, .ephemeral: "On"
+        case .denied, .notDetermined: "Off"
+        default: "—"
+        }
+    }
+
+    @ViewBuilder private var routingRow: some View {
+        if store.account == nil {
+            NavigationLink {
+                AccountView().toolbar(.visible, for: .navigationBar)
+            } label: {
+                LabeledContent { Text("Sign in") } label: { routingLabel }
+            }
+        } else {
+            HStack(spacing: 6) {
+                routingLabel
+                    .accessibilityHidden(store.routingPreferencesLoaded &&
+                        (store.routingPreferences.openRouterForDirectAPIs || store.keys.contains { $0.provider == .openRouter }))
+                Spacer(minLength: 0)
+                infoButton(.routing)
+                if !store.routingPreferencesLoaded {
+                    Text("Offline").foregroundStyle(KeyalaStyle.muted)
+                } else if !store.routingPreferences.openRouterForDirectAPIs && !store.keys.contains(where: { $0.provider == .openRouter }) {
+                    Button("Add key") { NotificationCenter.default.post(name: .keyalaOpenKeys, object: Provider.openRouter) }
+                        .buttonStyle(.borderless).frame(minHeight: 44)
+                } else {
+                    Toggle("Use OpenRouter for OpenAI and Anthropic", isOn: Binding(
+                        get: { store.routingPreferences.openRouterForDirectAPIs },
+                        set: { enabled in Task { await store.setOpenRouterRouting(enabled) } }
+                    )).labelsHidden().disabled(store.updatingRoutingPreferences)
+                }
+            }.frame(minHeight: 44)
+        }
+    }
+
+    private var routingLabel: some View {
+        HStack(spacing: 4) {
+            Text("OpenAI & Anthropic via").accessibilityLabel("Use OpenRouter for OpenAI and Anthropic")
+            ProviderMark(provider: .openRouter, size: 18)
+        }
+    }
+
+    private func infoButton(_ info: Info) -> some View {
+        Button { activeInfo = info } label: {
+            Image(systemName: "info.circle").foregroundStyle(KeyalaStyle.muted)
+                .frame(minWidth: 44, minHeight: 44).contentShape(Rectangle())
+        }
+        .buttonStyle(.borderless)
+        .accessibilityLabel(Text(info.title))
+        .accessibilityHint("Shows more information")
+        .popover(isPresented: Binding(get: { activeInfo == info }, set: { if !$0 && activeInfo == info { activeInfo = nil } })) {
+            Text(infoMessage(info)).font(.footnote).fixedSize(horizontal: false, vertical: true)
+                .padding(14).frame(maxWidth: 280)
+                .presentationCompactAdaptation(.popover)
+        }
+    }
+
+    private func infoMessage(_ info: Info) -> LocalizedStringKey {
+        switch info {
+        case .authentication:
+            if !canAuthenticate { return "Set up a device passcode or biometrics in iPhone Settings to enable approval verification." }
+            return "Use Face ID, Touch ID or your device passcode before allowing a request."
+        case .swipe:
+            return "One app call estimated at $0.05 or less can skip review. Agent and sponsored requests always open review."
+        case .routing:
+            return "Only new apps. They go through OpenRouter and its providers, at OpenRouter prices. Connected apps keep their route."
+        }
+    }
+
+    private func readNotificationStatus() async {
+        let status = await UNUserNotificationCenter.current().notificationSettings().authorizationStatus
+        if !Task.isCancelled { notificationStatus = status }
+    }
+
+    private func manageNotifications() async {
+        if notificationStatus == .notDetermined {
+            await store.requestNotifications()
+            await readNotificationStatus()
+        } else if let url = URL(string: UIApplication.openSettingsURLString) {
+            openURL(url)
+        }
     }
 }
 
@@ -1150,6 +1497,8 @@ struct DeveloperOptionsView: View {
 
 struct ConnectAppView: View {
     var addingKey = false
+    var autoScan = false
+    @State private var didAutoScan = false
     @EnvironmentObject private var store: AppStore
     @Environment(\.dismiss) private var dismiss
     @State private var code = ""
@@ -1205,12 +1554,19 @@ struct ConnectAppView: View {
                     if let pairing, pairing.code == enteredCode, pairing.generation == store.contextGeneration {
                         let preview = pairing.preview
                         Section("Review connection") {
-                            Text(preview.app.name).font(.title2.bold())
-                            if let host = preview.sourceHost {
-                                Label("From \(host)", systemImage: "globe").font(.headline).textSelection(.enabled)
-                                Text("Check that this host matches the page you’re using.").font(.footnote).foregroundStyle(KeyalaStyle.muted)
+                            if preview.isAgent {
+                                AgentIdentity(clientLabel: preview.clientLabel)
+                                Text("An AI agent running on your computer. It cannot access your key; each use starts with your approval.").font(.footnote)
+                                Text("Data goes to \(preview.vendor.title)")
+                                Text("Ends 24 hours after connecting.").font(.footnote)
                             } else {
-                                Label("Unverified app: name chosen by the developer", systemImage: "exclamationmark.triangle").foregroundStyle(KeyalaStyle.warning)
+                                Text(preview.app.name).font(.title2.bold())
+                                if let host = preview.sourceHost {
+                                    Label("From \(host)", systemImage: "globe").font(.headline).textSelection(.enabled)
+                                    Text("Check that this host matches the page you’re using.").font(.footnote).foregroundStyle(KeyalaStyle.muted)
+                                } else {
+                                    Label("Unverified app: name chosen by the developer", systemImage: "exclamationmark.triangle").foregroundStyle(KeyalaStyle.warning)
+                                }
                             }
                             if let coupon = preview.coupon {
                                 if let claimed = coupon.coupon { CouponDetails(coupon: claimed) }
@@ -1241,8 +1597,8 @@ struct ConnectAppView: View {
                                     }
                                 }
                                 Text("Each call needs your approval at first. Change access later in Connected apps.").font(.footnote).foregroundStyle(KeyalaStyle.muted)
-                                Button(preview.requiresAsk == false ? "Choose access" : "Connect and ask each time") {
-                                    if preview.requiresAsk == false { showPairPolicy = true } else { decide(approve: true) }
+                                Button(!preview.isAgent && preview.requiresAsk == false ? "Choose access" : "Connect and ask each time") {
+                                    if !preview.isAgent && preview.requiresAsk == false { showPairPolicy = true } else { decide(approve: true) }
                                 }.disabled(deciding || !eligible.contains { $0.id == selectedKeyID })
                             }
                             Button("Deny connection", role: .destructive) { decide(approve: false) }.disabled(deciding)
@@ -1253,6 +1609,12 @@ struct ConnectAppView: View {
         }.background(KeyalaStyle.navy).localizedNavigationTitle(addingKey ? "Scan key setup QR" : "Connect an app").navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Done") { dismiss() } } }
             .onAppear { if let pending = store.pendingConnectCode { code = pending } }
+            .task {
+                guard autoScan, !didAutoScan, store.pendingConnectCode == nil,
+                      store.account != nil || store.demoMode else { return }
+                didAutoScan = true
+                await openScanner()
+            }
             .onChange(of: store.pendingConnectCode) { _, value in if let value { code = value; showScanner = false } }
             .onChange(of: store.linkGeneration) { _, _ in scannedValue = nil; showScanner = false }
             .onChange(of: store.contextGeneration) { _, _ in pairing = nil; selectedKeyID = nil; showPairPolicy = false; showScanner = false; scannerGeneration = nil }
@@ -1323,7 +1685,7 @@ struct ConnectAppView: View {
         guard DataScannerViewController.isSupported else { scannerError = addingKey ? "QR scanning isn’t available on this device. Paste the setup link below instead." : "QR scanning isn’t available on this device. Enter the code instead."; return }
         guard await AVCaptureDevice.requestAccess(for: .video) else { scannerError = addingKey ? "Camera access is off. Enable it in iPhone Settings, or paste the setup link below." : "Camera access is off. Enable it in iPhone Settings, or enter the code instead."; return }
         guard DataScannerViewController.isAvailable else { scannerError = addingKey ? "Camera scanning is unavailable. Paste the setup link below." : "Camera scanning is unavailable. Enter the code instead."; return }
-        guard generation == store.contextGeneration else { return }
+        guard generation == store.contextGeneration, !Task.isCancelled else { return }
         scannerError = nil
         scannerGeneration = generation
         scannerLinkGeneration = store.linkGeneration

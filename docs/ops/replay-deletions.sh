@@ -4,7 +4,7 @@
 # The log (written by the server next to the live database, one `deleted <user_id> <time>` line per
 # deletion, opaque ids only) must be the one from BEFORE the restore. Run with the server stopped.
 # Keep the statements below in step with backend/src/ops.rs delete_account and backend/src/coupons.rs detach_user.
-# Migration 0021 (keys, statements) is replayed too: keys, key labels and statements go with the account.
+# Migration 0021 (keys, statements) and 0022 (usage connections and snapshots) are replayed too: they go with the account.
 # Works on backups from before and after migration 0018 (coupons) and before 0014/0016: a table or column the
 # backup does not have is skipped. Each account is replayed in one transaction with foreign keys ON.
 #
@@ -58,7 +58,7 @@ SQL
   echo "DELETE FROM connect_codes WHERE grant_id IN (SELECT id FROM grants WHERE user_id='$id');"
   echo "DELETE FROM requests WHERE user_id='$id'; DELETE FROM grants WHERE user_id='$id';"
   has_table coupons && echo "DELETE FROM coupons WHERE user_id='$id';"
-  for tb in statement_files statements statement_counters keys api_keys devices sessions enrollments oauth_flows web_logins passkeys passkey_challenges; do
+  for tb in usage_snapshots usage_connections statement_files statements statement_counters keys api_keys devices sessions enrollments oauth_flows web_logins passkeys passkey_challenges; do
     has_table "$tb" && echo "DELETE FROM $tb WHERE user_id='$id';"
   done
   # an app outlives its owner but loses any Plaza listing, as ops.rs delete_account does (Plaza = migration 0017)

@@ -303,3 +303,82 @@ swiftc -module-cache-path /private/tmp/keyala-swift-modules \
 ```
 
 Run from the repository root. Simulator builds and these checks do not establish physical-device acceptance, signing or TestFlight availability.
+
+## Provider usage connections and widgets
+
+In **Settings → Provider usage connections**, select a saved OpenRouter or
+ElevenLabs key, confirm consent, then tap **Sync provider usage**. Check the
+provider scope, source, sync time and unknown values in Settings and on the
+separate card under **Keys**. Disconnect removes the imported reading from
+Keyala. The provider key stays in **Keys**.
+
+Run the API check against a disposable loopback backend started with
+`KEYALA_DEV_LOGIN=1` and `KEYALA_VENDOR_MOCK=1`. It uses fictional keys for both
+providers and deletes its disposable account.
+
+```sh
+swiftc -module-cache-path /private/tmp/keyala-swift-modules \
+  ios/Keyala/Models.swift ios/Keyala/Networking.swift \
+  ios/Tests/UsageConnectionsIntegrationChecks.swift -o /private/tmp/keyala-usage-connections
+/private/tmp/keyala-usage-connections http://127.0.0.1:8142
+```
+
+The medium **Keyala spending** and small **Keyala Inbox** widgets read a
+snapshot from the App Group `group.app.sorevan.masterkey`. The app updates it
+from the Keyala server while in the foreground and clears it on sign-out or
+server change. The widget extension reads the snapshot and opens the corresponding
+tab when tapped. Run the KEYALA-28 integration binary above with its loopback
+URL followed by `--widget-only` to exercise the pending count and daily usage
+without creating statements.
+
+```sh
+swiftc -module-cache-path /private/tmp/keyala-swift-modules \
+  ios/Keyala/Widgets/WidgetSnapshot.swift ios/Tests/WidgetSnapshotChecks.swift \
+  -o /private/tmp/keyala-widget-checks
+/private/tmp/keyala-widget-checks
+xcodebuild -project ios/Keyala/Keyala.xcodeproj -scheme Keyala \
+  -sdk iphonesimulator -configuration Debug CODE_SIGNING_ALLOWED=NO build
+```
+
+Before a physical-device build, the signing owner must register the App Group
+in the Apple developer account and enable it for both `app.sorevan.masterkey`
+and `app.sorevan.masterkey.widgets`, then refresh their provisioning profiles.
+On a signed build, add both widgets to the Home Screen, open the app to refresh,
+and verify the amounts, pending count, timestamps and tap destinations. Sign out
+and check that each widget shows its empty state on its next system refresh.
+
+## R6 compact screens
+
+Keys shows a 30-UTC-day total and a locally ordered provider watchlist. A successful
+empty report displays zero; unavailable or unknown amounts display a dash.
+The info button explains partial costs. Providers with stored keys cannot be
+hidden. Drag the reorder handle, or use the accessible move actions; long-press a
+row to reveal removal controls for providers without keys.
+
+The floating add button opens key setup or statement history. Key setup offers
+only supported methods. Apps uses compact rows and floating QR/Coupon actions;
+its detail screen still has the full permission card and Change key. Settings
+keeps explanations behind info buttons and preserves the swipe approval warning.
+Successful actions announce a short toast; warnings remain readable in context.
+
+The UI state checks do not contact a provider:
+
+```sh
+swiftc -module-cache-path /private/tmp/keyala-swift-modules \
+  ios/Keyala/Models.swift ios/Keyala/Networking.swift ios/Keyala/R6Models.swift \
+  ios/Tests/R6PresentationChecks.swift -o /private/tmp/keyala-r6-checks
+/private/tmp/keyala-r6-checks
+```
+
+On Apple silicon with a booted iOS simulator, the notice regression check exercises
+the real AppStore without starting a session or contacting a server:
+
+```sh
+xcrun --sdk iphonesimulator swiftc \
+  -sdk "$(xcrun --sdk iphonesimulator --show-sdk-path)" \
+  -target arm64-apple-ios17.0-simulator \
+  ios/Keyala/Models.swift ios/Keyala/Networking.swift ios/Keyala/R6Models.swift \
+  ios/Keyala/Widgets/WidgetSnapshot.swift ios/Keyala/AppStore.swift \
+  ios/Tests/R6NoticeChecks.swift -o /private/tmp/keyala-r6-notices
+xcrun simctl spawn booted /private/tmp/keyala-r6-notices
+```

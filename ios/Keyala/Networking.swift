@@ -253,8 +253,20 @@ final class APIClient {
         var c = URLComponents(); c.queryItems = items.compactMap { key, value in value.map { URLQueryItem(name: key, value: $0) } }
         return path + (c.percentEncodedQuery.map { "?" + $0 } ?? "")
     }
-    func usage(from: String, to: String, provider: Provider? = nil, groupBy: String = "vendor", keyID: String? = nil) async throws -> UsageReport {
+    func usage(from: String, to: String, provider: Provider? = nil, groupBy: String? = "vendor", keyID: String? = nil) async throws -> UsageReport {
         try await send(query("/v1/me/usage", [("from", from), ("to", to), ("bucket", "day"), ("group_by", groupBy), ("vendor", provider?.rawValue), ("key_id", keyID)]))
+    }
+    func inboxSummary() async throws -> InboxSummary { try await send("/v1/me/inbox-summary") }
+    func usageConnections() async throws -> [UsageConnection] { try await send("/v1/me/usage-connections") }
+    func enableUsageConnection(keyID: String) async throws -> UsageConnection {
+        struct Body: Encodable { let key_id: String }
+        return try await send("/v1/me/usage-connections", method: "POST", body: Body(key_id: keyID))
+    }
+    func syncUsageConnection(id: String) async throws -> UsageConnection {
+        try await send("/v1/me/usage-connections/\(id)/sync", method: "POST")
+    }
+    func disconnectUsageConnection(id: String) async throws {
+        let _: EmptyResponse = try await send("/v1/me/usage-connections/\(id)", method: "DELETE")
     }
     func statementOptions(_ draft: StatementDraft) async throws -> StatementOptions {
         try await send(query("/v1/me/statements/options", [("from", draft.period.from), ("to", draft.period.to), ("scope_type", draft.scope.type), ("scope_id", draft.scope.id)]))
@@ -320,6 +332,9 @@ private struct AnyEncodable: Encodable {
 }
 struct EmptyResponse: Decodable { init() {} }
 struct ConnectPreview: Decodable {
+    var kind: String? = nil
+    var clientLabel: String? = nil
+    var isAgent: Bool { kind == "agent" }
     struct App: Decodable { let name: String; let homepage: String? }
     let app: App; let vendor: Provider; let suggestedPolicy: PolicyPreview?
     var origin: String?
@@ -327,7 +342,7 @@ struct ConnectPreview: Decodable {
     var billingVendor: Provider? = nil
     var coupon: CouponPreview? = nil
     var keys: [KeyRecord]? = nil
-    var keyProvider: Provider { billingVendor ?? vendor }
+    var keyProvider: Provider { isAgent ? vendor : (billingVendor ?? vendor) }
 
     var sourceHost: String? {
         guard let origin, let url = URLComponents(string: origin), let host = url.host else { return nil }
@@ -335,7 +350,8 @@ struct ConnectPreview: Decodable {
     }
 
     enum CodingKeys: String, CodingKey {
-        case app, vendor, origin, coupon, keys
+        case app, vendor, origin, coupon, keys, kind
+        case clientLabel = "client_label"
         case billingVendor = "billing_vendor", suggestedPolicy = "suggested_policy", requiresAsk = "requires_ask"
     }
 }
