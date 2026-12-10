@@ -5,6 +5,7 @@ const T = { en: {
   scanHelp: 'Open Keyala on your phone, scan this code and approve the sign-in.',
   scanExpired: 'That code expired. Getting a new one…', scanDenied: 'Sign-in was denied on the phone.',
   email: 'Email', password: 'Password', signIn: 'Sign in', pwHelp: 'Set a web password in the Keyala app (Settings) first.',
+  pwForgot: 'Forgot password?', pwForgotHelp: 'Sign in with your phone instead, or set a new password in the Keyala app (Settings). A new password signs out every web session.', pwUseScan: 'Scan with your phone',
   signOut: 'Sign out', tabAccount: 'My account', tabApps: 'My apps',
   phoneNote: 'Approving calls and adding or changing keys happen in the Keyala app on your iPhone. Here you can look and revoke.',
   accountTitle: 'Your keys and receipts', appsTitle: 'Apps you build', keysNote: 'Only the last four characters are ever shown. Keys are encrypted at rest.',
@@ -181,7 +182,9 @@ function pwTab(body) {
   const pw = h('input', { type: 'password', autocomplete: 'current-password', required: true });
   const btn = h('button', { class: 'primary', type: 'submit' }, L.signIn);
   const f = h('form', {}, h('label', {}, L.email, em), h('label', {}, L.password, pw), h('p', {}, btn), err,
-    h('p', { class: 'muted' }, L.pwHelp));
+    h('p', { class: 'muted' }, L.pwHelp),
+    h('details', {}, h('summary', {}, L.pwForgot), h('p', { class: 'muted' }, L.pwForgotHelp),
+      h('button', { type: 'button', onclick: () => signedOut('scan') }, L.pwUseScan)));
   f.addEventListener('submit', async ev => {
     ev.preventDefault(); btn.disabled = true; err.textContent = '';
     try {

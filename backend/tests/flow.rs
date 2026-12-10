@@ -4942,7 +4942,9 @@ async fn web_session_is_limited_and_expires() {
         200
     );
     assert_eq!(
-        call(&t, M::GET, "/v1/me", Some(&web), None).await.status(),
+        call(&t, M::GET, "/v1/me", Some(web.as_str()), None)
+            .await
+            .status(),
         401
     );
     assert_eq!(
@@ -5071,6 +5073,30 @@ async fn web_password_set_login_and_operator_account_unchanged() {
             .status(),
         403
     );
+    // resetting the password signs out web sessions (password or phone sign-in), not app sessions
+    let phone_web = web_via_phone(&t).await;
+    assert_eq!(
+        call(
+            &t,
+            M::PUT,
+            "/v1/me/password",
+            Some(&t.sess),
+            Some(json!({"password": "another-long-password"}))
+        )
+        .await
+        .status(),
+        200
+    );
+    for tok in [web, phone_web.as_str()] {
+        assert_eq!(
+            call(&t, M::GET, "/v1/me", Some(tok), None).await.status(),
+            401
+        );
+    }
+    assert_eq!(t.user_get("/v1/me").await["has_password"], true);
+    assert_eq!(login("pw@b.co", "a-very-long-password").await.status(), 401);
+    let web = json_of(login("pw@b.co", "another-long-password").await).await;
+    let web = web["session_token"].as_str().unwrap().to_string();
     // operator account: app-scoped session exactly as before
     let op = json_of(login("qa-user", "pw-long-random").await).await;
     assert_eq!(op["user"]["email"], "qa-user@password.invalid");
@@ -5095,7 +5121,16 @@ async fn web_password_set_login_and_operator_account_unchanged() {
             .status(),
         200
     );
-    assert_eq!(login("pw@b.co", "a-very-long-password").await.status(), 401);
+    assert_eq!(
+        login("pw@b.co", "another-long-password").await.status(),
+        401
+    );
+    assert_eq!(
+        call(&t, M::GET, "/v1/me", Some(web.as_str()), None)
+            .await
+            .status(),
+        401
+    );
 }
 
 #[tokio::test]

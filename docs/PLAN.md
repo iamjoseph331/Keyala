@@ -339,7 +339,9 @@ preferences PATCH. An expired web token is `401 unauthorized`.
 - `GET /login/{id}` (HTML, "Open in the Keyala app" -> `keyala://login/{id}`), `GET /login/{id}/qr.svg`.
 
 **Web password.** `PUT /v1/me/password {password}` (app session; 12..=200 chars else 400; stored as an argon2id hash on the
-user; -> `{has_password:true}`), `DELETE /v1/me/password` (-> `{has_password:false}`). `POST /v1/auth/password
+user; -> `{has_password:true}`), `DELETE /v1/me/password` (-> `{has_password:false}`). Both end every web-scoped session of the account (password or phone
+sign-in); app sessions stay (**behavior change**, KEYALA-33). No email reset: a forgotten password is replaced from the app,
+or the user signs in to the web by phone. `POST /v1/auth/password
 {username, password}` now has two meanings: the operator account (`KEYALA_PASSWORD_LOGIN`, unchanged: app-scoped session) or
 `username` = an account's email (case-insensitive) with a password set -> web-scoped session (response adds `expires_at`,
 `scope:"web"`). Unknown user and wrong password are the same `401 invalid_credentials` (an argon2 verify always runs); 10 per

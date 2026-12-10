@@ -66,21 +66,36 @@ pub async fn set_password(
         .ok()
         .flatten()
         .ok_or_else(|| api(500, "internal", "internal error"))?;
+    let mut tx = s.db.begin().await?;
     sqlx::query("UPDATE users SET password_hash=? WHERE id=?")
         .bind(hash)
         .bind(&u)
-        .execute(&s.db)
+        .execute(&mut *tx)
         .await?;
+    end_web_sessions(&mut tx, &u).await?;
+    tx.commit().await?;
     Ok(Json(json!({"has_password": true})))
 }
 
 pub async fn delete_password(State(s): State<AppState>, h: HeaderMap) -> R<Json<Value>> {
     let u = auth_session(&s, &h).await?;
+    let mut tx = s.db.begin().await?;
     sqlx::query("UPDATE users SET password_hash=NULL WHERE id=?")
         .bind(&u)
-        .execute(&s.db)
+        .execute(&mut *tx)
         .await?;
+    end_web_sessions(&mut tx, &u).await?;
+    tx.commit().await?;
     Ok(Json(json!({"has_password": false})))
+}
+
+/// A password change (set, reset or remove) signs out every web session of the account; app sessions stay.
+async fn end_web_sessions(tx: &mut sqlx::SqliteConnection, uid: &str) -> R<()> {
+    sqlx::query("DELETE FROM sessions WHERE user_id=? AND scope='web'")
+        .bind(uid)
+        .execute(tx)
+        .await?;
+    Ok(())
 }
 
 pub async fn me(State(s): State<AppState>, h: HeaderMap) -> R<Json<Value>> {
