@@ -3,6 +3,27 @@ import Foundation
 @main
 enum ContractTests {
     static func main() throws {
+        for code in ["KY-AB12", "KY-AB12CD34"] {
+            for input in [code.lowercased(), "keyala://connect/" + code.lowercased(), AppPreferences.productionURL + "/connect/" + code.lowercased()] {
+                precondition(PairingLink.code(from: input) == code)
+            }
+        }
+        for code in ["KY-1234567", "KY-123456789", "KY-AB12_CD3", "keyala://connect/KY-AB12CD34/extra"] {
+            precondition(PairingLink.code(from: code) == nil)
+        }
+        let agentPreview = try JSONDecoder().decode(ConnectPreview.self, from: Data(#"{"kind":"agent","client_label":"My computer","app":{"name":"Local agent"},"vendor":"gemini","requires_ask":true}"#.utf8))
+        precondition(agentPreview.isAgent && agentPreview.clientLabel == "My computer" && agentPreview.requiresAsk == true)
+        precondition(agentPreview.keyProvider == .gemini && agentPreview.vendor.title == "Google Gemini")
+        for vendor in ["gemini", "future_vendor"] {
+            let grants = try JSONDecoder().decode([GrantRecord].self, from: Data("""
+            [{"id":"gr_agent","kind":"agent","client_label":"My computer","app":{"id":"app_local_agent","name":"Local agent"},"vendor":"\(vendor)","policy":{"mode":"count","remaining_count":3,"expires_at":"2099-01-01T00:00:00Z"}}]
+            """.utf8))
+            precondition(grants[0].isAgent && grants[0].clientLabel == "My computer" && grants[0].maxRequests == 3)
+            precondition(grants[0].provider.title == (vendor == "gemini" ? "Google Gemini" : vendor))
+            precondition(grants[0].expiresAt == "2099-01-01T00:00:00Z")
+        }
+        let agentRequest = try JSONDecoder().decode(RequestRecord.self, from: Data(#"{"id":"req_agent","grant_id":"gr_agent","app":{"id":"app_local_agent","name":"Local agent"},"vendor":"gemini","model":"test-model","status":"pending","created_at":"2026-12-10T00:00:00Z","estimated_usd":0.01}"#.utf8))
+        precondition(agentRequest.grantID == "gr_agent" && agentRequest.appID == "app_local_agent")
         let loginID = "wl_abcdefghijklmnopqrstuv"
         for host in [AppPreferences.productionURL, AppPreferences.stagingURL] {
             precondition(WebLoginLink.id(from: host + "/login/" + loginID) == loginID)
