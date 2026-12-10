@@ -482,7 +482,12 @@ secret and submits calls through the ordinary proxy; the phone approves each one
 `docs/keyala-for-agents.md`.
 - **Switch.** `KEYALA_AGENTS=1` turns this on; unset = off. Off: `/v1/agent/*` and `/v1/gemini/chat/completions` are
   404, `/v1/providers` omits `gemini`, a Gemini key cannot be stored (400), and any agent grant is refused
-  (403 `agents_disabled`). Staging sets it; production does not until supporting app versions are out.
+  (403 `agents_disabled`). Staging sets it; production does not until supporting app versions are out. The switch
+  also governs requests that already exist when it is turned off (restart with `KEYALA_AGENTS` unset): the phone cannot
+  approve a pending agent request (403 `agents_disabled`, it stays pending), and an agent request that is `approved` but
+  not yet `sending` (startup resume, sweeper, any send) is never sent: it is denied and its reservation refunded once,
+  the same path as a revoked or expired agent grant. A request already `sending` cannot be recalled. Ordinary App and
+  Coupon requests are unaffected.
 - **Pairing.** `POST /v1/agent/connect` creates a `kind=agent` code (`KY-` + 8 characters, 10 min) for the built-in
   app `app_local_agent` ("Local agent", no owner, no usable secret). The phone reviews it like an app connect
   (`kind`, `client_label` in the preview) and approves with a key of that vendor. Agents are never routed through
