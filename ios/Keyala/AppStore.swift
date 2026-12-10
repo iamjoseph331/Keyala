@@ -450,7 +450,7 @@ import WidgetKit
         }
         guard let current = requests.first(where: { $0.id == request.id }), current.status == "pending" else { return }
         let coupon = current.coupon ?? request.coupon
-        guard !approve || (request.payload != nil && (coupon == nil || reviewed)) else {
+        guard !approve || (request.payload != nil && (!current.requiresFullReview || reviewed)) else {
             report(APIError.http(0, localized("Open the complete request and review it before approving."))); return
         }
         let generation = contextGeneration; let api = client
@@ -472,7 +472,9 @@ import WidgetKit
                       requests.first(where: { $0.id == request.id })?.status == "pending" else { return }
             }
             let funding = requests.first(where: { $0.id == request.id })?.coupon ?? coupon
-            guard !approve || funding == nil || reviewed else { return }
+            guard let latest = requests.first(where: { $0.id == request.id }) else { return }
+            guard !approve || !latest.requiresFullReview || reviewed else { return }
+            guard !approve || policy.mode != "trust" || latest.allowsTrust else { return }
             if approve, let funding, funding.status != .active {
                 throw APIError.coupon(APIError.couponMessage(for: "coupon_" + funding.status.rawValue) ?? "This coupon is unavailable for this connection.")
             }
@@ -654,6 +656,7 @@ import WidgetKit
         try acceptKey(updated, generation: generation)
     }
     func rebindGrant(_ grant: GrantRecord, keyID: String) async throws {
+        guard !(grants.first { $0.id == grant.id } ?? grant).isAgent else { throw APIError.http(409, localized("Revoke this agent connection and pair again to change its key.")) }
         guard !demoMode else { throw APIError.http(0, "Sample data is offline.") }
         let generation = contextGeneration, api = client
         let updated = try await api.rebindGrant(id: grant.id, keyID: keyID)
@@ -744,6 +747,7 @@ import WidgetKit
     }
     func update(_ grant: GrantRecord, policy: Policy) async -> Bool {
         guard grant.coupon == nil, grants.first(where: { $0.id == grant.id })?.coupon == nil else { return false }
+        guard policy.mode != "trust" || !(grants.first { $0.id == grant.id } ?? grant).isAgent else { return false }
         if demoMode { infoMessage = "Demo policy changes are not sent to a server."; return false }
         let generation = contextGeneration; let api = client
         do {

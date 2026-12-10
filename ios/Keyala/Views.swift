@@ -192,7 +192,6 @@ struct RequestDetailView: View {
     @State private var access = Policy.once
     let request: RequestRecord
     private var current: RequestRecord { store.requests.first(where: { $0.id == request.id }) ?? request }
-    private var agentGrant: GrantRecord? { store.grants.first { $0.id == current.grantID && $0.isAgent } }
     private var decisionLayout: AnyLayout {
         dynamicTypeSize.isAccessibilitySize ? AnyLayout(VStackLayout(spacing: 10)) : AnyLayout(HStackLayout(spacing: 12))
     }
@@ -212,8 +211,8 @@ struct RequestDetailView: View {
                         Text(String(current.appName.prefix(1)).uppercased())
                             .font(.title.bold()).foregroundStyle(KeyalaStyle.teal)
                             .frame(width: 60, height: 60).background(KeyalaStyle.teal.opacity(0.10), in: RoundedRectangle(cornerRadius: 17))
-                        if let agentGrant {
-                            AgentIdentity(clientLabel: agentGrant.clientLabel)
+                        if current.isAgent {
+                            AgentIdentity(clientLabel: current.clientLabel)
                             Text("Data goes to \(current.provider.title)").font(.subheadline)
                         } else {
                             Text(current.appName).font(.title2.bold()).multilineTextAlignment(.center)
@@ -299,8 +298,9 @@ struct RequestDetailView: View {
             }.background(KeyalaStyle.navy).localizedNavigationTitle("Review request").navigationBarTitleDisplayMode(.inline)
                 .toolbar { ToolbarItem(placement: .topBarTrailing) { Button("Done") { dismiss() } } }
                 .sheet(isPresented: $showPolicy) {
-                    ApprovalPolicyView(allowsTrust: agentGrant == nil, includesCurrentCall: true, actionTitle: "Use this access") { policy in access = policy; showPolicy = false }
+                    ApprovalPolicyView(allowsTrust: current.allowsTrust, includesCurrentCall: true, actionTitle: "Use this access") { policy in access = policy; showPolicy = false }
                 }
+                .onChange(of: current.allowsTrust) { _, allowed in if !allowed && access.mode == "trust" { access = .once } }
                 .onChange(of: current.coupon?.id) { _, id in if id != nil { showPolicy = false } }
                 .onChange(of: store.contextGeneration) { _, _ in dismiss() }
                 .task(id: "\(request.id):\(current.status)") { loadingDetail = true; await store.loadRequestDetails(id: current.id); loadingDetail = false }
@@ -347,7 +347,7 @@ struct ApprovalPolicyView: View {
                 Section { Text("You can change or remove app access any time. Estimates are not guaranteed final charges.").font(.footnote).foregroundStyle(KeyalaStyle.muted) }
                 Section {
                     Button(actionTitle) { onApprove(Policy(mode: mode, remainingCount: mode == "count" ? count : nil, remainingUSD: mode == "budget" ? budget : nil, alertUSDPerDay: mode == "trust" ? alert : nil)) }
-                        .disabled(isApplying)
+                        .disabled(isApplying || (mode == "trust" && !allowsTrust))
                         .fontWeight(.semibold)
                         .frame(maxWidth: .infinity)
                         .buttonStyle(.borderedProminent)
@@ -439,7 +439,8 @@ private struct CompactGrantRow: View {
 
     private var identity: some View {
         VStack(alignment: .leading, spacing: 4) {
-            Text(grant.appName).font(.headline).foregroundStyle(KeyalaStyle.cream)
+            if grant.isAgent { AgentIdentity(clientLabel: grant.clientLabel) }
+            else { Text(grant.appName).font(.headline).foregroundStyle(KeyalaStyle.cream) }
             HStack(spacing: 4) {
                 ProviderMark(provider: grant.provider, size: 16).accessibilityHidden(true)
                 Text(grant.provider.title)
@@ -449,6 +450,7 @@ private struct CompactGrantRow: View {
                 }
             }
             .font(.caption).foregroundStyle(KeyalaStyle.muted)
+            if grant.isAgent { AgentConnectionEnd(expiresAt: grant.expiresAt).font(.caption).foregroundStyle(KeyalaStyle.muted) }
         }
     }
 
@@ -871,11 +873,13 @@ struct GrantDetailView: View {
                     } else {
                         Label("This app needs a key", systemImage: "exclamationmark.triangle").foregroundStyle(KeyalaStyle.warning)
                     }
-                    Button("Change key") {
-                        rebindError = nil
-                        rebindKeyID = current.keyID
-                        showRebind = true
-                    }.disabled(updating || store.demoMode || !choices.contains(where: { $0.id != current.keyID }))
+                    if !current.isAgent {
+                        Button("Change key") {
+                            rebindError = nil
+                            rebindKeyID = current.keyID
+                            showRebind = true
+                        }.disabled(updating || store.demoMode || !choices.contains(where: { $0.id != current.keyID }))
+                    }
                     Button { showPolicy = true } label: { Label("Change policy", systemImage: "slider.horizontal.3").frame(maxWidth: .infinity).padding(14).background(.white.opacity(0.08), in: Capsule()) }.disabled(updating)
                 } else {
                     Text("Coupon calls must be approved one at a time.").font(.footnote).foregroundStyle(KeyalaStyle.muted)
@@ -922,7 +926,8 @@ struct GrantDetailView: View {
                         Task { defer { updating = false }; if await store.update(grant, policy: policy) { showPolicy = false } }
                     }
                 }
-                .onChange(of: store.contextGeneration) { _, _ in dismiss() }
+                .onChange(of: current.isAgent) { _, agent in if agent { showRebind = false } }
+            .onChange(of: store.contextGeneration) { _, _ in dismiss() }
         }
     }
 
@@ -1351,6 +1356,7 @@ struct SettingsView: View {
             Button("Keep off", role: .cancel) {}
         } message: {
             Text("This can skip the review sheet. Someone holding your unlocked phone could approve spending when device verification is off. Only a loaded request with an estimate of $0.05 or less can be allowed, for this call only. Estimates are not guaranteed final charges.")
+            Text("Agent and sponsored requests always open review.")
         }
     }
 
@@ -1436,7 +1442,7 @@ struct SettingsView: View {
             if !canAuthenticate { return "Set up a device passcode or biometrics in iPhone Settings to enable approval verification." }
             return "Use Face ID, Touch ID or your device passcode before allowing a request."
         case .swipe:
-            return "One call estimated at $0.05 or less can skip review. Bigger requests still open it."
+            return "One app call estimated at $0.05 or less can skip review. Agent and sponsored requests always open review."
         case .routing:
             return "Only new apps. They go through OpenRouter and its providers, at OpenRouter prices. Connected apps keep their route."
         }
