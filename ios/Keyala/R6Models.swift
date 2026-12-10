@@ -1,0 +1,64 @@
+import Foundation
+
+struct SuccessNotice: Identifiable, Equatable {
+    let id = UUID()
+    let message: String
+}
+
+struct ProviderWatchlist: Codable, Equatable {
+    var order = ["openai", "anthropic", "openrouter"]
+    var hidden: [String] = []
+
+    func visible(keyVendors: [String]) -> [String] {
+        var seen = Set<String>()
+        let keyed = Set(keyVendors)
+        return (order + ["openai", "anthropic", "openrouter"] + keyVendors.sorted()).filter {
+            seen.insert($0).inserted && (!hidden.contains($0) || keyed.contains($0))
+        }
+    }
+
+    mutating func add(_ id: String) {
+        hidden.removeAll { $0 == id }
+        if !order.contains(id) { order.append(id) }
+    }
+
+    mutating func hide(_ id: String, keyVendors: [String]) {
+        guard !keyVendors.contains(id) else { return }
+        if !hidden.contains(id) { hidden.append(id) }
+    }
+
+    mutating func move(_ id: String, by offset: Int, keyVendors: [String]) {
+        var rows = visible(keyVendors: keyVendors)
+        guard let index = rows.firstIndex(of: id), rows.indices.contains(index + offset) else { return }
+        rows.swapAt(index, index + offset)
+        order = rows + order.filter { !rows.contains($0) }
+    }
+}
+
+struct R6UsageAmount: Equatable {
+    let micro: Int64?
+    let partial: Bool
+    init(_ stats: UsageStats?) {
+        micro = stats?.costMicro ?? (stats?.requests == 0 ? 0 : nil)
+        partial = (stats?.unmetered ?? 0) > 0 || (stats?.uncertain ?? 0) > 0
+    }
+}
+
+enum KeySetupMethod: String, CaseIterable {
+    case paste, computer, signIn
+    static func available(provider: Provider, capabilities: [String]) -> [Self] {
+        guard capabilities.contains("key_check") else { return [] }
+        var methods: [Self] = [.paste]
+        if Provider.allCases.contains(provider), capabilities.contains("proxy") { methods.append(.computer) }
+        if provider == .openRouter, capabilities.contains("oauth") { methods.append(.signIn) }
+        return methods
+    }
+}
+
+enum NoticeArea { case keys, requests, account, notifications, developer }
+
+extension GrantRecord {
+    func needsKey(in keys: [KeyRecord]) -> Bool {
+        coupon == nil && !keys.contains { $0.id == keyID && $0.status == "active" }
+    }
+}

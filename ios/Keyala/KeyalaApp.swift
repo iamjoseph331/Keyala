@@ -96,6 +96,7 @@ struct RootView: View {
     @AppStorage("firstUseGuideCompleted") private var firstUseGuideCompleted = false
     @State private var selection = 0
     @State private var activeSheet: RootSheet?
+    @State private var connectAutoScan = false
     private enum RootSheet: Identifiable {
         case settings, connect, computer
         case enroll(String), webLogin(String), coupon(String)
@@ -130,6 +131,7 @@ struct RootView: View {
                 }
             }
         }
+        .overlay(alignment: .top) { R6SuccessToast() }
         .background(KeyalaStyle.navy)
         .toolbarBackground(KeyalaStyle.navy, for: .tabBar)
         .toolbarBackground(.visible, for: .tabBar)
@@ -140,8 +142,8 @@ struct RootView: View {
             NavigationStack {
                 switch sheet {
                 case .settings:
-                    SettingsView().toolbar { ToolbarItem(placement: .cancellationAction) { Button("Done") { activeSheet = nil } } }
-                case .connect: ConnectAppView()
+                    SettingsView(presentedInSheet: true).toolbar { ToolbarItem(placement: .cancellationAction) { Button("Done") { activeSheet = nil } } }
+                case .connect: ConnectAppView(autoScan: connectAutoScan)
                 case .computer: ComputerKeySetupView()
                 case .enroll(let id): EnrollmentView(id: id).id(id)
                 case .webLogin(let id): WebLoginApprovalView(id: id).id(id)
@@ -166,8 +168,9 @@ struct RootView: View {
             store.beginComputerKeySetup(returnTo: note.object as? String)
             activeSheet = .computer
         }
-        .onReceive(NotificationCenter.default.publisher(for: .keyalaOpenKeys)) { _ in selection = 2 }
-        .onReceive(NotificationCenter.default.publisher(for: .keyalaConnectApp)) { _ in activeSheet = .connect }
+        .onReceive(NotificationCenter.default.publisher(for: .keyalaOpenKeys)) { note in store.pendingKeyProvider = note.object as? Provider; selection = 2 }
+        .onReceive(NotificationCenter.default.publisher(for: .keyalaConnectApp)) { note in connectAutoScan = note.object as? Bool ?? false; activeSheet = .connect }
+        .onReceive(NotificationCenter.default.publisher(for: .keyalaOpenSettings)) { _ in activeSheet = nil; selection = 3 }
         .onChange(of: store.pendingRequestID) { _, id in if id != nil { selection = 0 } }
     }
 
@@ -175,14 +178,11 @@ struct RootView: View {
         if let id = store.pendingWebLoginID { activeSheet = .webLogin(id) }
         else if let id = store.pendingEnrollmentID { activeSheet = .enroll(id) }
         else if let code = store.pendingCouponCode { activeSheet = .coupon(code) }
-        else if store.pendingConnectCode != nil { activeSheet = .connect }
+        else if store.pendingConnectCode != nil { connectAutoScan = false; activeSheet = .connect }
     }
 
     @ToolbarContentBuilder private var actions: some ToolbarContent {
         ToolbarItemGroup(placement: .topBarTrailing) {
-            if (store.account != nil || store.demoMode) && (selection == 1 || selection == 2) {
-                Button { activeSheet = .connect } label: { Image(systemName: "qrcode.viewfinder") }.accessibilityLabel("Connect an app")
-            }
             if store.account == nil && !store.demoMode {
                 Button { activeSheet = .settings } label: { Image(systemName: "gearshape") }.accessibilityLabel("Settings")
             }
