@@ -45,6 +45,15 @@ import Foundation
         precondition(grant.needsKey(in: [key]))
         grant.coupon = Coupon(id: "c", batchID: "b", app: .init(id: "a", name: "Demo", homepage: nil, iconURL: nil), vendor: .openAI, models: [], remainingUSD: 1, expiresAt: "", status: .active)
         precondition(!grant.needsKey(in: []))
+        for tab in 0...3 {
+            precondition(MainTabSwipe.destination(from: tab, horizontal: -120, vertical: 10) == (tab < 3 ? tab + 1 : nil))
+            precondition(MainTabSwipe.destination(from: tab, horizontal: 120, vertical: 10) == (tab > 0 ? tab - 1 : nil))
+        }
+        precondition(MainTabSwipe.destination(from: 1, horizontal: -80, vertical: 0) == nil)
+        precondition(MainTabSwipe.destination(from: 1, horizontal: -100, vertical: 100) == nil)
+        precondition(MainTabSwipe.destination(from: -1, horizontal: -120, vertical: 0) == nil)
+        precondition(ComingSoonProvider.ids == ["gemini", "grok", "elevenlabs"])
+        precondition(!ComingSoonProvider.contains(.openAI))
         print("R6 presentation checks passed")
     }
 }

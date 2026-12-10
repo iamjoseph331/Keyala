@@ -54,6 +54,7 @@ struct InboxView: View {
                     Text("Waiting").tag(false)
                     Text("Activity").tag(true)
                 }.pickerStyle(.segmented)
+                    .modifier(R6SwipeReservedArea())
             }.listRowBackground(Color.clear).listRowInsets(EdgeInsets(top: 4, leading: 0, bottom: 4, trailing: 0)).listRowSeparator(.hidden)
             if !showHistory {
                 Section {
@@ -86,6 +87,7 @@ struct InboxView: View {
                 Section(showHistory ? "Recent activity" : "\(visible.count) waiting for you") {
                     ForEach(visible) { request in
                         Button { selected = request } label: { RequestCard(request: request) }.buttonStyle(.plain)
+                            .modifier(R6SwipeReservedArea(enabled: allowSwipeOnce))
                             .listRowBackground(KeyalaStyle.panel)
                             .swipeActions(edge: .leading, allowsFullSwipe: false) {
                                 if allowSwipeOnce && request.status == "pending" {
@@ -111,6 +113,7 @@ struct InboxView: View {
                 }.listRowBackground(Color.clear)
             }
         }.listStyle(.insetGrouped).scrollContentBackground(.hidden).background(KeyalaStyle.navy)
+            .modifier(R6PageSwipe(tab: 0))
             .navigationTitle("").navigationBarTitleDisplayMode(.inline)
             .refreshable { await store.refresh() }
             .onAppear { Task { await store.refresh() } }
@@ -378,6 +381,7 @@ struct GrantsView: View {
         }
         .padding(.horizontal, 20)
         .background(KeyalaStyle.navy.ignoresSafeArea())
+        .modifier(R6PageSwipe(tab: 1))
         .modifier(R6FloatingMenu(actions: [
                 R6Action(id: "coupons", title: "Coupons", systemImage: "ticket") { showCoupons = true },
                 R6Action(id: "scan", title: "Scan QR code", systemImage: "qrcode.viewfinder") {
@@ -1289,6 +1293,7 @@ struct SettingsView: View {
             }
         }
         .listSectionSpacing(12)
+        .modifier(R6PageSwipe(tab: 3, enabled: !presentedInSheet))
         .scrollContentBackground(.hidden).background(KeyalaStyle.navy)
         .toolbar(presentedInSheet ? .visible : .hidden, for: .navigationBar)
         .task(id: scenePhase) {
@@ -1366,9 +1371,11 @@ struct SettingsView: View {
 
     private var routingLabel: some View {
         HStack(spacing: 4) {
-            Text("OpenAI & Anthropic via").accessibilityLabel("Use OpenRouter for OpenAI and Anthropic")
-            ProviderMark(provider: .openRouter, size: 18)
-        }
+            ProviderMark(provider: .openAI, size: 22)
+            ProviderMark(provider: .anthropic, size: 22)
+            Text("via OpenRouter").font(.subheadline)
+        }.accessibilityElement(children: .ignore)
+            .accessibilityLabel("Use OpenRouter for OpenAI and Anthropic")
     }
 
     private func infoButton(_ info: Info) -> some View {

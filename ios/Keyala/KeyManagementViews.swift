@@ -23,6 +23,8 @@ struct VaultView: View {
     @State private var addingProvider: Provider?
     @State private var computerSetupContext: Int?
     @State private var showProviders = false
+    @State private var comingSoonProvider: Provider?
+    @State private var addedComingSoonProvider: Provider?
     @State private var showStatements = false
     @State private var showUsageExplanation = false
     @State private var editing = false
@@ -35,8 +37,13 @@ struct VaultView: View {
     }
     private var keyVendors: [String] { store.keys.filter { $0.status == "active" }.map { $0.provider.rawValue } }
     private var providers: [Provider] { watchlist.visible(keyVendors: keyVendors).map(Provider.init(rawValue:)) }
-    private var addable: [ProviderDefinition] {
-        store.providers.filter { $0.capabilities.contains("key_check") && !providers.contains($0.provider) }
+    private var addable: [Provider] {
+        let ids = Provider.allCases.map(\.rawValue)
+            + store.providers.filter { $0.capabilities.contains("key_check") }.map(\.id)
+            + ComingSoonProvider.ids
+        var seen = Set<String>()
+        return ids.filter { seen.insert($0).inserted && !providers.contains(Provider(rawValue: $0)) }
+            .map(Provider.init(rawValue:))
     }
 
     var body: some View {
@@ -94,7 +101,7 @@ struct VaultView: View {
                 Button { showProviders = true } label: {
                     Label("Add provider", systemImage: "plus").frame(maxWidth: .infinity, minHeight: 44)
                 }.listRowBackground(KeyalaStyle.muted.opacity(0.15))
-                    .disabled(addable.isEmpty || store.demoMode)
+                    .buttonStyle(.borderless)
             }
             .listRowSeparator(.hidden)
             .listRowBackground(KeyalaStyle.panel)
@@ -105,9 +112,10 @@ struct VaultView: View {
         .toolbar {
             if editing { ToolbarItem(placement: .topBarTrailing) { Button("Done") { editing = false; wiggle = false } } }
         }
+        .modifier(R6PageSwipe(tab: 2, enabled: !editing))
         .modifier(R6FloatingMenu(actions: editing ? [] : [
-            R6Action(id: "statements", title: "Usage statements", systemImage: "doc.text") { showStatements = true },
-            R6Action(id: "key", title: "Add a key", systemImage: "key.badge.plus") { showAdd = true }
+            R6Action(id: "statements", title: "Usage statements", systemImage: "receipt") { showStatements = true },
+            R6Action(id: "key", title: "Add a key", systemImage: "key.horizontal") { showAdd = true }
         ]))
         .navigationDestination(isPresented: $showUsage) { KeyUsageView() }
         .navigationDestination(item: $selectedProvider) { ProviderKeysView(provider: $0) }
@@ -118,19 +126,49 @@ struct VaultView: View {
             R6KeySetupView(initialProvider: provider) { computerSetupContext = store.contextGeneration }
         }
         .sheet(isPresented: $showStatements) { NavigationStack { StatementHistoryView().toolbar { ToolbarItem(placement: .cancellationAction) { Button("Done") { showStatements = false } } } } }
-        .confirmationDialog("Add provider", isPresented: $showProviders, titleVisibility: .visible) {
-            ForEach(addable) { definition in
-                Button(definition.name) {
-                    var value = watchlist; value.add(definition.id); save(value)
+        .sheet(isPresented: $showProviders, onDismiss: {
+            comingSoonProvider = addedComingSoonProvider
+            addedComingSoonProvider = nil
+        }) {
+            NavigationStack {
+                List {
+                    ForEach(addable) { provider in
+                        Button {
+                            var value = watchlist; value.add(provider.rawValue); save(value)
+                            if ComingSoonProvider.contains(provider) { addedComingSoonProvider = provider }
+                            showProviders = false
+                        } label: {
+                            HStack(spacing: 12) {
+                                ProviderMark(provider: provider)
+                                Text(provider.title)
+                                Spacer()
+                                if ComingSoonProvider.contains(provider) {
+                                    Text("Coming soon").font(.caption).foregroundStyle(KeyalaStyle.muted)
+                                }
+                            }.frame(minHeight: 44).contentShape(Rectangle())
+                                .accessibilityElement(children: .combine)
+                        }.buttonStyle(.plain)
+                    }
+                    if addable.isEmpty { Text("All providers are already in your list.") }
                 }
+                .localizedNavigationTitle("Add provider").navigationBarTitleDisplayMode(.inline)
+                .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Done") { showProviders = false } } }
             }
-            Button("Cancel", role: .cancel) {}
+        }
+        .alert("Coming soon", isPresented: Binding(
+            get: { comingSoonProvider != nil },
+            set: { if !$0 { comingSoonProvider = nil } }
+        )) {
+            Button("OK", role: .cancel) { comingSoonProvider = nil }
+        } message: {
+            Text("\(comingSoonProvider?.title ?? "") support is coming soon.")
         }
         .alert("Keyala usage", isPresented: $showUsageExplanation) {
             Button("OK", role: .cancel) {}
         } message: { Text("Only known costs calculated by Keyala are included. Some requests have unknown costs. This is not a provider bill.") }
         .onChange(of: store.contextGeneration) { _, _ in
             computerSetupContext = nil
+            comingSoonProvider = nil; addedComingSoonProvider = nil; showProviders = false
             showAdd = false; addingProvider = nil; selectedProvider = nil; showUsage = false; showStatements = false; walletUsage = nil; editing = false
         }
         .task(id: store.pendingKeyProvider) {
@@ -161,7 +199,12 @@ struct VaultView: View {
                     .accessibilityLabel(Text("Remove \(provider.title)"))
             }
             if keys.isEmpty {
-                Button { if !editing { addingProvider = provider } } label: {
+                Button {
+                    if !editing {
+                        if ComingSoonProvider.contains(provider) { comingSoonProvider = provider }
+                        else { addingProvider = provider }
+                    }
+                } label: {
                     providerLabel(provider, name: definition?.name ?? provider.title, count: keys.count, amount: amount, attention: needsAttention)
                 }.buttonStyle(.plain)
             } else {
@@ -196,14 +239,19 @@ struct VaultView: View {
                     }
                 VStack(alignment: .leading, spacing: 3) {
                     Text(name).font(.headline).foregroundStyle(KeyalaStyle.cream)
-                    Group { if count == 1 { Text("1 key") } else { Text("\(count) keys") } }
+                    Group {
+                        if count == 0 && ComingSoonProvider.contains(provider) { Text("Coming soon") }
+                        else if count == 1 { Text("1 key") }
+                        else { Text("\(count) keys") }
+                    }
                         .font(.caption).foregroundStyle(KeyalaStyle.muted)
                 }
             }
             if !dynamicTypeSize.isAccessibilitySize { Spacer(minLength: 4) }
             Text(amount.micro.map(usageUSD) ?? "—").font(.subheadline.weight(.semibold)).monospacedDigit()
                 .foregroundStyle(KeyalaStyle.cream).fixedSize(horizontal: false, vertical: true)
-        }.frame(minHeight: 44)
+        }.frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+            .contentShape(Rectangle())
             .accessibilityElement(children: .combine)
             .accessibilityValue(attention ? Text("Needs attention") : Text(""))
     }
@@ -255,6 +303,7 @@ private struct R6KeySetupView: View {
         return values.isEmpty ? Provider.allCases : values
     }
     private var methods: [KeySetupMethod] {
+        guard !ComingSoonProvider.contains(provider) else { return [] }
         let caps = store.providers.first { $0.provider == provider }?.capabilities
             ?? (Provider.allCases.contains(provider) ? ["proxy", "key_check"] + (provider == .openRouter ? ["oauth"] : []) : [])
         return KeySetupMethod.available(provider: provider, capabilities: caps)
@@ -276,6 +325,10 @@ private struct R6KeySetupView: View {
                             }.accessibilityAddTraits(provider == item ? .isSelected : [])
                         }
                     }
+                }
+                if ComingSoonProvider.contains(provider) {
+                    Text("\(provider.title) support is coming soon.")
+                        .foregroundStyle(KeyalaStyle.muted)
                 }
                 LazyVGrid(columns: [GridItem(.adaptive(minimum: 100))], spacing: 12) {
                     ForEach(methods, id: \.rawValue) { method in

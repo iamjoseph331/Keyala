@@ -349,6 +349,17 @@ and check that each widget shows its empty state on its next system refresh.
 
 ## R6 compact screens
 
+Expanded Keys and Apps actions show text labels beside their icons. Add provider
+uses a local fallback catalog: Gemini (Google), Grok (X), and ElevenLabs can be
+added to the watchlist as Coming soon placeholders, without enrolling a key.
+Existing stored keys remain available. Settings identifies OpenAI and Anthropic
+by their marks and keeps OpenRouter in the routing text.
+
+Horizontal swipes move between the four main tabs, with no wraparound. Page
+navigation is disabled in pushed screens, sheets, provider editing and expanded
+action menus. Inbox segmented controls and rows with swipe actions retain their
+own gestures; vertical scrolling remains independent.
+
 Keys shows a 30-UTC-day total and a locally ordered provider watchlist. A successful
 empty report displays zero; unavailable or unknown amounts display a dash.
 The info button explains partial costs. Providers with stored keys cannot be

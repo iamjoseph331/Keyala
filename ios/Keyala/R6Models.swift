@@ -62,3 +62,17 @@ extension GrantRecord {
         coupon == nil && !keys.contains { $0.id == keyID && $0.status == "active" }
     }
 }
+
+enum MainTabSwipe {
+    static func destination(from tab: Int, horizontal: Double, vertical: Double) -> Int? {
+        guard (0...3).contains(tab), abs(horizontal) >= 90,
+              abs(horizontal) > abs(vertical) * 2 else { return nil }
+        let destination = tab + (horizontal < 0 ? 1 : -1)
+        return (0...3).contains(destination) ? destination : nil
+    }
+}
+
+enum ComingSoonProvider {
+    static let ids = ["gemini", "grok", "elevenlabs"]
+    static func contains(_ provider: Provider) -> Bool { ids.contains(provider.rawValue) }
+}
