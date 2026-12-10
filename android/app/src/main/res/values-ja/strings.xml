@@ -248,4 +248,6 @@
     <string name="agent_ends_at">%1$s に終了</string>
     <string name="agent_ends_hours">%1$d 時間後に終了</string>
     <string name="agent_ends_minutes">%1$d 分後に終了</string>
+    <string name="error_trust_not_allowed">この接続では常時許可を利用できません。今回のみ、回数指定、または予算を選んでください。</string>
+    <string name="error_policy_not_allowed_yet">初回の接続では、呼び出しごとに承認する設定を選んでください。接続後にアクセス設定を変更できます。</string>
 </resources>

@@ -86,8 +86,9 @@ private val sage = Color(0xFF507B66)
     }
 }
 @Composable private fun errorText(value: String): String {
-    if (value.startsWith("server_message:")) return value.removePrefix("server_message:")
     return androidx.compose.ui.res.stringResource(when(value) {
+    "trust_not_allowed" -> R.string.error_trust_not_allowed
+    "policy_not_allowed_yet" -> R.string.error_policy_not_allowed_yet
     "no_credentials" -> R.string.error_no_credentials
     "google_not_configured" -> R.string.google_not_configured
     "logout_unconfirmed" -> R.string.logout_unconfirmed
@@ -209,10 +210,11 @@ private val sage = Color(0xFF507B66)
         while (true) { value = java.time.Instant.now(); kotlinx.coroutines.delay(60_000) }
     }
     val minutes = grant.agentEndMinutes(now)
+    val hours = grant.agentEndHours(now)
     Hint(when {
         minutes == null -> androidx.compose.ui.res.stringResource(R.string.agent_ends_at, grant.obj("policy").text("expires_at"))
         minutes <= 0 -> androidx.compose.ui.res.stringResource(R.string.agent_ended)
-        minutes >= 60 -> androidx.compose.ui.res.stringResource(R.string.agent_ends_hours, (minutes + 59) / 60)
+        hours != null && hours >= 1 -> androidx.compose.ui.res.stringResource(R.string.agent_ends_hours, hours)
         else -> androidx.compose.ui.res.stringResource(R.string.agent_ends_minutes, minutes)
     })
 }

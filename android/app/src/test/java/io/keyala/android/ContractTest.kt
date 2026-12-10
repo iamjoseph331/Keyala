@@ -45,6 +45,15 @@ class ContractTest {
         assertFalse(buildJsonObject {}.isAgent())
     }
 
+    @Test fun agentRemainingHoursNeverRoundUp() {
+        val now = java.time.Instant.parse("2026-12-10T00:00:00Z")
+        val grant = buildJsonObject { put("policy", buildJsonObject { put("expires_at", now.plusSeconds(61 * 60).toString()) }) }
+        assertEquals(61L, grant.agentEndMinutes(now))
+        assertEquals(1L, grant.agentEndHours(now))
+        assertEquals(1L, grant.agentEndHours(now.minusSeconds(58 * 60 + 59)))
+        assertEquals(0L, grant.agentEndHours(now.plusSeconds(120)))
+    }
+
     @Test fun requestIdentityDoesNotDependOnLoadedGrants() {
         for (kind in listOf("agent", "app", "unknown")) {
             val request = wireJson.parseToJsonElement("""{"grant_id":"unloaded_grant","grant_kind":"$kind","client_label":"My computer","vendor":"openai"}""").jsonObject
@@ -54,6 +63,10 @@ class ContractTest {
         }
         val legacy = wireJson.parseToJsonElement("""{"grant_id":"unloaded_grant","vendor":"gemini"}""").jsonObject
         assertFalse(legacy.requestAllowsTrust())
+        assertTrue(json("grant_kind" to "app").requestAllowsTrust())
+        assertFalse(json("grant_kind" to "").requestAllowsTrust())
+        assertFalse(buildJsonObject { put("grant_kind", buildJsonObject {}) }.requestAllowsTrust())
+        assertFalse(buildJsonObject { put("grant_kind", JsonNull) }.requestAllowsTrust())
         assertFalse(legacy.isAgentRequest())
     }
 

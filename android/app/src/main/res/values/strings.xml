@@ -248,4 +248,6 @@
     <string name="agent_ends_at">Ends at %1$s</string>
     <string name="agent_ends_hours">Ends in %1$d h</string>
     <string name="agent_ends_minutes">Ends in %1$d min</string>
+    <string name="error_trust_not_allowed">Trust is unavailable for this connection. Choose once, next calls or budget.</string>
+    <string name="error_policy_not_allowed_yet">Approve the first connection with approval required for every call. You can change access afterward.</string>
 </resources>

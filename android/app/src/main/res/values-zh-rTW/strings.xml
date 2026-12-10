@@ -248,4 +248,6 @@
     <string name="agent_ends_at">於 %1$s 結束</string>
     <string name="agent_ends_hours">%1$d 小時後結束</string>
     <string name="agent_ends_minutes">%1$d 分鐘後結束</string>
+    <string name="error_trust_not_allowed">此連線無法設定為信任。請選擇僅限本次、接下來幾次或預算。</string>
+    <string name="error_policy_not_allowed_yet">首次連線須設定為每次呼叫都需核准。連線後可再變更存取設定。</string>
 </resources>

@@ -42,6 +42,9 @@ fun JsonObject.agentEndMinutes(now: java.time.Instant): Long? = runCatching {
         if (it <= 0) 0 else (it + 59) / 60
     }
 }.getOrNull()
+fun JsonObject.agentEndHours(now: java.time.Instant): Long? = runCatching {
+    java.time.Duration.between(now, java.time.Instant.parse(obj("policy").text("expires_at"))).toHours().coerceAtLeast(0)
+}.getOrNull()
 data class ReviewLink(val kind: String, val id: String)
 fun reviewLink(raw: String, server: String): ReviewLink? = runCatching {
     val uri = URI(raw.trim())
