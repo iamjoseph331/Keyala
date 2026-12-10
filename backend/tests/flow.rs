@@ -10745,7 +10745,7 @@ fn gmsg() -> Value {
 }
 
 #[tokio::test]
-async fn agent_pairing_is_ask_only_limited_and_really_expires() {
+async fn agent_pairing_is_limited_and_really_expires() {
     let t = T::new().await;
     // a Gemini key may have any shape except another provider's
     assert_eq!(
@@ -10822,14 +10822,14 @@ async fn agent_pairing_is_ask_only_limited_and_really_expires() {
             &json!("gemini")
         ]
     );
-    // the phone can never widen an agent's policy
+    // an agent never gets `trust`
     let r = t
         .user_post(
             &format!("/v1/me/connect/{code}/approve"),
             json!({"policy": {"mode": "trust"}}),
         )
         .await;
-    assert_eq!(error_type(r).await, "policy_locked");
+    assert_eq!(error_type(r).await, "trust_not_allowed");
     let g = json_of(
         t.user_post(
             &format!("/v1/me/connect/{code}/approve"),
@@ -10851,11 +10851,11 @@ async fn agent_pairing_is_ask_only_limited_and_really_expires() {
     let r =
         t.c.patch(format!("{}/v1/me/grants/{gid}", t.base))
             .bearer_auth(&t.sess)
-            .json(&json!({"policy": {"mode": "ask"}}))
+            .json(&json!({"policy": {"mode": "trust"}}))
             .send()
             .await
             .unwrap();
-    assert_eq!(error_type(r).await, "policy_locked");
+    assert_eq!(error_type(r).await, "trust_not_allowed");
     let tok = json_of(
         t.c.get(format!("{}/v1/connect/{code}", t.base))
             .bearer_auth(&cs)
@@ -10909,11 +10909,11 @@ async fn agent_pairing_is_ask_only_limited_and_really_expires() {
     let r = t
         .user_post(
             &format!("/v1/me/requests/{id}/approve"),
-            json!({"policy": {"mode": "count", "remaining_count": 5}}),
+            json!({"policy": {"mode": "trust"}}),
         )
         .await;
-    assert_eq!(error_type(r).await, "policy_locked");
-    // `ask` is accepted and ignored; the call goes out with the bound key to Gemini's fixed URL
+    assert_eq!(error_type(r).await, "trust_not_allowed");
+    // approved once; the call goes out with the bound key to Gemini's fixed URL
     t.user_post(
         &format!("/v1/me/requests/{id}/approve"),
         json!({"policy": {"mode": "ask"}}),
@@ -11080,4 +11080,103 @@ async fn agent_grants_ignore_the_prices_verified_override() {
     let (tok, _) = agent_pair(&t, "gemini").await;
     let r = agent_call(&t, &tok, Some("k"), gmsg()).await;
     assert_eq!(error_type(r).await, "model_not_priced");
+}
+
+#[tokio::test]
+async fn agent_grants_take_count_and_budget_but_keep_their_end() {
+    let t = T::new().await;
+    assert_eq!(
+        t.set_key("gemini", "AIzaTEST-gemini-KEY1234")
+            .await
+            .status(),
+        201
+    );
+    let conn = json_of(
+        t.c.post(format!("{}/v1/agent/connect", t.base))
+            .json(&json!({"vendor": "gemini", "client_label": "c"}))
+            .send()
+            .await
+            .unwrap(),
+    )
+    .await;
+    let code = conn["connect_code"].as_str().unwrap().to_string();
+    let cs = conn["connect_secret"].as_str().unwrap().to_string();
+    // a pairing starts at ask, like a first app connection; the client's expiry is ignored
+    let r = t
+        .user_post(
+            &format!("/v1/me/connect/{code}/approve"),
+            json!({"policy": {"mode": "count", "remaining_count": 2}}),
+        )
+        .await;
+    assert_eq!(error_type(r).await, "policy_not_allowed_yet");
+    let g = json_of(
+        t.user_post(
+            &format!("/v1/me/connect/{code}/approve"),
+            json!({"policy": {"mode": "ask", "expires_at": "2099-01-01T00:00:00Z"}}),
+        )
+        .await,
+    )
+    .await;
+    let end = g["policy"]["expires_at"].as_str().unwrap().to_string();
+    assert!(end <= keyala_server::after(24 * 3600), "{end}");
+    let gid = g["id"].as_str().unwrap().to_string();
+    let tok = json_of(
+        t.c.get(format!("{}/v1/connect/{code}", t.base))
+            .bearer_auth(&cs)
+            .send()
+            .await
+            .unwrap(),
+    )
+    .await["grant_token"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    // approving the first call can allow more, as for an app
+    assert_eq!(agent_call(&t, &tok, Some("a0"), gmsg()).await.status(), 202);
+    let id = t.pending().await;
+    // "next 3 calls" counts this one, as for an app
+    t.user_post(
+        &format!("/v1/me/requests/{id}/approve"),
+        json!({"policy": {"mode": "count", "remaining_count": 3}}),
+    )
+    .await;
+    t.wait_status(&id, "completed").await;
+    for k in ["a1", "a2"] {
+        let r = agent_call(&t, &tok, Some(k), gmsg()).await;
+        let st = r.status();
+        let b = json_of(r).await;
+        if st == 202 {
+            t.wait_status(b["request_id"].as_str().unwrap(), "completed")
+                .await;
+        } else {
+            assert_eq!(st, 200, "{b}");
+        }
+    }
+    assert_eq!(agent_call(&t, &tok, Some("a3"), gmsg()).await.status(), 202);
+    let id = t.pending().await;
+    // a budget set while approving keeps the end; fixed per-call limits still apply
+    t.user_post(
+        &format!("/v1/me/requests/{id}/approve"),
+        json!({"policy": {"mode": "budget", "remaining_usd": 1.0}}),
+    )
+    .await;
+    t.wait_status(&id, "completed").await;
+    let r =
+        t.c.patch(format!("{}/v1/me/grants/{gid}", t.base))
+            .bearer_auth(&t.sess)
+            .json(&json!({"policy": {"mode": "budget", "remaining_usd": 2.0, "expires_at": "2099-01-01T00:00:00Z"}}))
+            .send()
+            .await
+            .unwrap();
+    let g = json_of(r).await;
+    assert_eq!(
+        (&g["policy"]["mode"], &g["policy"]["expires_at"]),
+        (&json!("budget"), &json!(end))
+    );
+    let mut long = gmsg();
+    long["messages"][0]["content"] = "x".repeat(33_000).into();
+    assert_eq!(
+        error_type(agent_call(&t, &tok, Some("a4"), long).await).await,
+        "input_too_large"
+    );
 }

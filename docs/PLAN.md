@@ -222,16 +222,16 @@ Foreign, unknown or removed ids are 404 `not_found` for every `/v1/me/keys/{id}�
 | PUT | `/v1/me/grants/{id}/key` | ACT `{key_id}` → `Grant`. Same billing vendor, owned, active (409 `key_vendor_mismatch`, 404); coupon grant 409 `coupon_grant_key`. Applies to every call not yet dispatched; a call already `sending` keeps the key it captured |
 | POST | `/v1/me/devices` | native (app-scoped) session; body is exactly one of `{apns_token}` or `{fcm_token}` -> 204. See § Push notifications |
 | GET | `/v1/me/connect/{code}` | preview `{app, vendor, billing_vendor, suggested_policy, expires_at, origin, requires_ask, coupon, keys: [Key], kind: "app"\|"agent", client_label}` (`keys` = the user's active keys of the billing vendor, empty for coupon connects) (`origin` null for server apps; `requires_ask` is true when this user has no prior grant for this app, and always for an agent). Codes are `KY-` + 4 (apps) or 8 (agents) characters |
-| POST | `/v1/me/connect/{code}/approve` | `{policy, billing_vendor?, key_id?}` → `Grant`. `key_id` must be the user's active key of the billing vendor (404 / 409 `key_vendor_mismatch`); absent = their only key of that vendor (409 `key_required` if several, 409 `no_key` if none). A coupon connect takes no `key_id` (400) and needs no personal key. Agent: any policy but `ask` is 400 `policy_locked`; the server sets `ask` ending 24 h after this approval |
+| POST | `/v1/me/connect/{code}/approve` | `{policy, billing_vendor?, key_id?}` → `Grant`. `key_id` must be the user's active key of the billing vendor (404 / 409 `key_vendor_mismatch`); absent = their only key of that vendor (409 `key_required` if several, 409 `no_key` if none). A coupon connect takes no `key_id` (400) and needs no personal key. Agent: only `ask` (400 `trust_not_allowed` for `trust`, 400 `policy_not_allowed_yet` for `count`/`budget`); the server sets `expires_at` to 24 h after this approval |
 | POST | `/v1/me/connect/{code}/deny` | |
 
 Code lookups (`GET`, `approve`, `deny` above): 10 unknown codes per account per 10 minutes, then 429 `rate_limited` for every code, the right one included, until the window passes.
 | GET | `/v1/me/grants` | `[Grant]` |
-| PATCH | `/v1/me/grants/{id}` | `{policy}` → `Grant`. Agent grant: 400 `policy_locked` |
+| PATCH | `/v1/me/grants/{id}` | `{policy}` → `Grant`. Agent grant: `ask`, `count` or `budget` (400 `trust_not_allowed`); its `expires_at` is kept, whatever the body says |
 | DELETE | `/v1/me/grants/{id}` | revoke |
 | GET | `/v1/me/requests?status=&limit=&before_id=` | `[Request]` without payload/response; newest first by created_at DESC,id DESC. Optional before_id is an exclusive cursor scoped to this user (foreign/missing ID: 404). |
 | GET | `/v1/me/requests/{id}` | full `Request` |
-| POST | `/v1/me/requests/{id}/approve` | `{policy?}` (omit = once) → `Request`. Agent grant: `ask` is accepted and ignored, anything else 400 `policy_locked` |
+| POST | `/v1/me/requests/{id}/approve` | `{policy?}` (omit = once) → `Request`. Agent grant: as `PATCH` (no `trust`, `expires_at` kept) |
 | POST | `/v1/me/requests/{id}/deny` | → `Request` |
 | GET | `/v1/me/events` | SSE: `request.created`, `request.updated`, `grant.updated` (data = object JSON) |
 
@@ -484,12 +484,13 @@ secret and submits calls through the ordinary proxy; the phone approves each one
   (`kind`, `client_label` in the preview) and approves with a key of that vendor. Agents are never routed through
   OpenRouter and never use coupons. The agent claims the token once with `connect_secret`, then shows the binding
   from `GET /v1/agent/grant`.
-- **Grant.** Policy `ask`, locked (`PATCH`, approve-with-policy: 400 `policy_locked`), `expires_at` 24 h after the
-  approval. Unlike an app grant, where an expired policy only means "ask again", an agent grant really ends:
+- **Grant.** Pairs at `ask`, like a first app connection; approving a call or `PATCH` can then set `count` or `budget`
+  with the app rules ("next N calls" counts the approved one), never `trust` (400 `trust_not_allowed`). `expires_at`
+  is 24 h after the pairing approval and no policy moves it. Unlike an app grant, where an expired policy only means "ask again", an agent grant really ends:
   proxy and `/v1/agent/*` answer 403 `grant_expired` (or 403 `grant_revoked` after a revoke), and a call
   approved after the expiry is not sent (`denied`, reservation refunded), checked in the statement that claims the send.
 - **Calls.** Vendors `gemini`, `openai`, `openrouter` (OpenAI chat-completions shape). Fixed limits, checked before
-  anything is stored: `Idempotency-Key` required (400 `idempotency_key_required`), request JSON ≤ 32 KB after
+  anything is stored and also for auto-approved calls: `Idempotency-Key` required (400 `idempotency_key_required`), request JSON ≤ 32 KB after
   normalization (400 `input_too_large`), estimate ≤ US$0.50 (400 `cost_over_limit`), 20 calls per grant per 10 min
   (429 `rate_limited`, repeats included), at most 3 `pending` per grant (429 `too_many_pending`). An agent grant
   never takes `KEYALA_PRICES_VERIFIED=1`: an unverified model is 400 `model_not_priced` except in mock mode.

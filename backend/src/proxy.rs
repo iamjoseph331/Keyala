@@ -39,17 +39,15 @@ enum Decision {
 
 /// Runs inside the caller's transaction; the caller has already taken the write lock.
 async fn decide(c: &mut SqliteConnection, gid: &str, est: i64) -> R<(Decision, i64)> {
-    #[allow(clippy::type_complexity)]
-    let (mode, exp, alert, revoked, gen, coupon, kind): (
+    let (mode, exp, alert, revoked, gen, coupon): (
         String,
         Option<String>,
         Option<i64>,
         Option<String>,
         i64,
         Option<String>,
-        String,
     ) = sqlx::query_as(
-        "SELECT mode, expires_at, alert_micro, revoked_at, policy_gen, coupon_id, kind FROM grants WHERE id=?",
+        "SELECT mode, expires_at, alert_micro, revoked_at, policy_gen, coupon_id FROM grants WHERE id=?",
     )
     .bind(gid)
     .fetch_one(&mut *c)
@@ -57,8 +55,8 @@ async fn decide(c: &mut SqliteConnection, gid: &str, est: i64) -> R<(Decision, i
     if revoked.is_some() {
         return Err(api(401, "unauthorized", "grant revoked"));
     }
-    if coupon.is_some() || kind == "agent" {
-        // sponsored or agent: every call waits for the phone, whatever the stored policy says
+    if coupon.is_some() {
+        // sponsored: every call waits for the phone, whatever the stored policy says
         return Ok((Decision::Ask, gen));
     }
     let n = now();
@@ -326,22 +324,21 @@ pub async fn approve_request(
 ) -> R<Json<Value>> {
     let u = auth_level(&s, &h, ACT).await?;
     let policy = b.policy.map(PolicyIn::parse).transpose()?;
-    let (sponsored, kind): (Option<String>, String) = sqlx::query_as(
-        "SELECT r.coupon_id, g.kind FROM requests r JOIN grants g ON g.id=r.grant_id WHERE r.id=? AND r.user_id=?",
+    let (sponsored, kind, end): (Option<String>, String, Option<String>) = sqlx::query_as(
+        "SELECT r.coupon_id, g.kind, g.expires_at FROM requests r JOIN grants g ON g.id=r.grant_id WHERE r.id=? AND r.user_id=?",
     )
     .bind(&id)
     .bind(&u)
     .fetch_optional(&s.db)
     .await?
-    .unwrap_or((None, String::new()));
+    .unwrap_or((None, String::new(), None));
     // a sponsored call is approved once; approving it can never widen what later calls may do
     if sponsored.is_some() && policy.as_ref().is_some_and(|p| p.mode != "ask") {
         return Err(crate::routes::sponsored_ask_only());
     }
-    // an agent grant's policy is locked: `ask` is accepted and ignored (setting it would clear the 24 h expiry)
+    // an agent grant: no trust, and the connection's end never moves
     let policy = match policy {
-        Some(p) if kind == "agent" && p.mode != "ask" => return Err(crate::agent::policy_locked()),
-        Some(_) if kind == "agent" => None,
+        Some(p) if kind == "agent" => Some(crate::agent::fit(p, end.as_deref())?),
         p => p,
     };
     let mut tx = s.db.begin().await?;
