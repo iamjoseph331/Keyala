@@ -336,6 +336,13 @@ pub async fn approve_request(
     if sponsored.is_some() && policy.as_ref().is_some_and(|p| p.mode != "ask") {
         return Err(crate::routes::sponsored_ask_only());
     }
+    if kind == "agent" && !s.cfg.agents {
+        return Err(api(
+            403,
+            "agents_disabled",
+            "agent connections are turned off on this server",
+        ));
+    }
     // an agent grant: no trust, and the connection's end never moves
     let policy = match policy {
         Some(p) if kind == "agent" => Some(crate::agent::fit(p, end.as_deref())?),
@@ -533,9 +540,9 @@ async fn try_send(s: &AppState, id: &str) -> Result<(), sqlx::Error> {
     let won = sqlx::query("UPDATE requests SET status='sending', \
         key_id=CASE WHEN requests.coupon_id IS NULL THEN (SELECT key_id FROM grants WHERE id=requests.grant_id) END, \
         key_version=CASE WHEN requests.coupon_id IS NULL THEN (SELECT k.key_version FROM keys k WHERE k.id=(SELECT key_id FROM grants WHERE id=requests.grant_id) AND k.user_id=requests.user_id) END \
-        WHERE id=?1 AND status='approved' AND EXISTS (SELECT 1 FROM grants WHERE id=requests.grant_id AND revoked_at IS NULL AND (kind<>'agent' OR expires_at>?2)) \
+        WHERE id=?1 AND status='approved' AND EXISTS (SELECT 1 FROM grants WHERE id=requests.grant_id AND revoked_at IS NULL AND (kind<>'agent' OR (?3 AND expires_at>?2))) \
         AND (requests.coupon_id IS NULL OR EXISTS (SELECT 1 FROM coupons c JOIN coupon_batches b ON b.id=c.batch_id WHERE c.id=requests.coupon_id AND c.user_id=requests.user_id AND c.closed_at IS NULL AND c.expires_at>?2 \
-        AND b.revoked_at IS NULL AND b.stopped_at IS NULL AND b.app_id=requests.app_id AND b.vendor=requests.vendor))").bind(id).bind(now()).execute(&mut *tx).await?.rows_affected() == 1;
+        AND b.revoked_at IS NULL AND b.stopped_at IS NULL AND b.app_id=requests.app_id AND b.vendor=requests.vendor))").bind(id).bind(now()).bind(s.cfg.agents).execute(&mut *tx).await?.rows_affected() == 1;
     // (key id, ciphertext, nonce) of the frozen key; only an active key of the billed vendor, the user's own, has any
     let own_key: Option<(String, Vec<u8>, Vec<u8>)> = if won {
         sqlx::query_as("SELECT k.id, k.ciphertext, k.nonce FROM requests r JOIN keys k ON k.id=r.key_id AND k.user_id=r.user_id AND k.vendor=COALESCE(r.billing_vendor, r.vendor) \
@@ -554,7 +561,7 @@ async fn try_send(s: &AppState, id: &str) -> Result<(), sqlx::Error> {
     }
     tx.commit().await?;
     if !won {
-        // still approved here means the claim lost to a revoked (or expired agent) grant: deny and give the reservation back.
+        // still approved here means the claim lost to a revoked (or expired, or switched-off agent) grant: deny and give the reservation back.
         let mut tx = s.db.begin().await?;
         let r = sqlx::query(
             "UPDATE requests SET status='denied', decided_at=? WHERE id=? AND status='approved'",

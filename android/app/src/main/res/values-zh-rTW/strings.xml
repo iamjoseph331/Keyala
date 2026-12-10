@@ -237,4 +237,17 @@
     <string name="widget_other_total">其他（%1$d）%2$s</string>
     <string name="widget_trend_title">14 個 UTC 日的趨勢</string>
     <string name="widget_trend_description">每日已知費用，由早至晚：%1$s</string>
+    <string name="agent_local">本機 Agent</string>
+    <string name="agent_self_reported">本機自稱</string>
+    <string name="agent_explanation">在你電腦上執行的 AI Agent。它拿不到你的 Key，每次使用先經過你同意。</string>
+    <string name="agent_data_destination">資料將送往 %1$s</string>
+    <string name="agent_lifetime">連線 24 小時後自動結束。</string>
+    <string name="agent_connect">連接並逐次詢問</string>
+    <string name="agent_count_includes_current">接下來 N 次包含這一次。</string>
+    <string name="agent_ended">已結束，需重新配對</string>
+    <string name="agent_ends_at">於 %1$s 結束</string>
+    <string name="agent_ends_hours">%1$d 小時後結束</string>
+    <string name="agent_ends_minutes">%1$d 分鐘後結束</string>
+    <string name="error_trust_not_allowed">此連線無法設定為信任。請選擇僅限本次、接下來幾次或預算。</string>
+    <string name="error_policy_not_allowed_yet">首次連線須設定為每次呼叫都需核准。連線後可再變更存取設定。</string>
 </resources>

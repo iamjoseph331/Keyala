@@ -11267,3 +11267,111 @@ async fn agents_off_by_default_hide_every_agent_surface() {
     assert_eq!(r.status(), 403);
     assert_eq!(error_type(r).await, "agents_disabled");
 }
+
+/// a server on `url`'s database (a restart of the same disposable DB) with the agents switch set as given
+fn cfg_on(url: &str, agents: bool) -> Config {
+    Config {
+        database_url: url.to_string(),
+        agents,
+        ..test_cfg()
+    }
+}
+
+async fn chat_id(t: &T, tok: &str) -> String {
+    let r =
+        t.c.post(format!("{}/v1/openai/chat/completions", t.base))
+            .bearer_auth(tok)
+            .header("X-Keyala-Wait", "0")
+            .header("Idempotency-Key", keyala_server::rand_b64(8))
+            .json(&msg())
+            .send()
+            .await
+            .unwrap();
+    assert_eq!(r.status(), 202);
+    json_of(r).await["request_id"].as_str().unwrap().to_string()
+}
+
+#[tokio::test]
+async fn agents_off_after_restart_blocks_approving_and_sending_agent_requests() {
+    let url = test_cfg().database_url;
+    let t = T::on(serve(cfg_on(&url, true)).await).await;
+    let tok = t.grant("openai", json!({"mode": "ask"})).await;
+    let pending = chat_id(&t, &tok).await; // submitted with ask while on: 202 pending
+    let queued_id = chat_id(&t, &tok).await;
+    let gid = t.user_get("/v1/me/grants").await[0]["id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    // pause upstream (file beside the db) so this server's sweeper cannot send the synthetic approved request
+    let pause = std::path::PathBuf::from(
+        url.trim_start_matches("sqlite://")
+            .split('?')
+            .next()
+            .unwrap(),
+    )
+    .with_file_name("PAUSE_UPSTREAM");
+    std::fs::write(&pause, "").unwrap();
+    sqlx_exec(&t, "UPDATE grants SET kind='agent', mode='budget', remaining_micro=500000, expires_at=9999999999").await;
+    sqlx_exec(&t, &format!("UPDATE requests SET status='approved', reserved_micro=5000, policy_gen=(SELECT policy_gen FROM grants WHERE id='{gid}') WHERE id='{queued_id}'")).await;
+
+    // the original server's pool is closed so its background tasks cannot race the restarted server for the row
+    t.state.db.close().await;
+    std::fs::remove_file(&pause).unwrap();
+    // restart with the switch off: startup resume runs inside build_state and must deny + refund, not send
+    let (base, c, state) = serve(cfg_on(&url, false)).await;
+    let t2 = T {
+        base,
+        c,
+        sess: t.sess.clone(),
+        state,
+    };
+    t2.wait_status(&queued_id, "denied").await;
+    let rem = || async {
+        sqlx::query_scalar::<_, i64>("SELECT remaining_micro FROM grants WHERE id=?")
+            .bind(&gid)
+            .fetch_one(&t2.state.db)
+            .await
+            .unwrap()
+    };
+    assert_eq!(rem().await, 505_000);
+    // the shared send path (sweeper, direct) stays shut and never refunds twice
+    send_request(t2.state.clone(), queued_id.clone()).await;
+    assert_eq!(rem().await, 505_000);
+
+    // the phone cannot approve the pending one while off, and it stays pending
+    let r = t2
+        .user_post(&format!("/v1/me/requests/{pending}/approve"), json!({}))
+        .await;
+    assert_eq!(r.status(), 403);
+    assert_eq!(error_type(r).await, "agents_disabled");
+    assert_eq!(
+        t2.user_get(&format!("/v1/me/requests/{pending}")).await["status"],
+        "pending"
+    );
+}
+
+#[tokio::test]
+async fn agents_off_keeps_app_requests_working_and_agents_on_still_sends() {
+    // off: an ordinary app request approves and completes
+    let t = T::on(
+        serve(Config {
+            agents: false,
+            ..test_cfg()
+        })
+        .await,
+    )
+    .await;
+    let tok = t.grant("openai", json!({"mode": "ask"})).await;
+    let id = chat_id(&t, &tok).await;
+    t.user_post(&format!("/v1/me/requests/{id}/approve"), json!({}))
+        .await;
+    t.wait_status(&id, "completed").await;
+    // on: an agent-kind grant's approved request is still sent
+    let t = T::new().await;
+    let tok = t.grant("openai", json!({"mode": "ask"})).await;
+    sqlx_exec(&t, "UPDATE grants SET kind='agent', expires_at=9999999999").await;
+    let id = chat_id(&t, &tok).await;
+    t.user_post(&format!("/v1/me/requests/{id}/approve"), json!({}))
+        .await;
+    t.wait_status(&id, "completed").await;
+}

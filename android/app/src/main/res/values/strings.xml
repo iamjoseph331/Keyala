@@ -237,4 +237,17 @@
     <string name="widget_other_total">Other (%1$d) %2$s</string>
     <string name="widget_trend_title">14-day UTC trend</string>
     <string name="widget_trend_description">Daily known cost, oldest first: %1$s</string>
+    <string name="agent_local">Local agent</string>
+    <string name="agent_self_reported">Self-reported by this computer</string>
+    <string name="agent_explanation">An AI agent running on your computer. It cannot access your key; each use starts with your approval.</string>
+    <string name="agent_data_destination">Data goes to %1$s</string>
+    <string name="agent_lifetime">Ends 24 hours after connecting.</string>
+    <string name="agent_connect">Connect and ask each time</string>
+    <string name="agent_count_includes_current">Next calls includes this call.</string>
+    <string name="agent_ended">Ended, pair again</string>
+    <string name="agent_ends_at">Ends at %1$s</string>
+    <string name="agent_ends_hours">Ends in %1$d h</string>
+    <string name="agent_ends_minutes">Ends in %1$d min</string>
+    <string name="error_trust_not_allowed">Trust is unavailable for this connection. Choose once, next calls or budget.</string>
+    <string name="error_policy_not_allowed_yet">Approve the first connection with approval required for every call. You can change access afterward.</string>
 </resources>

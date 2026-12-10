@@ -23,17 +23,40 @@ fun canonicalOrigin(raw: String, debug: Boolean): String {
     val port = if (uri.port == -1 || uri.port == (if (uri.scheme == "https") 443 else 80)) "" else ":${uri.port}"
     return "${uri.scheme}://$host$port"
 }
+fun pairingCode(raw: String): String? = raw.trim().uppercase(java.util.Locale.ROOT).takeIf {
+    Regex("KY-([A-Z0-9]{4}|[A-Z0-9]{8})").matches(it)
+}
+fun providerTitle(vendor: String): String = when (vendor) {
+    "gemini" -> "Google Gemini"
+    "openai" -> "OpenAI"
+    "anthropic" -> "Anthropic"
+    "openrouter" -> "OpenRouter"
+    "elevenlabs" -> "ElevenLabs"
+    else -> vendor
+}
+fun JsonObject.isAgent() = text("kind") == "agent"
+fun JsonObject.isAgentRequest() = text("grant_kind") == "agent"
+fun JsonObject.requestAllowsTrust() = text("grant_kind") == "app"
+fun JsonObject.agentEndMinutes(now: java.time.Instant): Long? = runCatching {
+    java.time.Duration.between(now, java.time.Instant.parse(obj("policy").text("expires_at"))).seconds.let {
+        if (it <= 0) 0 else (it + 59) / 60
+    }
+}.getOrNull()
+fun JsonObject.agentEndHours(now: java.time.Instant): Long? = runCatching {
+    java.time.Duration.between(now, java.time.Instant.parse(obj("policy").text("expires_at"))).toHours().coerceAtLeast(0)
+}.getOrNull()
 data class ReviewLink(val kind: String, val id: String)
 fun reviewLink(raw: String, server: String): ReviewLink? = runCatching {
     val uri = URI(raw.trim())
-    require(uri.rawUserInfo == null && uri.rawFragment == null && uri.rawQuery == null && (uri.scheme != "keyala" || uri.port == -1))
-    val parts = if (uri.scheme == "keyala") listOf(uri.host.orEmpty()) + uri.path.orEmpty().trim('/').split('/') else {
+    require(uri.rawPath == uri.path && uri.rawUserInfo == null && uri.rawFragment == null && uri.rawQuery == null && (uri.scheme != "keyala" || uri.port == -1))
+    val parts = if (uri.scheme.equals("keyala", ignoreCase = true)) listOf(uri.host.orEmpty().lowercase()) + uri.path.orEmpty().trim('/').split('/') else {
         require(uri.scheme == "https" && canonicalOrigin("${uri.scheme}://${uri.rawAuthority}", false) == server)
         uri.path.orEmpty().trim('/').split('/')
     }
+    require(parts.firstOrNull() != "connect" || !uri.path.orEmpty().endsWith("/"))
     require(parts.size == 2 && parts[0] in listOf("connect", "enroll", "login"))
     require(Regex("[A-Za-z0-9_-]{1,128}").matches(parts[1]))
-    ReviewLink(parts[0], parts[1])
+    ReviewLink(parts[0], if (parts[0] == "connect") pairingCode(parts[1]) ?: error("invalid_link") else parts[1])
 }.getOrNull()
 fun policy(mode: String, amount: String): JsonObject = buildJsonObject {
     require(mode in listOf("ask", "count", "budget", "trust"))
