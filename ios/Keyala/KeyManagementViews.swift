@@ -24,6 +24,9 @@ struct VaultView: View {
     @State private var addingProvider: Provider?
     @State private var computerSetupContext: Int?
     @State private var showProviders = false
+    @State private var removal: ProviderRemoval?
+    @State private var comingSoonProvider: Provider?
+    @State private var addedComingSoonProvider: Provider?
     @State private var showStatements = false
     @State private var showUsageExplanation = false
     @State private var editing = false
@@ -36,8 +39,13 @@ struct VaultView: View {
     }
     private var keyVendors: [String] { store.keys.filter { $0.status == "active" }.map { $0.provider.rawValue } }
     private var providers: [Provider] { watchlist.visible(keyVendors: keyVendors).map(Provider.init(rawValue:)) }
-    private var addable: [ProviderDefinition] {
-        store.providers.filter { $0.capabilities.contains("key_check") && !providers.contains($0.provider) }
+    private var addable: [Provider] {
+        let ids = Provider.allCases.map(\.rawValue)
+            + store.providers.filter { $0.capabilities.contains("key_check") }.map(\.id)
+            + ComingSoonProvider.ids
+        var seen = Set<String>()
+        return ids.filter { seen.insert($0).inserted && !providers.contains(Provider(rawValue: $0)) }
+            .map(Provider.init(rawValue:))
     }
 
     var body: some View {
@@ -99,7 +107,7 @@ struct VaultView: View {
                 Button { showProviders = true } label: {
                     Label("Add provider", systemImage: "plus").frame(maxWidth: .infinity, minHeight: 44)
                 }.listRowBackground(KeyalaStyle.muted.opacity(0.15))
-                    .disabled(addable.isEmpty || store.demoMode)
+                    .buttonStyle(.borderless)
             }
             .listRowSeparator(.hidden)
             .listRowBackground(KeyalaStyle.panel)
@@ -110,9 +118,10 @@ struct VaultView: View {
         .toolbar {
             if editing { ToolbarItem(placement: .topBarTrailing) { Button("Done") { editing = false; wiggle = false } } }
         }
+        .modifier(R6PageSwipe(tab: 2, enabled: !editing))
         .modifier(R6FloatingMenu(actions: editing ? [] : [
-            R6Action(id: "statements", title: "Usage statements", systemImage: "doc.text") { showStatements = true },
-            R6Action(id: "key", title: "Add a key", systemImage: "key.badge.plus") { showAdd = true }
+            R6Action(id: "statements", title: "Usage statements", systemImage: "receipt") { showStatements = true },
+            R6Action(id: "key", title: "Add a key", systemImage: "key.horizontal") { showAdd = true }
         ]))
         .navigationDestination(isPresented: $showUsage) { KeyUsageView() }
         .navigationDestination(item: $selectedProvider) { ProviderKeysView(provider: $0) }
@@ -123,19 +132,59 @@ struct VaultView: View {
             R6KeySetupView(initialProvider: provider) { computerSetupContext = store.contextGeneration }
         }
         .sheet(isPresented: $showStatements) { NavigationStack { StatementHistoryView().toolbar { ToolbarItem(placement: .cancellationAction) { Button("Done") { showStatements = false } } } } }
-        .confirmationDialog("Add provider", isPresented: $showProviders, titleVisibility: .visible) {
-            ForEach(addable) { definition in
-                Button(definition.name) {
-                    var value = watchlist; value.add(definition.id); save(value)
-                }
+        .sheet(item: $removal) { selection in
+            ProviderRemovalView(selection: selection) {
+                guard selection.generation == store.contextGeneration else { return }
+                var value = watchlist
+                value.hide(selection.provider.rawValue, keyVendors: keyVendors)
+                save(value)
+                store.showSuccess("Provider removed.")
             }
-            Button("Cancel", role: .cancel) {}
+        }
+        .sheet(isPresented: $showProviders, onDismiss: {
+            comingSoonProvider = addedComingSoonProvider
+            addedComingSoonProvider = nil
+        }) {
+            NavigationStack {
+                List {
+                    ForEach(addable) { provider in
+                        Button {
+                            var value = watchlist; value.add(provider.rawValue); save(value)
+                            if ComingSoonProvider.contains(provider) { addedComingSoonProvider = provider }
+                            showProviders = false
+                        } label: {
+                            HStack(spacing: 12) {
+                                ProviderMark(provider: provider)
+                                Text(provider.title)
+                                Spacer()
+                                if ComingSoonProvider.contains(provider) {
+                                    Text("Coming soon").font(.caption).foregroundStyle(KeyalaStyle.muted)
+                                }
+                            }.frame(minHeight: 44).contentShape(Rectangle())
+                                .accessibilityElement(children: .combine)
+                        }.buttonStyle(.plain)
+                    }
+                    if addable.isEmpty { Text("All providers are already in your list.") }
+                }
+                .localizedNavigationTitle("Add provider").navigationBarTitleDisplayMode(.inline)
+                .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Done") { showProviders = false } } }
+            }
+        }
+        .alert("Coming soon", isPresented: Binding(
+            get: { comingSoonProvider != nil },
+            set: { if !$0 { comingSoonProvider = nil } }
+        )) {
+            Button("OK", role: .cancel) { comingSoonProvider = nil }
+        } message: {
+            Text("\(comingSoonProvider?.title ?? "") support is coming soon.")
         }
         .alert("Keyala usage", isPresented: $showUsageExplanation) {
             Button("OK", role: .cancel) {}
         } message: { Text(LocalizedStringKey(usageMode == .money ? "Only known costs calculated by Keyala are included. Some requests have unknown costs. This is not a provider bill." : "Only reported usage is included. Missing token counts are left blank.")) }
         .onChange(of: store.contextGeneration) { _, _ in
             computerSetupContext = nil
+            removal = nil
+            comingSoonProvider = nil; addedComingSoonProvider = nil; showProviders = false
             showAdd = false; addingProvider = nil; selectedProvider = nil; showUsage = false; showStatements = false; walletUsage = nil; editing = false
         }
         .task(id: store.pendingKeyProvider) {
@@ -159,20 +208,34 @@ struct VaultView: View {
             return UsageStats()
         }()
         return HStack(spacing: 10) {
-            if editing && keys.isEmpty {
+            if editing {
                 Button {
-                    var value = watchlist; value.hide(provider.rawValue, keyVendors: keyVendors); save(value)
+                    beginRemoval(provider)
                 } label: { Image(systemName: "minus.circle.fill").foregroundStyle(.red).frame(width: 44, height: 44) }
                     .accessibilityLabel(Text("Remove \(provider.title)"))
             }
             if keys.isEmpty {
-                Button { if !editing { addingProvider = provider } } label: {
+                Button {
+                    if !editing {
+                        if ComingSoonProvider.contains(provider) { comingSoonProvider = provider }
+                        else { addingProvider = provider }
+                    }
+                } label: {
                     providerLabel(provider, name: definition?.name ?? provider.title, count: keys.count, amount: amount, attention: needsAttention)
                 }.buttonStyle(.plain)
             } else {
                 Button { if !editing { selectedProvider = provider } } label: {
                     providerLabel(provider, name: definition?.name ?? provider.title, count: keys.count, amount: amount, attention: needsAttention)
                 }.buttonStyle(.plain)
+            }
+            if !editing {
+                Menu {
+                    Button("Remove provider", systemImage: "trash", role: .destructive) { beginRemoval(provider) }
+                } label: {
+                    Image(systemName: "ellipsis").frame(width: 44, height: 44)
+                }
+                .buttonStyle(.borderless)
+                .accessibilityLabel(Text("Actions for \(provider.title)"))
             }
         }
         .rotationEffect(.degrees(editing && !reduceMotion ? (wiggle ? 0.55 : -0.55) : 0))
@@ -183,10 +246,14 @@ struct VaultView: View {
         .accessibilityAction(named: Text("Move up")) { move(provider, by: -1) }
         .accessibilityAction(named: Text("Move down")) { move(provider, by: 1) }
         .accessibilityActions {
-            if keys.isEmpty {
-                Button("Remove provider") { var value = watchlist; value.hide(provider.rawValue, keyVendors: keyVendors); save(value) }
-            }
+            Button("Remove provider", role: .destructive) { beginRemoval(provider) }
         }
+    }
+
+    private func beginRemoval(_ provider: Provider) {
+        removal = ProviderRemoval(provider: provider,
+                                  keys: store.keys.filter { $0.provider == provider && $0.status == "active" },
+                                  generation: store.contextGeneration)
     }
 
     private func providerLabel(_ provider: Provider, name: String, count: Int, amount: UsageStats?, attention: Bool) -> some View {
@@ -201,14 +268,19 @@ struct VaultView: View {
                     }
                 VStack(alignment: .leading, spacing: 3) {
                     Text(name).font(.headline).foregroundStyle(KeyalaStyle.cream)
-                    Group { if count == 1 { Text("1 key") } else { Text("\(count) keys") } }
+                    Group {
+                        if count == 0 && ComingSoonProvider.contains(provider) { Text("Coming soon") }
+                        else if count == 1 { Text("1 key") }
+                        else { Text("\(count) keys") }
+                    }
                         .font(.caption).foregroundStyle(KeyalaStyle.muted)
                 }
             }
             if !dynamicTypeSize.isAccessibilitySize { Spacer(minLength: 4) }
             Text(usageText(amount, mode: usageMode, emptyMoneyAsZero: true)).font(.subheadline.weight(.semibold)).monospacedDigit()
                 .foregroundStyle(KeyalaStyle.cream).fixedSize(horizontal: false, vertical: true)
-        }.frame(minHeight: 44)
+        }.frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+            .contentShape(Rectangle())
             .accessibilityElement(children: .combine)
             .accessibilityValue(attention ? Text("Needs attention") : Text(""))
     }
@@ -247,6 +319,80 @@ struct VaultView: View {
     }
 }
 
+private struct ProviderRemovalView: View {
+    let selection: ProviderRemoval
+    let onRemoved: () -> Void
+    @EnvironmentObject private var store: AppStore
+    @Environment(\.dismiss) private var dismiss
+    @State private var confirmation = ""
+    @State private var removing = false
+    @State private var failure: String?
+    @State private var removalTask: Task<Void, Never>?
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section {
+                    Text("Remove \(selection.provider.title)?").font(.headline)
+                    if selection.keys.isEmpty {
+                        Text("This removes the provider from your Keys list. You can add it again later.")
+                    } else {
+                        Text("This removes \(selection.keys.count) stored keys from Keyala. Apps using these keys will need a new key. Calls already sending may finish.")
+                            .foregroundStyle(KeyalaStyle.warning)
+                        Text("Your provider account is unchanged. Usage history and statements are kept.")
+                    }
+                }
+                if !selection.keys.isEmpty {
+                    Section("Keys to remove") {
+                        ForEach(selection.keys) { key in Text(key.selectionTitle) }
+                    }
+                }
+                Section {
+                    Text("Type \(selection.provider.title) to confirm.")
+                    TextField("Provider name", text: $confirmation)
+                        .textInputAutocapitalization(.never).autocorrectionDisabled()
+                        .disabled(removing)
+                        .accessibilityIdentifier("provider-removal-name")
+                    if let failure { Text(failure).foregroundStyle(KeyalaStyle.warning) }
+                    Button(role: .destructive, action: remove) {
+                        HStack {
+                            Text("Remove provider")
+                            if removing { ProgressView() }
+                        }.frame(minHeight: 44)
+                    }.disabled(!selection.confirms(confirmation) || removing)
+                }
+            }
+            .localizedNavigationTitle("Remove provider").navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Cancel") { dismiss() }.disabled(removing)
+                }
+            }
+            .interactiveDismissDisabled(removing)
+            .onChange(of: store.contextGeneration) { _, _ in dismiss() }
+            .onDisappear { removalTask?.cancel() }
+        }
+    }
+
+    private func remove() {
+        guard selection.confirms(confirmation), !removing else { return }
+        removing = true; failure = nil
+        removalTask = Task { @MainActor in
+            do {
+                try await store.removeProviderKeys(selection)
+                guard !Task.isCancelled, selection.generation == store.contextGeneration else { return }
+                onRemoved()
+                dismiss()
+            } catch {
+                guard !Task.isCancelled, selection.generation == store.contextGeneration else { return }
+                confirmation = ""
+                failure = localized("Removal stopped. Some keys may already have been removed. Close this screen to review the remaining keys.") + "\n" + error.localizedDescription
+            }
+            removing = false
+        }
+    }
+}
+
 private struct R6KeySetupView: View {
     let initialProvider: Provider
     let onComputer: () -> Void
@@ -260,6 +406,7 @@ private struct R6KeySetupView: View {
         return values.isEmpty ? Provider.allCases : values
     }
     private var methods: [KeySetupMethod] {
+        guard !ComingSoonProvider.contains(provider) else { return [] }
         let caps = store.providers.first { $0.provider == provider }?.capabilities
             ?? (Provider.allCases.contains(provider) ? ["proxy", "key_check"] + (provider == .openRouter ? ["oauth"] : []) : [])
         return KeySetupMethod.available(provider: provider, capabilities: caps)
@@ -281,6 +428,10 @@ private struct R6KeySetupView: View {
                             }.accessibilityAddTraits(provider == item ? .isSelected : [])
                         }
                     }
+                }
+                if ComingSoonProvider.contains(provider) {
+                    Text("\(provider.title) support is coming soon.")
+                        .foregroundStyle(KeyalaStyle.muted)
                 }
                 LazyVGrid(columns: [GridItem(.adaptive(minimum: 100))], spacing: 12) {
                     ForEach(methods, id: \.rawValue) { method in
@@ -657,7 +808,7 @@ private struct UsageModePicker: View {
             ForEach(UsageDisplayMode.allCases, id: \.self) { value in
                 Text(LocalizedStringKey(value.title)).tag(value)
             }
-        }.frame(minHeight: 44)
+        }.frame(minHeight: 44).modifier(R6SwipeReservedArea())
     }
 }
 

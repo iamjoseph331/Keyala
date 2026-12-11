@@ -36,6 +36,7 @@ struct R6FloatingMenu: ViewModifier {
     @State private var expanded = false
     func body(content: Content) -> some View {
         content
+            .environment(\.r6PageSwipeEnabled, !expanded)
             .accessibilityHidden(expanded)
             .safeAreaInset(edge: .bottom) { Color.clear.frame(height: actions.isEmpty ? 0 : 78).accessibilityHidden(true) }
             .overlay {
@@ -66,10 +67,19 @@ struct R6FloatingActions: View {
                         focused = "add"
                         item.action()
                     } label: {
-                        Image(systemName: item.systemImage).font(.title3)
-                            .frame(width: 52, height: 52)
-                            .background(KeyalaStyle.panel, in: Circle())
-                            .overlay(Circle().stroke(KeyalaStyle.line))
+                        HStack(spacing: 12) {
+                            Text(LocalizedStringKey(item.title))
+                                .font(.subheadline.weight(.semibold))
+                                .multilineTextAlignment(.trailing)
+                                .fixedSize(horizontal: false, vertical: true)
+                            Image(systemName: item.systemImage).font(.title3)
+                                .frame(width: 28, height: 28)
+                                .accessibilityHidden(true)
+                        }
+                        .padding(.horizontal, 16).padding(.vertical, 12)
+                        .frame(minHeight: 52)
+                        .background(KeyalaStyle.panel, in: RoundedRectangle(cornerRadius: 20))
+                        .overlay(RoundedRectangle(cornerRadius: 20).stroke(KeyalaStyle.line))
                     }
                     .accessibilityLabel(Text(LocalizedStringKey(item.title)))
                     .help(Text(LocalizedStringKey(item.title)))
@@ -118,5 +128,113 @@ struct R6SuccessToast: View {
                     .transition(reduceMotion ? .opacity : .move(edge: .top).combined(with: .opacity))
             }
         }
+    }
+}
+
+// Apply to the main page content, before its sheets, destinations and floating menu.
+struct R6PageSwipe: ViewModifier {
+    let tab: Int
+    var enabled = true
+    @Environment(\.r6PageSwipeEnabled) private var menuAllowsPaging
+    @State private var visible = false
+    @State private var reservedAreas: [CGRect] = []
+    func body(content: Content) -> some View {
+        content
+            .onPreferenceChange(R6SwipeReservedFrames.self) { reservedAreas = $0 }
+            .background(R6SwipeRecognizer(tab: tab, enabled: enabled && visible && menuAllowsPaging, reservedAreas: reservedAreas))
+            .onAppear { visible = true }
+            .onDisappear { visible = false }
+    }
+}
+
+// A directional UIKit recognizer cancels row taps during paging but leaves vertical scrolling alone.
+private struct R6SwipeRecognizer: UIViewRepresentable {
+    let tab: Int
+    let enabled: Bool
+    let reservedAreas: [CGRect]
+    func makeUIView(context: Context) -> SwipeView { SwipeView() }
+    func updateUIView(_ view: SwipeView, context: Context) {
+        view.tab = tab; view.enabled = enabled; view.reservedAreas = reservedAreas
+    }
+    static func dismantleUIView(_ view: SwipeView, coordinator: ()) { view.detach() }
+
+    final class SwipeView: UIView, UIGestureRecognizerDelegate {
+        var tab = 0
+        var enabled = false {
+            didSet { swipes.forEach { $0.isEnabled = enabled } }
+        }
+        var reservedAreas: [CGRect] = []
+        private weak var installedWindow: UIWindow?
+        private var swipes: [UISwipeGestureRecognizer] = []
+        override func didMoveToWindow() {
+            super.didMoveToWindow()
+            detach()
+            guard let window else { return }
+            installedWindow = window
+            for direction: UISwipeGestureRecognizer.Direction in [.left, .right] {
+                let swipe = UISwipeGestureRecognizer(target: self, action: #selector(swiped))
+                swipe.direction = direction; swipe.delegate = self
+                swipe.isEnabled = enabled
+                swipe.cancelsTouchesInView = true
+                window.addGestureRecognizer(swipe)
+                swipes.append(swipe)
+            }
+        }
+        func detach() {
+            for swipe in swipes { installedWindow?.removeGestureRecognizer(swipe) }
+            swipes = []; installedWindow = nil
+        }
+        func gestureRecognizer(_ gesture: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
+            guard enabled, window != nil, bounds.contains(touch.location(in: self)),
+                  !reservedAreas.contains(where: { $0.contains(touch.location(in: nil)) }) else { return false }
+            var responder: UIResponder? = self
+            while let current = responder {
+                if let controller = current as? UIViewController, controller.presentedViewController != nil { return false }
+                responder = current.next
+            }
+            return true
+        }
+        func gestureRecognizer(_ gesture: UIGestureRecognizer, shouldBeRequiredToFailBy other: UIGestureRecognizer) -> Bool {
+            other is UITapGestureRecognizer || other is UIPanGestureRecognizer
+        }
+        @objc private func swiped(_ gesture: UISwipeGestureRecognizer) {
+            guard enabled, let destination = MainTabSwipe.destination(
+                from: tab, horizontal: gesture.direction == .left ? -120 : 120, vertical: 0
+            ) else { return }
+            NotificationCenter.default.post(name: .keyalaSwitchTab, object: destination)
+        }
+    }
+}
+
+extension Notification.Name {
+    static let keyalaSwitchTab = Notification.Name("keyalaSwitchTab")
+}
+
+private struct R6SwipeReservedFrames: PreferenceKey {
+    static let defaultValue: [CGRect] = []
+    static func reduce(value: inout [CGRect], nextValue: () -> [CGRect]) { value += nextValue() }
+}
+
+// Keep segmented controls and Inbox row actions independent from page navigation.
+struct R6SwipeReservedArea: ViewModifier {
+    var enabled = true
+    func body(content: Content) -> some View {
+        content.background {
+            if enabled {
+                GeometryReader { proxy in
+                    Color.clear.preference(key: R6SwipeReservedFrames.self, value: [proxy.frame(in: .global)])
+                }
+            }
+        }
+    }
+}
+
+private struct R6PageSwipeEnabled: EnvironmentKey {
+    static let defaultValue = true
+}
+private extension EnvironmentValues {
+    var r6PageSwipeEnabled: Bool {
+        get { self[R6PageSwipeEnabled.self] }
+        set { self[R6PageSwipeEnabled.self] = newValue }
     }
 }

@@ -170,6 +170,9 @@ struct RootView: View {
         }
         .onReceive(NotificationCenter.default.publisher(for: .keyalaOpenKeys)) { note in store.pendingKeyProvider = note.object as? Provider; selection = 2 }
         .onReceive(NotificationCenter.default.publisher(for: .keyalaConnectApp)) { note in connectAutoScan = note.object as? Bool ?? false; activeSheet = .connect }
+        .onReceive(NotificationCenter.default.publisher(for: .keyalaSwitchTab)) { note in
+            if activeSheet == nil, let tab = note.object as? Int, (0...3).contains(tab) { selection = tab }
+        }
         .onReceive(NotificationCenter.default.publisher(for: .keyalaOpenSettings)) { _ in activeSheet = nil; selection = 3 }
         .onChange(of: store.pendingRequestID) { _, id in if id != nil { selection = 0 } }
     }

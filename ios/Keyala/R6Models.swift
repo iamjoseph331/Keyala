@@ -90,3 +90,39 @@ extension GrantRecord {
         coupon == nil && !keys.contains { $0.id == keyID && $0.status == "active" }
     }
 }
+
+enum MainTabSwipe {
+    static func destination(from tab: Int, horizontal: Double, vertical: Double) -> Int? {
+        guard (0...3).contains(tab), abs(horizontal) >= 90,
+              abs(horizontal) > abs(vertical) * 2 else { return nil }
+        let destination = tab + (horizontal < 0 ? 1 : -1)
+        return (0...3).contains(destination) ? destination : nil
+    }
+}
+
+enum ComingSoonProvider {
+    static let ids = ["gemini", "grok", "elevenlabs"]
+    static func contains(_ provider: Provider) -> Bool { ids.contains(provider.rawValue) }
+}
+
+struct ProviderRemoval: Identifiable {
+    let id = UUID()
+    let provider: Provider
+    let keys: [KeyRecord]
+    let generation: Int
+
+    func confirms(_ input: String) -> Bool {
+        input.trimmingCharacters(in: .whitespacesAndNewlines).caseInsensitiveCompare(provider.title) == .orderedSame
+    }
+    func containsUnexpectedKeys(_ current: [KeyRecord]) -> Bool {
+        let confirmed = Set(keys.map(\.id))
+        return current.contains { $0.provider == provider && $0.status == "active" && !confirmed.contains($0.id) }
+    }
+}
+
+enum ProviderRemovalError: LocalizedError {
+    case keysChanged
+    var errorDescription: String? {
+        localized("The keys for this provider changed. Close this screen and review them before trying again.")
+    }
+}
