@@ -1,7 +1,8 @@
 //! `GET /v1/me/usage`: what the user's own keys were used for through Keyala, by UTC day.
 //! Integer micro-USD is the truth. Cost is the sum of `actual_micro` of completed calls that reported usage and is
 //! NULL when there is none: never 0 for "unknown", never an estimate. Coupon-funded calls are not the user's money
-//! and are left out. Only Keyala's own records are used (`source: keyala`); nothing is read from a provider.
+//! and are left out. Text-to-speech calls are priced from their input characters (`computed_micro`): that sum is a
+//! separate `computed_*` figure, never added to `cost_*`, so an estimate is never shown as reported usage. Only Keyala's own records are used (`source: keyala`); nothing is read from a provider.
 use crate::routes::not_found;
 use crate::*;
 use axum::extract::{Query, State};
@@ -100,6 +101,7 @@ pub const STATS: &str = "COUNT(*) AS requests, \
     COALESCE(SUM(r.status IN ('pending','approved','sending')),0) AS pending, \
     COALESCE(SUM(r.status='completed' AND r.actual_micro IS NULL),0) AS unmetered, \
     SUM(CASE WHEN r.status='completed' THEN r.actual_micro END) AS cost_micro, \
+    SUM(CASE WHEN r.status='completed' THEN r.computed_micro END) AS computed_micro, \
     SUM(r.input_tokens) AS input_tokens, SUM(r.output_tokens) AS output_tokens";
 
 #[derive(sqlx::FromRow, Default)]
@@ -113,6 +115,8 @@ pub struct Stats {
     pending: i64,
     unmetered: i64,
     cost_micro: Option<i64>,
+    /// computed from input (TTS), separate from `cost_micro`; NULL = none in this bucket
+    computed_micro: Option<i64>,
     /// NULL = no call in this bucket reported tokens (unknown); a reported 0 stays 0
     input_tokens: Option<i64>,
     output_tokens: Option<i64>,
@@ -122,6 +126,7 @@ impl Stats {
         let mut v = json!({"requests": self.requests, "completed": self.completed, "failed": self.failed,
             "denied": self.denied, "expired": self.expired, "uncertain": self.uncertain, "pending": self.pending,
             "unmetered": self.unmetered, "cost_micro": self.cost_micro, "cost_usd": self.cost_micro.map(usd),
+            "computed_micro": self.computed_micro, "computed_usd": self.computed_micro.map(usd),
             "input_tokens": self.input_tokens, "output_tokens": self.output_tokens});
         if let Some(d) = date {
             v["date"] = d.into();
@@ -285,6 +290,7 @@ pub async fn usage(
             t.pending += a.pending;
             t.unmetered += a.unmetered;
             t.cost_micro = add_known(t.cost_micro, a.cost_micro);
+            t.computed_micro = add_known(t.computed_micro, a.computed_micro);
             t.input_tokens = add_known(t.input_tokens, a.input_tokens);
             t.output_tokens = add_known(t.output_tokens, a.output_tokens);
             e.days.insert(r.d, r.st);
