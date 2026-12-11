@@ -295,8 +295,9 @@ fn shape_check_storable(vendor: &str, raw: &str) -> R<String> {
 }
 
 /// HTTP status of the provider's free model list for this key (0 = no answer). No inference, no cost.
-async fn probe(s: &AppState, vendor: &str, key: &str) -> u16 {
-    if s.cfg.vendor_mock {
+/// `mock`: the account's transport is mock (`AppState::mock_transport`): canned answers, no network.
+async fn probe(s: &AppState, mock: bool, vendor: &str, key: &str) -> u16 {
+    if mock {
         return if key.contains("KEYALA_MOCK_MGMT") {
             MANAGEMENT
         } else if key.contains("KEYALA_MOCK_INVALID") {
@@ -332,15 +333,30 @@ const MANAGEMENT: u16 = 1000;
 
 /// Shape check, then the provider check. Only a 401 rejects (400 `invalid_key`); a 403 can be a restricted key
 /// and the provider may be down, so those keys are kept and say so in `check`.
-pub async fn check_key(s: &AppState, vendor: &str, raw: &str) -> R<(String, KeyCheck)> {
+/// `user` is whose key it is (None = unknown, treated as live): a mock account's key never reaches a provider.
+pub async fn check_key(
+    s: &AppState,
+    user: Option<&str>,
+    vendor: &str,
+    raw: &str,
+) -> R<(String, KeyCheck)> {
     vendor_ok(vendor)?;
-    check_key_storable(s, vendor, raw).await
+    check_key_storable(s, user, vendor, raw).await
 }
 
 /// Same, for the key routes: ElevenLabs allowed.
-async fn check_key_storable(s: &AppState, vendor: &str, raw: &str) -> R<(String, KeyCheck)> {
+async fn check_key_storable(
+    s: &AppState,
+    user: Option<&str>,
+    vendor: &str,
+    raw: &str,
+) -> R<(String, KeyCheck)> {
     let key = shape_check_storable(vendor, raw)?;
-    let st = probe(s, vendor, &key).await;
+    let mock = match user {
+        Some(u) => s.mock_transport(u).await?,
+        None => s.cfg.vendor_mock,
+    };
+    let st = probe(s, mock, vendor, &key).await;
     if st == MANAGEMENT {
         return Err(api(
             400,
@@ -538,7 +554,7 @@ pub async fn create(
 ) -> R<(StatusCode, Json<Value>)> {
     let u = auth_level(&s, &h, ACT).await?;
     let (name, purpose, project) = Meta::parse(Some(b.name), b.purpose, b.project)?;
-    let (key, chk) = check_key_storable(&s, &b.vendor, &b.api_key).await?;
+    let (key, chk) = check_key_storable(&s, Some(u.as_str()), &b.vendor, &b.api_key).await?;
     let m = Meta::resolve((name, purpose, project), &b.vendor, &key);
     let mut tx = s.db.begin().await?;
     let id = insert_key(&s, &mut tx, &u, &b.vendor, &key, &m, &chk).await?;
@@ -624,7 +640,7 @@ pub async fn replace_secret(
             .fetch_optional(&s.db)
             .await?
             .ok_or_else(|| not_found("key"))?;
-    let (key, chk) = check_key_storable(&s, &vendor, &b.api_key).await?;
+    let (key, chk) = check_key_storable(&s, Some(u.as_str()), &vendor, &b.api_key).await?;
     let (ct, nonce) = encrypt(&s.cfg.master_key, &key_aad(&u, &vendor, &id), &key);
     let t = now();
     let mut tx = s.db.begin().await?;
@@ -654,7 +670,8 @@ pub async fn check(
     let (vendor, ct, nonce, version) = row.ok_or_else(|| not_found("key"))?;
     let key = decrypt(&s.cfg.master_key, &key_aad(&u, &vendor, &id), &ct, &nonce)
         .ok_or_else(|| api(503, "data_key_unreadable", "stored data cannot be decrypted with this server's key; the operator has been alerted"))?;
-    let chk = KeyCheck::from_status(&vendor, probe(&s, &vendor, &key).await);
+    let mock = s.mock_transport(&u).await?;
+    let chk = KeyCheck::from_status(&vendor, probe(&s, mock, &vendor, &key).await);
     // only if the secret was not replaced meanwhile: a result about an old secret says nothing about the new one
     sqlx::query("UPDATE keys SET check_result=?, check_endpoint=?, checked_at=?, updated_at=? WHERE id=? AND user_id=? AND status='active' AND key_version=?")
         .bind(chk.result).bind(chk.endpoint).bind(&chk.at).bind(now()).bind(&id).bind(&u).bind(version)
