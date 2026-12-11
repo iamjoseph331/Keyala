@@ -529,6 +529,7 @@ pub async fn delete_account(
     // FK-safe order. Every table with a user_id column is listed (a test fails if a new one appears).
     for q in [
         "DELETE FROM connect_codes WHERE grant_id IN (SELECT id FROM grants WHERE user_id=?1)",
+        "DELETE FROM request_audio WHERE user_id=?1",
         "DELETE FROM requests WHERE user_id=?1",
         "DELETE FROM grants WHERE user_id=?1",
         "DELETE FROM coupons WHERE user_id=?1",

@@ -116,6 +116,8 @@ KeyLabel { "id", "name", "vendor", "last4", "removed": bool }   // survives remo
   `requests.payload` and `requests.response` are `enc1:` + base64url(nonce‖ciphertext) under it, AAD
   `req|{id}|payload` / `req|{id}|response`. Rows from before migration 0013 are encrypted at the next start.
 - Token counts are columns (`input_tokens`, `output_tokens`), so reports never read content.
+- TTS audio (`request_audio`) is encrypted with the same data key, AAD `{user_id}|{request_id}|audio`, and is deleted
+  on ack, 24 h after the call, and with the account (also by the restore-time replay).
 - Retention: content of `completed|failed|denied|expired` requests is removed 30 days after the decision
   (`purged=1`); `pending`, `approved`, `sending`, `uncertain` keep theirs. The purge also clears `body_hash`
   (an unsalted hash of the body); `idem_key` stays, so a repeated `Idempotency-Key` is never sent again.
@@ -140,6 +142,9 @@ KeyLabel { "id", "name", "vendor", "last4", "removed": bool }   // survives remo
 | POST | `/v1/openai/chat/completions` | grant | OpenAI body passthrough; vendor response verbatim |
 | POST | `/v1/anthropic/messages` | grant | Anthropic body passthrough; vendor response verbatim |
 | POST | `/v1/gemini/chat/completions` | grant (app or agent) | OpenAI-shaped body for vendor `gemini`, sent to Gemini's OpenAI-compatible endpoint (fixed URL, key in `Authorization`). Parameter and model allowlists: § Keyala For Agents, **Gemini**. Not behind `KEYALA_AGENTS` |
+| POST | `/v1/elevenlabs/text-to-speech/{voice_id}` | grant (app or agent) | ElevenLabs TTS body, answered with an audio summary; see § ElevenLabs TTS |
+| GET | `/v1/requests/{id}/audio` | grant (the one that made the call) | the audio bytes (`Content-Type` from the provider, `audio/*`). Does not delete. 410 `audio_expired` once acked or past 24 h; 404 for other grants |
+| POST | `/v1/requests/{id}/audio/ack` | grant (the one that made the call) | → `{request_id, deleted: bool}`; deletes the audio now. Repeats are harmless (`deleted: false`) |
 | POST | `/v1/xai/chat/completions` | grant (app or agent) | OpenAI-shaped body for vendor `xai`, sent to `https://api.x.ai/v1/chat/completions` (fixed URL, `Authorization: Bearer`). See § xAI Grok |
 | POST | `/v1/agent/connect` | none (20/10 min per IP) | `{vendor: openai\|openrouter\|gemini\|xai, client_label}` (label 1-60 characters, no control characters; unknown fields 400) → `{connect_code, connect_url, connect_qr_url, expires_at, connect_secret}` (10 min). `connect_code` is `KY-` + **8** characters. Claim the grant with `GET /v1/connect/{code}` and `connect_secret`, as browser apps do |
 | GET | `/v1/agent/grant` | agent grant | `{grant_id, vendor, client_label, account, key: {id, name, last4, key_version}\|null, models: [string], limits: {max_pending, calls_per_10_min, max_input_bytes, max_estimated_usd}, expires_at}`. `account` is the masked email (`a***@example.com`) so the person at the terminal can check the binding before the token is saved. Nothing secret. An app grant gets 403 `not_agent_grant` |
@@ -202,7 +207,7 @@ Disable SDK retries or use this header; after `202`/`504` poll `GET /v1/requests
 | POST | `/v1/me/passkeys/register` | session, bound to the challenge from `register/options` (no second proof), `{challenge_id, credential_id, attestation_object, client_data_json, name?}` (base64url; `name` ≤ 60, default `Passkey`) → `Passkey {id, name, created_at, last_used_at}`. ES256 (P-256) only, else 400 `unsupported_passkey`; user verification required; `crossOrigin` must be absent or `false`; BS set without BE is invalid; attestation not checked. 400 `challenge_expired` / `passkey_rejected`, 409 `passkey_exists` / `too_many_passkeys` (10) |
 | GET | `/v1/me/passkeys` | session → `[Passkey]` |
 | DELETE | `/v1/me/passkeys/{id}` | session (owner only, else 404) → 204 |
-| GET | `/v1/providers` | no auth, CORS `*` → `[{id, name, logo_url: null, key_pattern_hint, capabilities, console_url}]` for exactly `openai`, `anthropic`, `openrouter`, `elevenlabs`, `gemini`, `xai` (in this order); capabilities are fixed strings (`proxy`, `key_check`, `oauth`, `routing_target`, `usage_connection`). `elevenlabs` is usage-only: capabilities exactly `key_check`, `usage_connection`, no proxy/connect/grants/coupons/OAuth. `gemini` and `xai` (`proxy`, `key_check`) carry app and agent calls; coupons refuse them (coupons stay on `openai`, `anthropic`, `openrouter`) and they are never OpenRouter-routed. No other vendor exists; an unknown `vendor` anywhere is 400 (and `elevenlabs` too wherever a proxy vendor is required) |
+| GET | `/v1/providers` | no auth, CORS `*` → `[{id, name, logo_url: null, key_pattern_hint, capabilities, console_url}]` for exactly `openai`, `anthropic`, `openrouter`, `elevenlabs`, `gemini`, `xai` (in this order); capabilities are fixed strings (`proxy`, `key_check`, `oauth`, `routing_target`, `usage_connection`). `elevenlabs` (`proxy`, `key_check`, `usage_connection`) carries text-to-speech calls only (§ ElevenLabs TTS); no OAuth. `gemini` and `xai` (`proxy`, `key_check`) carry app and agent calls; coupons refuse them and `elevenlabs` (coupons stay on `openai`, `anthropic`, `openrouter`) and they are never OpenRouter-routed. No other vendor exists; an unknown `vendor` anywhere is 400 |
 | GET | `/v1/me/keys` | `[Key]` — ACTIVE keys only, ordered vendor, created_at, id (removed keys survive only as `KeyLabel`s) |
 | POST | `/v1/me/keys` | `{vendor, api_key, name, purpose?, project?}` → **201** `Key` (key never returned). name 1-60, purpose ≤200, project ≤60 characters, no control characters, unknown fields 400. 400 `invalid_key` if the shape is wrong for the vendor (OpenAI `sk-…` not `sk-ant-`, Anthropic `sk-ant-…`; admin keys refused) or the provider's free model list answers 401. A 403 (restricted key) or an unreachable provider saves the key with `check.result` `unverified` / `unreachable`. 409 `too_many_keys` (20 active per vendor, 60 in total, 500 stored records including removed keys; the message says which). Mock: a key containing `KEYALA_MOCK_INVALID` is rejected, `KEYALA_MOCK_RESTRICTED` → 403 |
 | PATCH | `/v1/me/keys/{id}` | any of `{name, purpose, project}` (null clears purpose/project; name never null) → `Key`; empty body or unknown field 400 |
@@ -430,6 +435,34 @@ storage:{db_bytes,wal_bytes,free_bytes,min_free_mb,backups,backup_bytes}, servic
 `metrics_daily`: one row of totals per finished UTC day (users, new_users, active_users, requests, completed, denied,
 expired, failed, uncertain, db_bytes), written by the sweeper soon after 00:00 UTC, numbers only, kept indefinitely.
 `GET /v1/status` (public) -> `{ok, paused, db, version}`, HTTP 503 when the database does not answer. `KEYALA_BACKUP_DIR` (+ `KEYALA_BACKUP_KEEP`, default 7; `KEYALA_BACKUP_INTERVAL_SECS`, default 86400) writes `VACUUM INTO` backups in-process, counted from the newest file. Each deletion appends `deleted <user_id> <time>` (no email) to `deleted-accounts.log` beside the database for restore replay. See docs/ops/.
+
+### ElevenLabs TTS (vendor `elevenlabs`, app and agent grants)
+Design: `docs/vendors-plan.md` §3 and `docs/keyala-for-agents.md` §6.
+- `POST /v1/elevenlabs/text-to-speech/{voice_id}` (grant token as `Authorization: Bearer`). `voice_id`: 1-64 letters or
+  digits. Upstream `POST https://api.elevenlabs.io/v1/text-to-speech/{voice_id}?output_format=mp3_44100_128` with
+  `xi-api-key`; the output format is fixed by Keyala. The voice is frozen in the request's `endpoint`
+  (`/v1/elevenlabs/text-to-speech/{voice_id}`) and is part of the idempotency hash (voice + full body), so the same
+  `Idempotency-Key` with another voice or any other body field is 409 `idempotency_conflict`.
+- Body keys: `text` (required, 1-5,000 characters), `model_id` (required: `eleven_multilingual_v2`, `eleven_v3`
+  US$0.08 / 1K characters; `eleven_flash_v2_5` US$0.04), `voice_settings` (`stability`, `similarity_boost`, `style`
+  0-1, `use_speaker_boost` bool), `language_code`, `seed` (0-2^32-1). Anything else is 400 `unsupported_option`
+  (including `previous_text`, `next_text`, `output_format`).
+- A voice whose credit rate is not confirmed is 400 `cost_not_estimable`; the confirmed list is empty until gate G4.
+  All three models are **gated** until G4 (400 `model_not_allowed`). So outside mock mode no TTS call is sent yet.
+- Accounting: the request has `unit: "character"`, `est_qty` = characters of `text`, and on completion
+  `qty_method: "computed_from_input"`, `computed_usd` = characters x price. `actual_qty` and `actual_usd` stay null:
+  ElevenLabs reports no per-call usage and its plans deduct credits at unpublished rates. A completed TTS call counts
+  as an unmetered call in usage and statements; a separate computed line is the next step (vendors plan V2b).
+  Token requests have `unit: "token"`, `est_qty`/`actual_qty`/`qty_method`/`computed_usd` null.
+- Answer: 200 `{audio: {bytes, content_type, expires_at, download_url: "/v1/requests/{id}/audio"}}` (also in the
+  `response` of `GET /v1/requests/{id}` and the phone's request detail). The audio is read capped at 10 MB; larger, or
+  cut off, is `uncertain` (504), never retried, nothing stored. A repeat of the call never generates audio again: it
+  returns the same summary, and the download is 410 once the audio is gone.
+- Storage: at most 5 live audio results per user and 500 MB per server; beyond that a new TTS call is 429
+  `audio_storage_full` before anything is stored or sent.
+- Phone: `GET /v1/me/requests/{id}/audio` (session, owner only, READ) plays it. It never acks or deletes, so viewing on
+  the phone cannot remove audio an agent has not downloaded yet.
+- Coupons refuse `elevenlabs`; it is never OpenRouter-routed.
 
 ### xAI Grok (vendor `xai`, app and agent grants)
 Design: `docs/vendors-plan.md` §2.

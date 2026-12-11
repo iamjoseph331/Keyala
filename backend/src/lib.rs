@@ -347,7 +347,7 @@ pub type AppState = Arc<Inner>;
 
 pub use coupons::{process_outbox, reconcile_hold, sweep_coupons, MailMock, SentMail};
 pub use ops::snapshot_metrics;
-pub use proxy::{purge_expired_content, send_request, RETENTION_DAYS};
+pub use proxy::{purge_audio, purge_expired_content, send_request, RETENTION_DAYS};
 pub use usage_connections::sweep as sweep_usage_snapshots;
 
 pub async fn build_app(cfg: Config) -> Result<Router, Box<dyn std::error::Error>> {
@@ -516,6 +516,12 @@ pub fn router(state: AppState) -> Router {
         .route("/v1/openrouter/chat/completions", post(proxy::openrouter))
         .route("/v1/gemini/chat/completions", post(proxy::gemini))
         .route("/v1/xai/chat/completions", post(proxy::xai))
+        .route(
+            "/v1/elevenlabs/text-to-speech/{voice_id}",
+            post(proxy::elevenlabs_tts),
+        )
+        .route("/v1/requests/{id}/audio", get(proxy::grant_audio))
+        .route("/v1/requests/{id}/audio/ack", post(proxy::ack_audio))
         .route("/v1/requests/{id}", get(proxy::poll_request))
         .route("/v1/apps", post(create_app))
         .route("/v1/app", get(get_app))
@@ -684,6 +690,7 @@ pub fn router(state: AppState) -> Router {
         )
         .route("/v1/me/requests", get(list_requests))
         .route("/v1/me/requests/{id}", get(get_request))
+        .route("/v1/me/requests/{id}/audio", get(proxy::my_audio))
         .route("/v1/me/requests/{id}/approve", post(proxy::approve_request))
         .route("/v1/me/requests/{id}/deny", post(proxy::deny_request))
         .route("/v1/me/events", get(events))
@@ -1288,7 +1295,7 @@ macro_rules! key_label_sql {
 }
 
 pub const GRANT_SELECT: &str = concat!("SELECT g.id, g.user_id, g.app_id, g.vendor, COALESCE(g.billing_vendor, g.vendor) AS billing_vendor, g.mode, g.remaining_count, g.remaining_micro, g.alert_micro, g.expires_at, g.created_at, g.last_used_at, g.spent_micro, g.request_count, g.coupon_id, g.key_id, g.kind, g.client_label, g.revoked_at, ", key_label_sql!("gk"), " AS key_json, a.name AS app_name, a.homepage AS app_homepage, a.icon_url AS app_icon_url, ", coupon_json_sql!(), " AS coupon_json FROM grants g JOIN apps a ON a.id=g.app_id LEFT JOIN keys gk ON gk.id=g.key_id LEFT JOIN coupons c ON c.id=g.coupon_id LEFT JOIN coupon_batches b ON b.id=c.batch_id");
-pub const REQUEST_SELECT: &str = concat!("SELECT r.id, r.grant_id, r.user_id, r.app_id, r.vendor, COALESCE(r.billing_vendor, r.vendor) AS billing_vendor, r.upstream_model, r.model, r.endpoint, r.status, r.estimated_micro, r.actual_micro, r.reserved_micro, r.reserved_count, r.policy_gen, r.payload, r.response, r.http_status, r.purged, r.created_at, r.decided_at, r.completed_at, r.coupon_id, r.key_id, r.key_version, r.input_tokens, r.output_tokens, ", key_label_sql!("rk"), " AS key_json, a.name AS app_name, a.homepage AS app_homepage, a.icon_url AS app_icon_url, ", coupon_json_sql!(), " AS coupon_json, rg.kind AS grant_kind, rg.client_label AS client_label FROM requests r JOIN apps a ON a.id=r.app_id JOIN grants rg ON rg.id=r.grant_id LEFT JOIN keys rk ON rk.id=r.key_id LEFT JOIN coupons c ON c.id=r.coupon_id LEFT JOIN coupon_batches b ON b.id=c.batch_id");
+pub const REQUEST_SELECT: &str = concat!("SELECT r.id, r.grant_id, r.user_id, r.app_id, r.vendor, COALESCE(r.billing_vendor, r.vendor) AS billing_vendor, r.upstream_model, r.model, r.endpoint, r.status, r.estimated_micro, r.actual_micro, r.reserved_micro, r.reserved_count, r.policy_gen, r.payload, r.response, r.http_status, r.purged, r.created_at, r.decided_at, r.completed_at, r.coupon_id, r.key_id, r.key_version, r.input_tokens, r.output_tokens, r.unit, r.est_qty, r.actual_qty, r.qty_method, r.computed_micro, ", key_label_sql!("rk"), " AS key_json, a.name AS app_name, a.homepage AS app_homepage, a.icon_url AS app_icon_url, ", coupon_json_sql!(), " AS coupon_json, rg.kind AS grant_kind, rg.client_label AS client_label FROM requests r JOIN apps a ON a.id=r.app_id JOIN grants rg ON rg.id=r.grant_id LEFT JOIN keys rk ON rk.id=r.key_id LEFT JOIN coupons c ON c.id=r.coupon_id LEFT JOIN coupon_batches b ON b.id=c.batch_id");
 
 pub fn app_json(id: &str, name: &str, homepage: &Option<String>, icon: &Option<String>) -> Value {
     json!({"id": id, "name": name, "homepage": homepage, "icon_url": icon})
@@ -1380,6 +1387,13 @@ pub struct RequestRow {
     key_version: Option<i64>,
     input_tokens: Option<i64>,
     output_tokens: Option<i64>,
+    /// `token` or `character` (text-to-speech); what `est_qty` / `actual_qty` count
+    pub unit: String,
+    est_qty: Option<i64>,
+    actual_qty: Option<i64>,
+    qty_method: Option<String>,
+    /// price computed from the input (TTS), never presented as reported usage
+    computed_micro: Option<i64>,
     key_json: Option<String>,
     app_name: String,
     app_homepage: Option<String>,
@@ -1403,6 +1417,8 @@ impl RequestRow {
             "purged": self.purged != 0, "coupon": coupon_value(&self.coupon_json),
             "key_id": self.key_id, "key_version": self.key_version, "key": coupon_value(&self.key_json),
             "input_tokens": self.input_tokens, "output_tokens": self.output_tokens,
+            "unit": self.unit, "est_qty": self.est_qty, "actual_qty": self.actual_qty, "qty_method": self.qty_method,
+            "computed_usd": self.computed_micro.map(usd),
             "grant_kind": self.grant_kind, "client_label": self.client_label});
         if detail && self.purged != 0 {
             // content removed by the retention sweep; only metadata is left
