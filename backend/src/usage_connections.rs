@@ -169,10 +169,15 @@ async fn fetch(s: &AppState, mock: bool, vendor: &str, key: &str) -> Result<Vec<
 }
 
 /// The body of a provider answer, or None if it is longer than 64 KB or cannot be read.
-pub async fn read_capped(mut r: reqwest::Response) -> Option<Vec<u8>> {
+pub async fn read_capped(r: reqwest::Response) -> Option<Vec<u8>> {
+    read_capped_n(r, MAX_BODY).await
+}
+
+/// The whole body, or None if it is larger than `max` or the read fails part-way.
+pub async fn read_capped_n(mut r: reqwest::Response, max: usize) -> Option<Vec<u8>> {
     let mut body = Vec::new();
     while let Some(c) = r.chunk().await.ok()? {
-        if body.len() + c.len() > MAX_BODY {
+        if body.len() + c.len() > max {
             return None;
         }
         body.extend_from_slice(&c);

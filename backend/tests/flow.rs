@@ -8000,7 +8000,7 @@ async fn ask_once(t: &T, tok: &str, text: &str) -> Value {
 }
 
 #[tokio::test]
-async fn providers_registry_lists_exactly_the_five_vendors() {
+async fn providers_registry_lists_exactly_the_six_vendors() {
     let t = T::new().await;
     let r =
         t.c.get(format!("{}/v1/providers", t.base))
@@ -8036,10 +8036,10 @@ async fn providers_registry_lists_exactly_the_five_vendors() {
         v[2]["capabilities"].as_array().unwrap().last().unwrap(),
         "usage_connection"
     );
-    // usage-only: no proxy, routing or OAuth
+    // text-to-speech proxy (vendors plan V2), no routing or OAuth
     assert_eq!(
         v[3]["capabilities"],
-        json!(["key_check", "usage_connection"])
+        json!(["proxy", "key_check", "usage_connection"])
     );
     assert_eq!(v[0]["capabilities"], json!(["proxy", "key_check"]));
     assert!(
@@ -9931,7 +9931,7 @@ async fn a_new_key_never_binds_old_unbound_grants_and_usage_filters_are_validate
         me_get(
             &t,
             &t.sess,
-            &format!("/v1/me/usage?from={f}&to={to}&vendor=elevenlabs")
+            &format!("/v1/me/usage?from={f}&to={to}&vendor=nope")
         )
         .await
         .status(),
@@ -10475,7 +10475,7 @@ async fn disconnect_or_rotation_during_a_sync_cannot_resurrect_a_snapshot() {
 }
 
 #[tokio::test]
-async fn usage_connection_cap_retention_and_elevenlabs_is_usage_only() {
+async fn usage_connection_cap_retention_and_elevenlabs_key_rules() {
     let t = T::new().await;
     for i in 0..20 {
         let k = new_key(
@@ -10542,7 +10542,7 @@ async fn usage_connection_cap_retention_and_elevenlabs_is_usage_only() {
     );
     assert_eq!(snapshots(&t).await, 0);
 
-    // ElevenLabs: storable key shape, but no proxy, connect, enroll or usage filter
+    // ElevenLabs: storable key shape; since V2 it is a proxy vendor, so enroll and the usage filter accept it
     let r = t
         .user_post(
             "/v1/me/keys",
@@ -10552,20 +10552,20 @@ async fn usage_connection_cap_retention_and_elevenlabs_is_usage_only() {
     assert_eq!(r.status(), 400);
     let r = t.user_post("/v1/me/keys", json!({"vendor": "elevenlabs", "name": "x", "api_key": "sk_eleven_KEYALA_MOCK_INVALID"})).await;
     assert_eq!(r.status(), 400);
-    assert_eq!(
-        t.c.post(format!("{}/v1/enroll", t.base))
-            .json(&json!({"vendor": "elevenlabs"}))
-            .send()
-            .await
-            .unwrap()
-            .status(),
-        400
-    );
+    assert!(t
+        .c
+        .post(format!("{}/v1/enroll", t.base))
+        .json(&json!({"vendor": "elevenlabs"}))
+        .send()
+        .await
+        .unwrap()
+        .status()
+        .is_success());
     assert_eq!(
         t.user_get_raw("/v1/me/usage?from=2026-12-01&to=2026-12-02&vendor=elevenlabs")
             .await
             .status(),
-        400
+        200
     );
     assert_eq!(
         t.user_get_raw("/v1/me/usage?from=2026-12-01&to=2026-12-02&vendor=openai")
@@ -11654,5 +11654,193 @@ async fn gated_models_stay_closed_to_apps_despite_the_price_override() {
     assert_eq!(
         error_type(vendor_call(&t, "xai", &tok, body).await).await,
         "model_not_allowed"
+    );
+    // TTS: a voice without a confirmed credit rate cannot be priced, and the models are gated until G4
+    let (ct, n) = keyala_server::encrypt(
+        &[7u8; 32],
+        &keyala_server::key_aad(&uid, "elevenlabs", "key_e"),
+        "sk_eleven_TESTKEY1234",
+    );
+    sqlx::query("INSERT INTO keys (id,user_id,vendor,name,last4,ciphertext,nonce,created_at,updated_at,secret_updated_at) VALUES ('key_e',?,'elevenlabs','e','1234',?,?,'t','t','t')")
+        .bind(&uid).bind(ct).bind(n).execute(&t.state.db).await.unwrap();
+    let tok = t.grant("elevenlabs", json!({"mode": "trust"})).await;
+    let r = tts(
+        &t,
+        &tok,
+        "VOICE1",
+        None,
+        json!({"text": "hi", "model_id": "eleven_v3"}),
+    )
+    .await;
+    assert_eq!(error_type(r).await, "cost_not_estimable");
+}
+
+async fn tts(t: &T, tok: &str, voice: &str, idem: Option<&str>, body: Value) -> Response {
+    let mut r =
+        t.c.post(format!("{}/v1/elevenlabs/text-to-speech/{voice}", t.base))
+            .bearer_auth(tok)
+            .header("X-Keyala-Wait", "5");
+    if let Some(k) = idem {
+        r = r.header("Idempotency-Key", k);
+    }
+    r.json(&body).send().await.unwrap()
+}
+
+async fn tts_app(t: &T) -> String {
+    assert_eq!(
+        t.set_key("elevenlabs", "sk_eleven_TESTKEY0001")
+            .await
+            .status(),
+        201
+    );
+    t.grant("elevenlabs", json!({"mode": "trust"})).await
+}
+
+fn speak(text: &str) -> Value {
+    json!({"text": text, "model_id": "eleven_flash_v2_5", "voice_settings": {"stability": 0.5}})
+}
+
+#[tokio::test]
+async fn tts_audio_is_delivered_played_acked_and_never_regenerated() {
+    let t = T::new().await;
+    let tok = tts_app(&t).await;
+    let r = tts(&t, &tok, "VOICE1", Some("k1"), speak("héllo there")).await;
+    assert_eq!(r.status(), 200);
+    let id = r.headers()["x-keyala-request-id"]
+        .to_str()
+        .unwrap()
+        .to_string();
+    let v = json_of(r).await;
+    let url = v["audio"]["download_url"].as_str().unwrap().to_string();
+    assert_eq!(url, format!("/v1/requests/{id}/audio"));
+    assert_eq!(v["audio"]["content_type"], "audio/mpeg");
+    // the reviewed voice went to the fixed host, with the fixed output format
+    let get = |tok: String| {
+        let c = t.c.clone();
+        let u = format!("{}{url}", t.base);
+        async move { c.get(u).bearer_auth(tok).send().await.unwrap() }
+    };
+    let r = get(tok.clone()).await;
+    assert_eq!(r.status(), 200);
+    assert_eq!(r.headers()["content-type"], "audio/mpeg");
+    let audio = r.bytes().await.unwrap();
+    assert_eq!(
+        &audio[..],
+        b"ID3 keyala mock audio https://api.elevenlabs.io/v1/text-to-speech/VOICE1?output_format=mp3_44100_128"
+    );
+    // computed from 11 input characters at US$0.04/1K, never presented as reported usage
+    let req = t.user_get(&format!("/v1/me/requests/{id}")).await;
+    assert_eq!(
+        (
+            &req["unit"],
+            &req["est_qty"],
+            &req["actual_qty"],
+            &req["qty_method"],
+            &req["actual_usd"]
+        ),
+        (
+            &json!("character"),
+            &json!(11),
+            &Value::Null,
+            &json!("computed_from_input"),
+            &Value::Null
+        )
+    );
+    assert_eq!(req["computed_usd"], req["estimated_usd"]);
+    assert_eq!(req["endpoint"], "/v1/elevenlabs/text-to-speech/VOICE1");
+    // the phone plays it without deleting it
+    let me = format!("/v1/me/requests/{id}/audio");
+    assert_eq!(t.user_get_raw(&me).await.status(), 200);
+    assert_eq!(get(tok.clone()).await.status(), 200);
+    // same key and body to another voice is another request: conflict, nothing sent
+    let r = tts(&t, &tok, "VOICE2", Some("k1"), speak("héllo there")).await;
+    assert_eq!(r.status(), 409);
+    // same voice, same key, other settings: conflict too
+    let mut other = speak("héllo there");
+    other["voice_settings"]["stability"] = json!(0.6);
+    assert_eq!(
+        tts(&t, &tok, "VOICE1", Some("k1"), other).await.status(),
+        409
+    );
+    // the grant acks: gone for everyone, 410, and a repeat of the call returns the old result, not new audio
+    let ack = |tok: String| {
+        let c = t.c.clone();
+        let u = format!("{}{url}/ack", t.base);
+        async move { json_of(c.post(u).bearer_auth(tok).send().await.unwrap()).await }
+    };
+    assert_eq!(ack(tok.clone()).await["deleted"], true);
+    assert_eq!(ack(tok.clone()).await["deleted"], false);
+    let r = get(tok.clone()).await;
+    assert_eq!(
+        (r.status().as_u16(), error_type(r).await),
+        (410, json!("audio_expired"))
+    );
+    assert_eq!(t.user_get_raw(&me).await.status(), 410);
+    let r = tts(&t, &tok, "VOICE1", Some("k1"), speak("héllo there")).await;
+    assert_eq!(json_of(r).await["audio"]["download_url"], url);
+    let n: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM requests WHERE vendor='elevenlabs'")
+        .fetch_one(&t.state.db)
+        .await
+        .unwrap();
+    assert_eq!(n, 1);
+    // another grant cannot read or ack it
+    let other = t.grant("openai", json!({"mode": "trust"})).await;
+    assert_eq!(get(other.clone()).await.status(), 404);
+}
+
+#[tokio::test]
+async fn tts_audio_expires_is_capped_and_a_cut_read_is_uncertain() {
+    let t = T::new().await;
+    let tok = tts_app(&t).await;
+    // a cut-off or oversized answer: the provider may have billed it, so uncertain, never retried, no audio
+    let r = tts(&t, &tok, "VOICE1", None, speak("KEYALA_MOCK_CUT")).await;
+    assert_eq!(r.status(), 504);
+    // five live audio results per user, then 429 before anything is stored or sent
+    let mut ids = vec![];
+    for i in 0..5 {
+        let r = tts(&t, &tok, "VOICE1", None, speak(&format!("line {i}"))).await;
+        assert_eq!(r.status(), 200);
+        ids.push(
+            r.headers()["x-keyala-request-id"]
+                .to_str()
+                .unwrap()
+                .to_string(),
+        );
+    }
+    let r = tts(&t, &tok, "VOICE1", None, speak("one more")).await;
+    assert_eq!(
+        (r.status().as_u16(), error_type(r).await),
+        (429, json!("audio_storage_full"))
+    );
+    // past 24 h: unreadable at once (410), then removed by the sweeper's purge
+    sqlx::query("UPDATE request_audio SET expires_at='2000-01-01T00:00:00.000Z'")
+        .execute(&t.state.db)
+        .await
+        .unwrap();
+    let r =
+        t.c.get(format!("{}/v1/requests/{}/audio", t.base, ids[0]))
+            .bearer_auth(&tok)
+            .send()
+            .await
+            .unwrap();
+    assert_eq!(r.status(), 410);
+    assert_eq!(keyala_server::purge_audio(&t.state).await.unwrap(), 5);
+    assert_eq!(
+        tts(&t, &tok, "VOICE1", None, speak("room again"))
+            .await
+            .status(),
+        200
+    );
+    // TTS-only options and limits
+    for b in [
+        json!({"text": "hi", "model_id": "eleven_v3", "output_format": "pcm_44100"}),
+        json!({"text": "hi", "model_id": "eleven_v3", "previous_text": "x"}),
+        json!({"text": "hi"}),
+    ] {
+        assert_eq!(tts(&t, &tok, "VOICE1", None, b).await.status(), 400);
+    }
+    assert_eq!(
+        tts(&t, &tok, "bad.voice", None, speak("hi")).await.status(),
+        400
     );
 }

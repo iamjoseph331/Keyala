@@ -139,7 +139,121 @@ pub static MODELS: &[Model] = &[
         gated: true,
         ..m("xai", "grok-4.20-0309-non-reasoning", 1_250_000, 2_500_000)
     },
+    // ElevenLabs text-to-speech, priced per input character: `in_price` is micro-USD per million characters and
+    // `out_price` is 0, so `cost(chars, in_price)` is the call's price. API prices from docs/keyala-for-agents.md §6
+    // (US$0.08 / 1K characters for Multilingual v2 and v3, US$0.04 for Flash), checked 2026-12-06. A subscription
+    // plan deducts credits at a rate ElevenLabs does not publish, so this is "computed from input", never reported.
+    // `gated` until gate G4 relates characters to what is deducted (docs/vendors-plan.md §3).
+    Model {
+        gated: true,
+        ..m("elevenlabs", "eleven_multilingual_v2", 80_000_000, 0)
+    },
+    Model {
+        gated: true,
+        ..m("elevenlabs", "eleven_v3", 80_000_000, 0)
+    },
+    Model {
+        gated: true,
+        ..m("elevenlabs", "eleven_flash_v2_5", 40_000_000, 0)
+    },
 ];
+
+/// Characters per TTS call: the smallest model limit (eleven_v3), and a length a phone can still be read in full.
+pub const TTS_MAX_CHARS: usize = 5_000;
+/// Voices whose credit rate is confirmed (gate G4). Some shared voices deduct at a multiple; an unlisted voice is
+/// 400 `cost_not_estimable` outside mock mode. Empty until G4.
+pub const TTS_VOICES: &[&str] = &[];
+
+/// `POST /v1/elevenlabs/text-to-speech/{voice_id}`: the body as sent upstream, priced from its characters.
+pub fn validate_tts(body: &mut Value, allow_unpriced: bool) -> Result<Checked, ApiError> {
+    let obj = body
+        .as_object_mut()
+        .ok_or_else(|| api(400, "invalid_request", "body must be a JSON object"))?;
+    // previous_text / next_text: whether they are billed is not documented. output_format is fixed by Keyala.
+    const KEYS: &[&str] = &[
+        "text",
+        "model_id",
+        "voice_settings",
+        "language_code",
+        "seed",
+    ];
+    if let Some(k) = obj.keys().find(|k| !KEYS.contains(&k.as_str())) {
+        return Err(unsupported_opt(k));
+    }
+    let chars = match obj.get("text").and_then(Value::as_str) {
+        Some(t) if !t.trim().is_empty() => t.chars().count(),
+        _ => {
+            return Err(api(
+                400,
+                "invalid_request",
+                "text must be a non-empty string",
+            ))
+        }
+    };
+    if chars > TTS_MAX_CHARS {
+        return Err(api(
+            400,
+            "input_too_large",
+            format!("text is limited to {TTS_MAX_CHARS} characters"),
+        ));
+    }
+    let name = obj.get("model_id").and_then(Value::as_str).unwrap_or("");
+    let model = lookup("elevenlabs", name).ok_or_else(|| {
+        api(
+            400,
+            "model_not_allowed",
+            format!("model_id '{name}' is not allowed for elevenlabs (it is required)"),
+        )
+    })?;
+    if !model.verified && !allow_unpriced {
+        return Err(api(
+            400,
+            "model_not_priced",
+            format!("prices for '{name}' are not verified on this server"),
+        ));
+    }
+    if let Some(vs) = obj.get("voice_settings") {
+        let o = vs
+            .as_object()
+            .ok_or_else(|| unsupported_opt("voice_settings"))?;
+        for (k, v) in o {
+            let ok = match k.as_str() {
+                "stability" | "similarity_boost" | "style" => {
+                    v.as_f64().is_some_and(|x| (0.0..=1.0).contains(&x))
+                }
+                "use_speaker_boost" => v.is_boolean(),
+                _ => false,
+            };
+            if !ok {
+                return Err(unsupported_opt(&format!("voice_settings.{k}")));
+            }
+        }
+    }
+    if let Some(l) = obj.get("language_code") {
+        if !l.as_str().is_some_and(|l| {
+            (2..=8).contains(&l.len()) && l.bytes().all(|b| b.is_ascii_alphabetic() || b == b'-')
+        }) {
+            return Err(unsupported_opt("language_code"));
+        }
+    }
+    if let Some(sd) = obj.get("seed") {
+        if !sd.as_u64().is_some_and(|x| x <= u32::MAX as u64) {
+            return Err(unsupported_opt("seed"));
+        }
+    }
+    let chars = chars as i64;
+    Ok(Checked {
+        model,
+        estimate_micro: cost(chars, model.in_price),
+        in_tokens: chars,
+        max_tokens: 0,
+    })
+}
+
+/// A path voice id: ElevenLabs ids are short alphanumeric strings; anything else never reaches a URL.
+pub fn voice_ok(v: &str) -> bool {
+    (1..=64).contains(&v.len()) && v.bytes().all(|b| b.is_ascii_alphanumeric())
+}
 
 /// OpenRouter, Gemini (its OpenAI-compatible endpoint) and xAI speak the OpenAI chat-completions shape.
 pub fn openai_shape(vendor: &str) -> bool {
@@ -485,6 +599,28 @@ pub fn actual_cost(vendor: &str, model: &Model, resp: &Value) -> Option<i64> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn tts_is_priced_per_character_and_strict() {
+        let mut b = serde_json::json!({"text": "héllo", "model_id": "eleven_flash_v2_5"});
+        let c = validate_tts(&mut b, false).unwrap();
+        assert_eq!((c.in_tokens, c.estimate_micro), (5, 200)); // 5 chars x US$0.04/1K
+        let long = "a".repeat(TTS_MAX_CHARS + 1);
+        for bad in [
+            serde_json::json!({"text": "hi"}),
+            serde_json::json!({"text": "", "model_id": "eleven_v3"}),
+            serde_json::json!({"text": long, "model_id": "eleven_v3"}),
+            serde_json::json!({"text": "hi", "model_id": "eleven_v3", "previous_text": "x"}),
+            serde_json::json!({"text": "hi", "model_id": "eleven_v3", "output_format": "pcm_44100"}),
+            serde_json::json!({"text": "hi", "model_id": "eleven_v3", "voice_settings": {"speed": 2}}),
+            serde_json::json!({"text": "hi", "model_id": "eleven_v3", "voice_settings": {"stability": 3}}),
+            serde_json::json!({"text": "hi", "model_id": "eleven_v3", "seed": -1}),
+        ] {
+            assert!(validate_tts(&mut bad.clone(), false).is_err(), "{bad}");
+        }
+        assert!(voice_ok("21m00Tcm4TlvDq8ikWAM"));
+        assert!(!voice_ok("../x") && !voice_ok("a?b") && !voice_ok(""));
+    }
 
     /// Every direct model must map to an existing, verified OpenRouter entry; anything else maps to nothing (fail closed).
     #[test]
