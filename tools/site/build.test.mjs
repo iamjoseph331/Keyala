@@ -42,6 +42,11 @@ test('every locale has static content, matching metadata and reciprocal language
     if(NOINDEX_PAGES.includes(page)) assert.equal(meta(doc,'robots'),'noindex');
     else assert.equal(all(doc,n=>n.tagName==='meta' && attr(n,'name')==='robots' && attr(n,'content').includes('noindex')).length,0);
     assert.equal(all(doc,n=>n.tagName==='a' && attr(n,'data-language-link')!==undefined).length,3);
+    if(page==='home') {
+      assert.equal(text(one(doc, n=>n.tagName==='h1')), 'Your Key, Your Call');
+      assert.equal(title, 'Keyala — Your Key, Your Call');
+      one(doc, n=>attr(n,'id')==='your-usage');
+    }
     if(page==='docs') {
       assert.equal(all(doc,n=>n.tagName==='h2').length,9);
       assert.equal(all(doc,n=>n.tagName==='pre').length,17);
@@ -126,7 +131,7 @@ urls=root.findall('s:url',ns)
 locs=[u.find('s:loc',ns).text for u in urls]
 assert len(locs)==len(set(locs))
 posts=list(Path(${JSON.stringify(path.join(ROOT,'site/news/posts'))}).glob("*.md"))
-assert len(locs)==15+len(posts), locs
+assert len(locs)==${(PAGES.length - NOINDEX_PAGES.length) * LANGS.length}+len(posts), locs
 for u in urls:
  loc=u.find('s:loc',ns).text
  assert not any('/'+p+'/' in loc for p in ['privacy','support','testflight','review','tutorials','developers'])
@@ -199,4 +204,47 @@ test('search favicon assets and site name are available to crawlers', () => {
     else assert.equal(data.length,0);
   }
   assert(fs.readFileSync(path.join(out,'robots.txt'),'utf8').includes('Allow: /'));
+});
+
+
+test('KFA offers a static agent brief and makes release limits visible in every locale', () => {
+  const brief = fs.readFileSync(path.join(out, 'agents/keyala-for-agents.md'), 'utf8');
+  assert(brief.includes('not enabled on the public production service'));
+  assert(brief.includes('Idempotency-Key'));
+  assert(brief.includes('Do not automatically retry uncertain calls'));
+  for (const lang of LANGS) {
+    const doc = read(route('agents', lang));
+    const article = one(doc, n => n.tagName === 'article');
+    assert.equal(attr(article, 'lang'), lang);
+    one(article, n => n.tagName === 'h1');
+    one(article, n => attr(n, 'class') === 'availability');
+    assert(all(article, n => n.tagName === 'a' && attr(n, 'href') === '/agents/keyala-for-agents.md').length >= 2);
+    assert.equal(all(article, n => n.tagName === 'li').length, 4);
+    assert(!all(article, n => n.tagName === 'script').length);
+    one(read(route('home', lang)), n => n.tagName === 'a' && attr(n, 'href') === route('agents', lang));
+  }
+});
+
+test('homepage statistics captures stay visible, localized and linked to full-size demo images', () => {
+  for (const lang of LANGS) {
+    const doc = read(route('home', lang));
+    const personal = one(doc, n => attr(n, 'class') === 'usage-showcase');
+    const developer = one(doc, n => attr(n, 'class') === 'developer-report-showcase');
+    assert.equal(all(personal, n => n.tagName === 'img').length, 2);
+    assert.equal(all(developer, n => n.tagName === 'img').length, 1);
+    for (const section of [personal, developer]) for (const img of all(section, n => n.tagName === 'img')) {
+      assert(attr(img, 'alt').length > 30);
+      assert.equal(attr(img, 'loading'), 'lazy');
+      assert.equal(attr(img.parentNode, 'href'), attr(img, 'src'));
+      assert(fs.existsSync(path.join(out, attr(img, 'src'))));
+    }
+    const note = text(one(doc, n => attr(n, 'id') === 'usage-demo-note'));
+    assert(note.includes({en:'demo', 'zh-Hant':'demo', ja:'デモ'}[lang]));
+    assert(text(developer).includes({en:'not provider invoices', 'zh-Hant':'不是供應商帳單', ja:'請求書ではありません'}[lang]));
+    const ordered = all(doc, n => ['value-summary', 'film', 'dsteps', 'developer-report-showcase'].some(c => attr(n, 'class')?.split(' ').includes(c)));
+    assert.deepEqual(ordered.map(n => attr(n,'class')), ['value-summary', 'film', 'dsteps', 'developer-report-showcase']);
+    for (const section of [personal, developer]) for (const link of all(section, n => n.tagName === 'a')) {
+      assert.equal(attr(link, 'title'), {en:'Open the full-size demo screenshot', 'zh-Hant':'開啟 demo 截圖原尺寸', ja:'デモ画像を元のサイズで開く'}[lang]);
+    }
+  }
 });

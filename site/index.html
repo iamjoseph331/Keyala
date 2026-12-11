@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Keyala — Use AI Apps Without Sharing Your API Key</title>
+<title>Keyala — Your Key, Your Call</title>
 <meta name="description" content="Use AI apps without giving them your API key. Keyala handles approved requests through its server, with iPhone approvals, spending limits, and usage receipts.">
 <meta property="og:title" content="Keyala — Use AI Apps Without Sharing Your API Key">
 <meta property="og:description" content="Use AI apps without giving them your API key. Keyala handles approved requests through its server, with iPhone approvals, spending limits, and usage receipts.">
@@ -25,10 +25,35 @@
 <script>
 window.KEYALA_STRINGS = {
 "en": {
-  "_title": "Keyala — Use AI Apps Without Sharing Your API Key",
-  "hero.tag": "Free beta · open source",
-  "hero.h1": "Use AI apps without sharing your API key.",
-  "hero.lead": "Your API key stays out of connected apps. Keyala forwards requests through its server under your rules: review prompts and estimated costs on iPhone, set limits, and keep a receipt.",
+  "stats.open": "Open the full-size demo screenshot",
+  "stats.badge": "Demo data",
+  "stats.trend.h": "How is my API spend changing?",
+  "stats.trend.p": "Follow 30 days of calculated costs, grouped by provider. See the pattern behind the total.",
+  "stats.detail.h": "What did I use on this day?",
+  "stats.detail.p": "Inspect a selected day’s reported input and output tokens. The total at the top covers the full 30-day period; the dated rows show that day.",
+  "stats.trend.alt": "Demo Keyala iPhone usage screen showing a 30-day cost chart by provider.",
+  "stats.detail.alt": "Demo Keyala iPhone usage table showing one day’s reported input and output tokens by provider.",
+  "stats.demo": "English demo screens with fictional data. No real provider charge. Select a screen to view it at full size.",
+  "stats.dev.h": "Which models get used? When is it used?",
+  "stats.dev.p": "Your app report brings together daily requests, model costs, countries and usage times. See aggregate activity without exposing users’ prompts.",
+  "stats.dev.alt": "Paperplane demo developer report with daily requests, model costs, countries and usage heatmap.",
+  "stats.dev.caption": "English web console demo. Fictional app and usage; no real provider charge. Covers calls through Keyala only. Costs are calculated from reported usage, not provider invoices. Select the report to view it at full size.",
+
+  "value.link": "Open the web console →",
+  "value.note": "Usage shown here covers calls through Keyala. Costs are calculated from reported usage, not the provider’s invoice.",
+  "value.h": "More than a key. A clearer view of your AI usage.",
+  "value.3p": "Set limits for connected apps and revoke access when you choose.",
+  "value.3h": "Stay in control",
+  "value.2p": "Follow your usage over time, with costs and token counts from recorded calls.",
+  "value.2h": "See where it goes",
+  "value.1p": "Review the prompt and estimated cost before you approve.",
+  "value.1h": "Decide what runs",
+  "hero.stats": "See your usage and costs ↓",
+  "hero.subhead": "Use AI apps without sharing your API key.",
+  "_title": "Keyala — Your Key, Your Call",
+  "hero.tag": "Free beta / Open source",
+  "hero.h1": "Your Key, Your Call",
+  "hero.lead": "Approve what runs. See where your API spend goes. Keep your key out of connected apps, review prompts and estimated costs on your phone, and track usage over time.",
   "beta": "Apply for the TestFlight beta",
   "beta.url": "https://docs.google.com/forms/d/e/1FAIpQLSddMRVhjBQLox1MpTvwVm9EW3-hT8ZfHLHZLMSJdGFO6qSLZA/viewform",
   "hero.dev": "I build AI apps →",
@@ -78,9 +103,9 @@ window.KEYALA_STRINGS = {
   "now.rp": "Approve calls on iPhone · OpenAI, Anthropic, OpenRouter · ask, count, budget or trust · full history and receipts · revoke anytime · web console · open source and self-hostable",
   "now.nh": "Coming along",
   "now.np": "Open TestFlight · <em>exploring</em>: coupons so builders can cover your first try",
-  "end.h": "Fair for people who use it. Fair for people who build it.",
-  "end.p": "An experimental, open-source project. We are honest about our limits.",
-  'nav.dev': 'Developers', 'nav.users': 'Users', 'nav.news': 'News', 'nav.console': 'Console', 'nav.ex': 'Examples',
+  "end.h": "Your Key, Your Call",
+  "end.p": "Use AI apps without sharing your API key. Approve, understand and control your usage.",
+  'nav.agents': 'For Agents', 'nav.dev': 'Developers', 'nav.users': 'Users', 'nav.news': 'News', 'nav.console': 'Console', 'nav.ex': 'Examples',
   'dev.link': 'Read the developer docs',
   "dev.reg": "Register your app (step by step)",
   "reg.h": "Register your app",
@@ -124,10 +149,35 @@ window.KEYALA_STRINGS = {
   'ft.priv': 'Privacy', 'ft.sup': 'Support', 'ft.by': 'Experimental personal project by Joseph Chen'
 },
 "zh-Hant": {
-  "_title": "Keyala — 使用 AI 應用，不必交出 API 金鑰",
-  "hero.tag": "免費測試版 · 開放原始碼",
-  "hero.h1": "使用 AI 應用，不必交出 API 金鑰。",
-  "hero.lead": "第三方應用拿不到你的 API 金鑰。Keyala 伺服器依照你的規則轉送請求：在 iPhone 預覽提示詞與預估費用、設定用量上限，並保留使用收據。",
+  "stats.open": "開啟 demo 截圖原尺寸",
+  "stats.badge": "Demo 虛構資料",
+  "stats.trend.h": "最近 API 費用怎麼變化？",
+  "stats.trend.p": "按供應商查看 30 天的費用趨勢，看見總數背後的變化。",
+  "stats.detail.h": "這一天到底用了多少？",
+  "stats.detail.p": "查看指定日期回報的輸入與輸出 token 數。頂端總數涵蓋完整 30 天，下方有日期的明細才是當日用量。",
+  "stats.trend.alt": "Keyala iPhone demo 用量頁，按供應商呈現 30 天費用趨勢圖。",
+  "stats.detail.alt": "Keyala iPhone demo 用量表，按供應商顯示單日回報的輸入與輸出 token 數。",
+  "stats.demo": "英文 demo 畫面，使用虛構資料，沒有實際供應商費用。點選畫面可看原尺寸。",
+  "stats.dev.h": "大家用哪些模型？什麼時候被使用？",
+  "stats.dev.p": "App 報表整理每日請求、模型費用、國家與使用時段。看懂整體使用情況，不必接觸使用者的提示詞。",
+  "stats.dev.alt": "Paperplane demo 開發者報表，包含每日請求、模型費用、國家與使用時段熱圖。",
+  "stats.dev.caption": "英文網頁控制台 demo。App 與用量皆為虛構，沒有實際供應商費用。僅涵蓋經過 Keyala 的呼叫；費用依回報用量計算，不是供應商帳單。點選報表可看原尺寸。",
+
+  "value.link": "開啟網頁控制台 →",
+  "value.note": "此處用量涵蓋經過 Keyala 的呼叫。費用依供應商回報用量計算，不是供應商帳單。",
+  "value.h": "除了管理金鑰，也看懂自己的 AI 用量。",
+  "value.3p": "為已連結的應用設定限制，需要時撤銷存取權。",
+  "value.3h": "隨時調整授權",
+  "value.2p": "從已記錄的呼叫查看用量趨勢、費用與 token 數。",
+  "value.2h": "看懂費用花在哪裡",
+  "value.1p": "批准前，先看完整提示詞與預估費用。",
+  "value.1h": "決定要執行什麼",
+  "hero.stats": "看看用量與費用能告訴你什麼 ↓",
+  "hero.subhead": "用自己的金鑰，決定每一次呼叫。",
+  "_title": "Keyala — Your Key, Your Call",
+  "hero.tag": "免費測試版 / 開放原始碼",
+  "hero.h1": "Your Key, Your Call",
+  "hero.lead": "決定哪些請求可以執行，也看懂 API 費用花在哪裡。應用拿不到你的金鑰；你在手機審閱提示詞與預估費用，並追蹤日常用量。",
   "beta": "申請加入 TestFlight 測試",
   "beta.url": "https://docs.google.com/forms/d/e/1FAIpQLScZ6H3MQPmWKsn67xAm0i98mfkRwOAguFTYtPIQwpgvSNqANw/viewform",
   "hero.dev": "我開發 AI 應用 →",
@@ -177,9 +227,9 @@ window.KEYALA_STRINGS = {
   "now.rp": "在 iPhone 上核准呼叫 · OpenAI、Anthropic、OpenRouter · 每次詢問、限定次數、預算或信任 · 完整紀錄與收據 · 隨時撤銷 · 網頁控制台 · 開放原始碼，可自行架設",
   "now.nh": "正在進行",
   "now.np": "公開 TestFlight · <em>探索中</em>：讓開發者替你負擔第一次試用的 Coupon",
-  "end.h": "對使用的人公平，對開發的人也公平。",
-  "end.p": "實驗性的開源專案。我們也坦白說明自己的限制。",
-  'nav.dev': '開發者', 'nav.users': '使用者', 'nav.news': '消息', 'nav.console': '控制台', 'nav.ex': '範例',
+  "end.h": "Your Key, Your Call",
+  "end.p": "用自己的金鑰，決定每一次呼叫。批准請求、看懂用量、掌握授權。",
+  'nav.agents': '給 Agents', 'nav.dev': '開發者', 'nav.users': '使用者', 'nav.news': '消息', 'nav.console': '控制台', 'nav.ex': '範例',
   'dev.link': '閱讀開發者文件',
   "dev.reg": "登錄你的應用程式（逐步說明）",
   "reg.h": "登錄你的應用程式",
@@ -223,10 +273,35 @@ window.KEYALA_STRINGS = {
   'ft.priv': '隱私權', 'ft.sup': '支援', 'ft.by': 'Joseph Chen 的實驗性個人專案'
 },
 "ja": {
-  "_title": "Keyala — API キーをアプリに渡さず AI を使う",
-  "hero.tag": "無料ベータ · オープンソース",
-  "hero.h1": "API キーをアプリに渡さず、AI を使う。",
-  "hero.lead": "接続先のアプリに API キーは渡りません。Keyala サーバーが設定したルールに従って転送します。iPhone でプロンプトと概算費用を確認し、利用上限を設定して、利用明細を残せます。",
+  "stats.open": "デモ画像を元のサイズで開く",
+  "stats.badge": "デモ用の架空データ",
+  "stats.trend.h": "APIの費用はどう変わっている？",
+  "stats.trend.p": "30日間の費用の推移をプロバイダー別に確認。合計額の内訳を把握できます。",
+  "stats.detail.h": "この日はどれだけ使った？",
+  "stats.detail.p": "選んだ日の報告済み入力・出力トークン数を確認。上部の合計は30日間全体の値で、日付付きの明細がその日の利用量です。",
+  "stats.trend.alt": "KeyalaのiPhoneデモ画面。プロバイダー別の30日間の費用グラフ。",
+  "stats.detail.alt": "KeyalaのiPhoneデモ利用表。選んだ日の報告済み入力・出力トークン数をプロバイダー別に表示。",
+  "stats.demo": "英語のデモ画面です。架空のデータを使用し、実際の課金はありません。画像を選ぶと元のサイズで表示します。",
+  "stats.dev.h": "どのモデルが、いつ使われている？",
+  "stats.dev.p": "アプリのレポートで、毎日のリクエスト、モデル別費用、国、利用時間帯を確認。ユーザーのプロンプトを見ずに、全体の利用状況を把握できます。",
+  "stats.dev.alt": "架空のPaperplaneアプリの開発者レポート。日別リクエスト、モデル別費用、国、時間帯のヒートマップ。",
+  "stats.dev.caption": "英語のWebコンソールのデモです。アプリと利用量は架空で、実際の課金はありません。対象はKeyalaを通した呼び出しのみ。費用は報告された利用量からの計算値で、プロバイダーの請求書ではありません。画像を選ぶと元のサイズで表示します。",
+
+  "value.link": "Webコンソールを開く →",
+  "value.note": "対象はKeyalaを通した呼び出しです。費用は報告された利用量からの計算値で、プロバイダーの請求書ではありません。",
+  "value.h": "キーの管理から、AIの利用状況の把握まで。",
+  "value.3p": "接続したアプリに上限を設定し、必要なときにアクセスを取り消せます。",
+  "value.3h": "許可を管理する",
+  "value.2p": "記録された呼び出しから、利用の推移、費用、トークン数を確認。",
+  "value.2h": "費用の内訳がわかる",
+  "value.1p": "許可する前に、プロンプト全文と見積額を確認。",
+  "value.1h": "実行する内容を決める",
+  "hero.stats": "利用状況と費用を見る ↓",
+  "hero.subhead": "あなたのAPIキー。使い方は、あなたが決める。",
+  "_title": "Keyala — Your Key, Your Call",
+  "hero.tag": "無料ベータ / オープンソース",
+  "hero.h1": "Your Key, Your Call",
+  "hero.lead": "実行する内容を決め、APIの費用が何に使われたかを確認できます。キーをアプリに渡さず、スマートフォンでプロンプトと見積額を確認し、日々の利用状況を把握できます。",
   "beta": "TestFlight テストに申し込む",
   "beta.url": "https://docs.google.com/forms/d/e/1FAIpQLScOsjVCVL7aF0uxFCZnQ1nd2Da1DHQhVUQ3o6Ze7bTOvLDuew/viewform",
   "hero.dev": "AIアプリを作る →",
@@ -276,9 +351,9 @@ window.KEYALA_STRINGS = {
   "now.rp": "iPhoneで呼び出しを承認 · OpenAI、Anthropic、OpenRouter · 毎回確認、回数、予算、信頼 · 履歴とレシート · いつでも取り消し · Webコンソール · オープンソース、セルフホスト可",
   "now.nh": "準備中",
   "now.np": "公開TestFlight · <em>検討中</em>：開発者が最初のお試し分を負担できるクーポン",
-  "end.h": "使う人にも、作る人にも、フェアに。",
-  "end.p": "実験的なオープンソースプロジェクトです。私たちは限界も正直にお伝えします。",
-  'nav.dev': '開発者', 'nav.users': 'ユーザー', 'nav.news': 'ニュース', 'nav.console': 'コンソール', 'nav.ex': 'サンプル',
+  "end.h": "Your Key, Your Call",
+  "end.p": "あなたのAPIキー。使い方は、あなたが決める。許可、利用状況、アクセスを自分の手で管理。",
+  'nav.agents': 'エージェント向け', 'nav.dev': '開発者', 'nav.users': 'ユーザー', 'nav.news': 'ニュース', 'nav.console': 'コンソール', 'nav.ex': 'サンプル',
   'dev.link': '開発者ドキュメントを読む',
   "dev.reg": "アプリを登録する（手順）",
   "reg.h": "アプリを登録する",
@@ -326,17 +401,18 @@ window.KEYALA_STRINGS = {
 </head>
 <body>
 <a class="skip" href="#main">Skip to content</a>
-<header class="nav"><div class="wrap"><a class="brand" href="./"><img src="brand/koala.svg" alt=""> Keyala</a><a class="link" href="guide/" data-i18n="nav.users">Users</a><a class="link" href="docs/" data-i18n="nav.dev">Developers</a><a class="link" href="examples/" data-i18n="nav.ex">Examples</a><a class="link" href="news/" data-i18n="nav.news">News</a><a class="link" href="https://app.keyala.io/console" data-i18n="nav.console">Console</a><select id="language" aria-label="Language"><option value="en">English</option><option value="zh-Hant">繁體中文</option><option value="ja">日本語</option></select></div></header>
+<header class="nav"><div class="wrap"><a class="brand" href="./"><img src="brand/koala.svg" alt=""> Keyala</a><a class="link" href="guide/" data-i18n="nav.users">Users</a><a class="link" href="docs/" data-i18n="nav.dev">Developers</a><a class="link" href="agents/" data-i18n="nav.agents">For Agents</a><a class="link" href="examples/" data-i18n="nav.ex">Examples</a><a class="link" href="news/" data-i18n="nav.news">News</a><a class="link" href="https://app.keyala.io/console" data-i18n="nav.console">Console</a><select id="language" aria-label="Language"><option value="en">English</option><option value="zh-Hant">繁體中文</option><option value="ja">日本語</option></select></div></header>
 <main id="main">
 
 <section class="hero"><div class="wrap">
   <div>
-    <span class="pill" data-i18n="hero.tag">Free beta · open source</span>
-    <h1 data-i18n="hero.h1">Use AI apps without sharing your API key.</h1>
-    <p class="lead" data-i18n="hero.lead">Your API key stays out of connected apps. Keyala forwards requests through its server under your rules: review prompts and estimated costs on iPhone, set limits, and keep a receipt.</p>
+    <span class="pill" data-i18n="hero.tag">Free beta / Open source</span>
+    <h1 data-i18n="hero.h1">Your Key, Your Call</h1>
+    <p class="hero-subhead" data-i18n="hero.subhead">Use AI apps without sharing your API key.</p>
+    <p class="lead" data-i18n="hero.lead">Approve what runs. See where your API spend goes. Keep your key out of connected apps, review prompts and estimated costs on your phone, and track usage over time.</p>
     <div class="cta">
       <a class="beta" data-i18n-href="beta.url" href="https://docs.google.com/forms/d/e/1FAIpQLSddMRVhjBQLox1MpTvwVm9EW3-hT8ZfHLHZLMSJdGFO6qSLZA/viewform"><span class="plane"><svg viewBox="0 0 64 64" aria-hidden="true"><path d="M3 38 61 14 38 56 29 43Z" fill="#fff" stroke="#1B2620" stroke-width="2.5" stroke-linejoin="round"/><path d="M29 43 61 14 24 39Z" fill="#DCE8E0" stroke="#1B2620" stroke-width="2.5" stroke-linejoin="round"/><circle cx="21" cy="17" r="6" fill="#BBCDBD" stroke="#1B2620" stroke-width="2"/><circle cx="39" cy="17" r="6" fill="#BBCDBD" stroke="#1B2620" stroke-width="2"/><ellipse cx="30" cy="25" rx="10" ry="9" fill="#F4F1EA" stroke="#1B2620" stroke-width="2"/><circle cx="26" cy="23" r="1.6" fill="#1B2620"/><circle cx="34" cy="23" r="1.6" fill="#1B2620"/><ellipse cx="30" cy="27.5" rx="2.6" ry="3.2" fill="#1B2620"/><path d="M22 33c3 3 13 3 16 0" fill="none" stroke="#1B2620" stroke-width="2" stroke-linecap="round"/></svg></span><span data-i18n="beta">Apply for the TestFlight beta</span></a>
-      <a class="text" href="docs/" data-i18n="hero.dev">I build AI apps →</a>
+      <a class="text" href="#your-usage" data-i18n="hero.stats">See your usage and costs ↓</a>
     </div>
   </div>
   <div class="receipt-wrap">
@@ -352,6 +428,21 @@ window.KEYALA_STRINGS = {
       <div class="fee"><span data-i18n="rc.fee">Keyala fee</span><span>$0.00</span></div>
     </div>
   </div>
+</div></section>
+
+<section class="value-summary" id="your-usage"><div class="wrap">
+  <h2 data-i18n="value.h">More than a key. A clearer view of your AI usage.</h2>
+  <div class="value-cards">
+    <div><h3 data-i18n="value.1h">Decide what runs</h3><p data-i18n="value.1p">Review the prompt and estimated cost before you approve.</p></div>
+    <div><h3 data-i18n="value.2h">See where it goes</h3><p data-i18n="value.2p">Follow your usage over time, with costs and token counts from recorded calls.</p></div>
+    <div><h3 data-i18n="value.3h">Stay in control</h3><p data-i18n="value.3p">Set limits for connected apps and revoke access when you choose.</p></div>
+  </div>
+  <div class="usage-showcase">
+    <figure><figcaption><span class="tag" data-i18n="stats.badge">Demo data</span><h3 data-i18n="stats.trend.h">How is my API spend changing?</h3><p data-i18n="stats.trend.p">Follow 30 days of calculated costs, grouped by provider. See the pattern behind the total.</p></figcaption><a href="media/stats/personal-usage-trend-demo-en.png" title="Open the full-size demo screenshot" data-i18n-title="stats.open"><img src="media/stats/personal-usage-trend-demo-en.png" width="1206" height="2622" loading="lazy" decoding="async" alt="Demo Keyala iPhone usage screen showing a 30-day cost chart by provider." data-i18n-alt="stats.trend.alt"></a></figure>
+    <figure><figcaption><span class="tag" data-i18n="stats.badge">Demo data</span><h3 data-i18n="stats.detail.h">What did I use on this day?</h3><p data-i18n="stats.detail.p">Inspect a selected day’s reported input and output tokens. The total at the top covers the full 30-day period; the dated rows show that day.</p></figcaption><a href="media/stats/personal-usage-detail-demo-en.png" title="Open the full-size demo screenshot" data-i18n-title="stats.open"><img src="media/stats/personal-usage-detail-demo-en.png" width="1206" height="2622" loading="lazy" decoding="async" alt="Demo Keyala iPhone usage table showing one day’s reported input and output tokens by provider." data-i18n-alt="stats.detail.alt"></a></figure>
+  </div><p class="muted stats-caption" id="usage-demo-note" data-i18n="stats.demo">English demo screens with fictional data. No real provider charge. Select a screen to view it at full size.</p>
+  <p class="muted value-note" data-i18n="value.note">Usage shown here covers calls through Keyala. Costs are calculated from reported usage, not the provider’s invoice.</p>
+  <a href="https://app.keyala.io/console" data-i18n="value.link">Open the web console →</a>
 </div></section>
 
 <section class="film"><div class="wrap">
@@ -403,6 +494,7 @@ window.KEYALA_STRINGS = {
     <li><h3 data-i18n="dv.2h">Add the connect button</h3><p data-i18n="dv.2p">One script tag. Users pair by QR, link or code.</p><code>&lt;keyala-connect app="app_…"&gt;</code></li>
     <li><h3 data-i18n="dv.3h">See how it's used</h3><p data-i18n="dv.3p">Calls, cost and models in your dashboard. Never your users' prompts.</p></li>
   </ol>
+  <div class="developer-report-showcase"><div><span class="tag" data-i18n="stats.badge">Demo data</span><h3 data-i18n="stats.dev.h">Which models get used? When is it used?</h3><p data-i18n="stats.dev.p">Your app report brings together daily requests, model costs, countries and usage times. See aggregate activity without exposing users’ prompts.</p><p class="muted stats-caption" data-i18n="stats.dev.caption">English web console demo. Fictional app and usage; no real provider charge. Covers calls through Keyala only. Costs are calculated from reported usage, not provider invoices. Select the report to view it at full size.</p></div><figure><a href="media/stats/developer-report-demo-en.jpg" title="Open the full-size demo screenshot" data-i18n-title="stats.open"><img src="media/stats/developer-report-demo-en.jpg" width="1280" height="1743" loading="lazy" decoding="async" alt="Paperplane demo developer report with daily requests, model costs, countries and usage heatmap." data-i18n-alt="stats.dev.alt"></a></figure></div>
   <p class="links"><a href="#register" data-i18n="dev.reg">Register your app (step by step)</a><a href="docs/" data-i18n="dev.link">Read the developer docs</a></p>
 </div></section>
 
@@ -440,7 +532,7 @@ window.KEYALA_STRINGS = {
 </div></section>
 
 <section class="closing"><div class="wrap"><div class="box">
-  <div><h2 data-i18n="end.h">Fair for people who use it. Fair for people who build it.</h2><p data-i18n="end.p">An experimental, open-source project. We are honest about our limits.</p></div>
+  <div><h2 data-i18n="end.h">Your Key, Your Call</h2><p data-i18n="end.p">Use AI apps without sharing your API key. Approve, understand and control your usage.</p></div>
   <a class="beta amber" data-i18n-href="beta.url" href="https://docs.google.com/forms/d/e/1FAIpQLSddMRVhjBQLox1MpTvwVm9EW3-hT8ZfHLHZLMSJdGFO6qSLZA/viewform"><span class="plane"><svg viewBox="0 0 64 64" aria-hidden="true"><path d="M3 38 61 14 38 56 29 43Z" fill="#fff" stroke="#1B2620" stroke-width="2.5" stroke-linejoin="round"/><path d="M29 43 61 14 24 39Z" fill="#DCE8E0" stroke="#1B2620" stroke-width="2.5" stroke-linejoin="round"/><circle cx="21" cy="17" r="6" fill="#BBCDBD" stroke="#1B2620" stroke-width="2"/><circle cx="39" cy="17" r="6" fill="#BBCDBD" stroke="#1B2620" stroke-width="2"/><ellipse cx="30" cy="25" rx="10" ry="9" fill="#F4F1EA" stroke="#1B2620" stroke-width="2"/><circle cx="26" cy="23" r="1.6" fill="#1B2620"/><circle cx="34" cy="23" r="1.6" fill="#1B2620"/><ellipse cx="30" cy="27.5" rx="2.6" ry="3.2" fill="#1B2620"/><path d="M22 33c3 3 13 3 16 0" fill="none" stroke="#1B2620" stroke-width="2" stroke-linecap="round"/></svg></span><span data-i18n="beta">Apply for the TestFlight beta</span></a>
 </div></div></section>
 </main>
