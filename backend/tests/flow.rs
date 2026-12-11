@@ -9315,7 +9315,7 @@ async fn statements_are_frozen_private_hashed_numbered_and_expire() {
     let text = String::from_utf8(csv.to_vec()).unwrap();
     assert!(text.ends_with("\r\n") && !text.replace("\r\n", "").contains('\n'));
     let lines: Vec<&str> = text.trim_start_matches('\u{feff}').split("\r\n").collect();
-    assert_eq!(lines[0], "statement_no,period_start_utc,period_end_utc,provider,account_scope,project,key_id,key_name,key_last4,app_id,app,model,requests,metered_requests,unmetered_requests,uncertain_requests,input_tokens,output_tokens,cost_usd_calculated,price_table,source");
+    assert_eq!(lines[0], "statement_no,period_start_utc,period_end_utc,provider,account_scope,project,key_id,key_name,key_last4,app_id,app,model,requests,metered_requests,unmetered_requests,uncertain_requests,input_tokens,output_tokens,cost_usd_calculated,cost_usd_computed_from_input,price_table,source");
     assert_eq!(lines.len(), 3, "header + one row + trailing empty");
     assert!(
         text.contains("'=HYPERLINK(\"\"x\"\")"),
@@ -11786,6 +11786,24 @@ async fn tts_audio_is_delivered_played_acked_and_never_regenerated() {
     // another grant cannot read or ack it
     let other = t.grant("openai", json!({"mode": "trust"})).await;
     assert_eq!(get(other.clone()).await.status(), 404);
+    // usage and statement options: the computed price is its own figure, never in cost
+    let day = chrono::Utc::now().date_naive();
+    let (f, to) = (day, day + chrono::Duration::days(1));
+    let u = t
+        .user_get(&format!("/v1/me/usage?from={f}&to={to}&vendor=elevenlabs"))
+        .await;
+    assert_eq!(
+        (
+            &u["totals"]["cost_usd"],
+            &u["totals"]["computed_micro"],
+            &u["totals"]["unmetered"]
+        ),
+        (&Value::Null, &json!(440), &json!(1))
+    );
+    let o = t
+        .user_get(&format!("/v1/me/statements/options?from={f}&to={to}"))
+        .await;
+    assert_eq!(o["totals"]["computed_micro"], 440);
 }
 
 #[tokio::test]

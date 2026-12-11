@@ -35,6 +35,9 @@ pub struct Observed {
     pub remaining: Option<f64>,
     pub reset_at: Option<String>,
     pub source: &'static str,
+    /// ElevenLabs `max_credit_limit_extension`: how far usage may run past the plan (and be billed extra).
+    /// None = not reported (OpenRouter, or ElevenLabs left it out); the TTS review warns when it is above 0.
+    pub overage_limit: Option<f64>,
 }
 
 #[derive(Debug, PartialEq)]
@@ -68,6 +71,7 @@ pub fn parse_openrouter(body: &[u8]) -> Result<Observed, Fail> {
         remaining: num(&d["limit_remaining"]),
         reset_at: None,
         source: "openrouter:key",
+        overage_limit: None,
     })
 }
 
@@ -90,6 +94,7 @@ pub fn parse_elevenlabs(body: &[u8]) -> Result<Observed, Fail> {
         remaining: used.zip(limit).map(|(u, l)| (l - u).max(0.0)),
         reset_at,
         source: "elevenlabs:subscription",
+        overage_limit: num(&v["max_credit_limit_extension"]),
     })
 }
 
@@ -428,7 +433,7 @@ pub async fn sync(State(s): State<AppState>, h: HeaderMap, Path(id): Path<String
     let snap_id = new_id("snap");
     let body = json!({"synced_at": synced, "period_start": null, "period_end": obs.reset_at, "unit": obs.unit,
                       "used": obs.used, "limit": obs.limit, "remaining": obs.remaining,
-                      "reset_at": obs.reset_at, "source": obs.source});
+                      "reset_at": obs.reset_at, "source": obs.source, "overage_limit": obs.overage_limit});
     let dek = user_dek(&s, &u).await?;
     let (sct, sn) = encrypt(&dek, &snapshot_aad(&id, &snap_id), &body.to_string());
     // only while the connection exists and the key is still active at the version that was asked: a disconnect,
@@ -533,13 +538,15 @@ mod tests {
 
     #[test]
     fn elevenlabs_remaining_needs_both_and_never_goes_negative() {
-        let o = parse_elevenlabs(br#"{"character_count":12000,"character_limit":10000,"next_character_count_reset_unix":1893456000}"#).unwrap();
+        let o = parse_elevenlabs(br#"{"character_count":12000,"character_limit":10000,"next_character_count_reset_unix":1893456000,"max_credit_limit_extension":5000}"#).unwrap();
+        assert_eq!(o.overage_limit, Some(5000.0));
         assert_eq!(
             (o.used, o.limit, o.remaining),
             (Some(12000.0), Some(10000.0), Some(0.0))
         );
         assert_eq!(o.reset_at.as_deref(), Some("2030-01-01T00:00:00Z"));
         let o = parse_elevenlabs(br#"{"character_count":5}"#).unwrap();
+        assert_eq!(o.overage_limit, None);
         assert_eq!((o.limit, o.remaining, o.reset_at), (None, None, None));
         let o = parse_elevenlabs(
             br#"{"character_count":1,"character_limit":2,"next_character_count_reset_unix":-9}"#,
