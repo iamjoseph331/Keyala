@@ -1,8 +1,8 @@
 {
   "en": {
     "home": [
-      "Keyala — Use AI Apps Without Sharing Your API Key",
-      "Use AI apps without giving them your API key. Keyala handles approved requests through its server, with iPhone approvals, spending limits, and usage receipts."
+      "Keyala — Your Key, Your Call",
+      "Your Key, Your Call. Use AI apps without sharing your API key. Review requests on your phone, track API usage and costs, and control connected apps."
     ],
     "guide": [
       "Keyala User Guide — Connect Apps and Control API Access",
@@ -59,12 +59,16 @@
       "none": "No posts here yet.",
       "feed": "RSS feed"
     },
-    "socialAlt": "Keyala: Use AI Apps Without Sharing Your API Key. A koala peeks over an example receipt showing the app never receives your key."
+    "socialAlt": "Keyala: Use AI Apps Without Sharing Your API Key. A koala peeks over an example receipt showing the app never receives your key.",
+    "agents": [
+      "Keyala For Agents — Use APIs Without Receiving the API Key",
+      "Let AI agents request API calls without receiving your provider key. Phone approvals, scoped grants and request tracking. KFA experimental preview."
+    ]
   },
   "zh-Hant": {
     "home": [
-      "Keyala — 使用 AI 應用，不必交出 API 金鑰",
-      "使用 AI 工具，不需將 API 金鑰交出去。Keyala 伺服器依照你的授權轉送請求，讓你在 iPhone 預覽提示詞與預估費用、設定用量上限，並查看使用收據。"
+      "Keyala — Your Key, Your Call",
+      "Your Key, Your Call。使用 AI 應用，不必交出 API 金鑰。在手機審閱請求、追蹤 API 用量與費用，掌握已連結應用的授權。"
     ],
     "guide": [
       "Keyala 使用指南 — 連結 AI 應用，掌握 API 授權",
@@ -121,12 +125,16 @@
       "none": "尚無文章。",
       "feed": "RSS 訂閱"
     },
-    "socialAlt": "Keyala：使用 AI 工具，不需將 API 金鑰交出去。無尾熊從範例收據後探頭，收據顯示金鑰從不交給 App。"
+    "socialAlt": "Keyala：使用 AI 工具，不需將 API 金鑰交出去。無尾熊從範例收據後探頭，收據顯示金鑰從不交給 App。",
+    "agents": [
+      "Keyala For Agents — Agent 使用 API，不必取得你的金鑰",
+      "讓 AI agents 透過 Keyala 請求 API 呼叫，供應商金鑰留在伺服器。手機批准、授權範圍與請求追蹤。KFA 實驗預覽。"
+    ]
   },
   "ja": {
     "home": [
-      "Keyala — API キーをアプリに渡さず AI を使う",
-      "API キーを接続先のアプリに渡さずに、その AI を利用。Keyala サーバーが許可されたリクエストを転送し、iPhone でプロンプトと概算費用の確認、利用上限の設定、利用履歴の確認ができる。"
+      "Keyala — Your Key, Your Call",
+      "Your Key, Your Call。APIキーをアプリに渡さず、スマートフォンでリクエストを確認。APIの利用状況と費用を把握し、接続したアプリの許可を管理。"
     ],
     "guide": [
       "Keyala ユーザーガイド — AI アプリの接続と API 利用の管理",
@@ -183,6 +191,10 @@
       "none": "記事はまだありません。",
       "feed": "RSS フィード"
     },
-    "socialAlt": "Keyala：API キーを渡さずに、その AI を利用。コアラがサンプルの利用明細から顔を出し、アプリへのキー共有がないことを示す。"
+    "socialAlt": "Keyala：API キーを渡さずに、その AI を利用。コアラがサンプルの利用明細から顔を出し、アプリへのキー共有がないことを示す。",
+    "agents": [
+      "Keyala For Agents — APIキーを渡さずにエージェントとAPIを使う",
+      "Keyalaを通してAIエージェントがAPIを利用。スマートフォンでの許可、範囲を限定したgrant、リクエスト追跡。KFA実験プレビュー。"
+    ]
   }
 }

@@ -45,3 +45,13 @@ replace keys, widen a policy, set a password, approve another web login, or dele
 Developer apps owned by accounts: `GET/POST /v1/me/apps`, `POST /v1/me/apps/claim {app_secret}`,
 `GET /v1/me/apps/{id}/report?days=` (same shape as `/v1/app/report`), `POST /v1/me/apps/{id}/secret`.
 iOS (Codex): approve-web-login screen via `/login/*` universal link and in-app scanner; "Web password" in Settings.
+
+## Message hierarchy (Joseph, 2026-12-11)
+
+1. **Your Key, Your Call** is the primary brand promise. Keep this exact English phrase across locales. It is the homepage H1 and closing headline; product pages repeat it as a visible brand line.
+2. A localized explanation immediately follows: use your own key, decide what runs, and keep the provider key out of connected apps. "Without Sharing Your API Key" remains the explanation and search context.
+3. Concrete benefits support the promise: review prompts and estimates, understand recorded usage and cost trends, set limits and revoke access. Mention the scope: Keyala calls, calculated costs, not provider invoices.
+4. Audience-specific lines explain a use case: KFA's "Use the API. Leave the key with your human." and the developer message "Launch without a token bill". They do not replace the brand promise.
+5. "Per call, not per month" belongs in the billing section. Fairness and open source support trust; they are not competing hero headlines.
+
+For usage screenshots, prefer one readable personal usage chart with its date range and a focused detail, plus a separate developer report when addressing builders. Pair each image with the question it answers. Use isolated synthetic demo fixtures, label sample data, and keep personal usage, developer aggregates and provider observations distinct. Do not imply automatic AI analysis, guaranteed savings or complete provider-wide tracking. The homepage now includes two unretouched native usage captures and one web developer report, all using synthetic demo data. English screenshots have localized explanations and full-size links. Existing videos and social-cover images retain their original wording until replaced.

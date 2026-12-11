@@ -9,7 +9,7 @@ import { marked } from 'marked';
 export const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 export const SITE = 'https://keyala.io';
 export const LANGS = ['en', 'zh-Hant', 'ja'];
-export const PAGES = ['home', 'guide', 'docs', 'privacy', 'support', 'news', 'testflight', 'examples'];
+export const PAGES = ['home', 'guide', 'docs', 'privacy', 'support', 'news', 'testflight', 'examples', 'agents'];
 export const NOINDEX_PAGES = ['privacy', 'support', 'testflight'];
 const names = { en: 'English', 'zh-Hant': '繁體中文', ja: '日本語' };
 const locale = { en: 'en_US', 'zh-Hant': 'zh_TW', ja: 'ja_JP' };
@@ -128,7 +128,7 @@ export function render(source, page, lang, sourcePath, urls) {
   for (const n of all(doc, n => attr(n, 'data-language') !== undefined)) {
     if (attr(n, 'data-language') !== lang) remove(n); else n.attrs = n.attrs.filter(a => a.name !== 'hidden');
   }
-  for (const [key, target] of [['data-i18n', null], ['data-i18n-html', 'html'], ['data-i18n-alt', 'alt'], ['data-i18n-href', 'href']]) {
+  for (const [key, target] of [['data-i18n', null], ['data-i18n-html', 'html'], ['data-i18n-alt', 'alt'], ['data-i18n-title', 'title'], ['data-i18n-href', 'href']]) {
     for (const n of all(doc, n => attr(n, key) !== undefined)) {
       const value = T[attr(n, key)] ?? EN[attr(n, key)];
       if (value === undefined) throw Error(`Missing ${lang} translation: ${attr(n, key)}`);
