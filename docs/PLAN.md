@@ -196,7 +196,7 @@ Disable SDK retries or use this header; after `202`/`504` poll `GET /v1/requests
 | POST | `/v1/auth/google` | `{id_token}` (Google ID token, `aud` one of `KEYALA_GOOGLE_CLIENT_IDS`, comma-separated iOS/Android/web client IDs; issuer `accounts.google.com`) → `{session_token, user}`. 404 when no client ID is configured, 401 `invalid_token`, 502 `google_unreachable`. Identity = Google `sub`: a first Google sign-in **always creates a new account**, never linked to an Apple/password/dev account even with the same email. `email` is Google's only when `email_verified` and not already used by another account, else `{sub}@google.invalid` |
 | POST | `/v1/auth/passkey/options` | no body → `{challenge_id, challenge, rp_id, expires_at}` (5 min, single use; 30 per 10 min per address) |
 | POST | `/v1/auth/passkey` | `{challenge_id, credential_id, authenticator_data, client_data_json, signature, user_handle?}` (all base64url) → `{session_token, user}` (app session; `user.auth_provider` is the account's own provider, e.g. `google`). 400 `challenge_expired`, 401 `passkey_failed` (unknown credential, wrong origin/rp, bad signature, counter went backwards), 429 (20 per 10 min per address). Discoverable credentials: send no allow-list |
-| POST | `/v1/auth/password` | only if `KEYALA_PASSWORD_LOGIN` is set (one operator-provisioned account, a fallback while Apple sign-in is unavailable): `{username, password}` → `{session_token, user}`; 404 unconfigured, 401 `invalid_credentials`, 429 `rate_limited` (10 per 10 min per address). Identity `{username}@password.invalid`, never linked to Apple or email accounts |
+| POST | `/v1/auth/password` | only if `KEYALA_PASSWORD_LOGIN` is set (one operator-provisioned account, a fallback while Apple sign-in is unavailable; the staging sample account of `KEYALA_MOCK_LOGIN` signs in here too, see "Staging sample account"): `{username, password}` → `{session_token, user}`; 404 unconfigured, 401 `invalid_credentials`, 429 `rate_limited` (10 per 10 min per address). Identity `{username}@password.invalid`, never linked to Apple or email accounts |
 | POST | `/v1/auth/dev` | only if `KEYALA_DEV_LOGIN=1`: `{email}` → `{session_token, user}` |
 | POST | `/v1/me/passkeys/register/options` | session + fresh identity, body `{id_token? \| password? \| email? \| passkey?}` (same proof and checks as `/v1/me/delete`; a bad body, any other field or no proof → 401 `reauth_failed`; 429 `rate_limited`) → `{challenge_id, challenge, rp_id, user_id, user_name, exclude_credentials: [credential_id], expires_at}` (`user_id` base64url = WebAuthn `user.id`) |
 | POST | `/v1/me/passkeys/register` | session, bound to the challenge from `register/options` (no second proof), `{challenge_id, credential_id, attestation_object, client_data_json, name?}` (base64url; `name` ≤ 60, default `Passkey`) → `Passkey {id, name, created_at, last_used_at}`. ES256 (P-256) only, else 400 `unsupported_passkey`; user verification required; `crossOrigin` must be absent or `false`; BS set without BE is invalid; attestation not checked. 400 `challenge_expired` / `passkey_rejected`, 409 `passkey_exists` / `too_many_passkeys` (10) |
@@ -544,6 +544,55 @@ secret and submits calls through the ordinary proxy; the phone approves each one
   push text, `sending_at` sweeper, streamed 1 MB response cap, `estimate_log`, `price_version` on requests, counters
   and the other Logs Phase 1 fields, app UI for agent grants.
 - **Tests.** `backend/tests/flow.rs` (Keyala For Agents block), mock vendor only.
+
+### Staging sample account (`KEYALA_MOCK_LOGIN`, migration `0025_mock_transport.sql`)
+CONTRACT CHANGE (additive; inert unless configured). Staging runs on Render's free plan, so every restart wipes the
+testers' data. One account that is always there, with all its data regenerated at every start, lets a phone or tester
+see history, usage and key screens without a real key. It is a separate account, not a mode of any real one.
+- **Config.** `KEYALA_MOCK_LOGIN=username:sha256hex(password)` (same format and checks as `KEYALA_PASSWORD_LOGIN`; a
+  different username). Accepted only when `KEYALA_PUBLIC_URL` is `https://staging.keyala.io` (no port) or a local
+  address (`localhost`, `127.0.0.1`, `[::1]`). Anything else, production `https://app.keyala.io` included, makes the
+  server refuse to start; a `Config` built by hand for another host seeds nothing and signs nobody in. Only staging
+  declares it (`render.yaml`, `sync: false`); production does not. Unset = nothing happens.
+- **Sign-in.** `POST /v1/auth/password {username, password}` (unchanged shape, same limits and constant-time compare) now
+  also accepts this pair and answers an app-scoped session for `{username}@mock.invalid` with
+  `user.auth_provider: "mock"` (`GET /v1/me` reports `auth_provider: "mock"`). The identity is its own: never an
+  Apple, Google, operator or dev-login account, and never an operator, reviewer or Plaza identity (it has no stable id,
+  so listing it in `KEYALA_OPERATORS` / `KEYALA_PLAZA_REVIEWERS` grants nothing). The configured username appears in no
+  public status and no log line.
+- **Transport.** `users.transport` is `live` (default, every existing account) or `mock`. It is written once, when the
+  row is created, by the startup seed only; a trigger refuses every later change and no endpoint writes it. For a `mock`
+  account these are answered by the built-in mock and never reach a provider: key checks (`POST /v1/me/keys`, `PUT
+  .../secret`, `POST .../check`, and the upload of a key enrollment claimed by it), usage sync, the OpenRouter OAuth
+  consent page and code exchange, proxy dispatch, and the pricing/release gates that follow the transport (a `gated`
+  model is allowed because the call is mocked). The global `KEYALA_VENDOR_MOCK` still fakes everything; otherwise every
+  other account keeps the real transport. The stored column, not the env var, decides: unsetting `KEYALA_MOCK_LOGIN`
+  later closes the sign-in but leaves the account mock.
+- **Restrictions.** A `mock` account can neither issue nor claim a coupon: `POST /v1/me/coupons/{code}/claim`, a sponsored
+  connect approval and `POST /v1/me/apps/{id}/coupons` answer `403 mock_account_restricted` and change no balance. (Its
+  calls would be faked while the coupon balance they hold and settle is real.) It never receives email (its `.invalid`
+  address is never a recipient) and the seed sends no push.
+- **Sample data.** At every start, in one transaction, everything this account owns (requests, grants, keys, usage
+  connections and snapshots, statements, enrollments, OAuth flows) is deleted and rebuilt with fixed ids scoped to the
+  configured username (so a restart on a kept database and a fresh database give the same rows, and an account left by an
+  earlier username stays `mock` and untouched, its rows never colliding with the new ones). No other account is read
+  or written: three `[Mock]`
+  keys (OpenAI, OpenRouter, ElevenLabs, fake key text), three `[Mock]` apps with an `ask`, a `count` (5 left) and a
+  revoked grant (no app secret and no grant token exists), 36 history requests, the newest about a minute old and the
+  oldest about 28 days, with `completed` (some with usage unknown or reported as zero), `denied`, `failed`,
+  `uncertain` and `expired` statuses (costs from the server's own price table), plus ONE `pending` request on the `ask`
+  grant (`[Mock] Please approve this sample request`, open for an hour from the start) that the phone owner can approve
+  once; the account's mock transport completes it with a fake answer,
+  prompts and answers marked `[Mock]` and sealed like any request, and two usage connections (OpenRouter, ElevenLabs)
+  with a snapshot. No `approved` or `sending` request is written (the startup resume would send it), and the seed notifies no one. Changes a
+  tester makes to this account last until the next start.
+- **Fail closed.** `mock_transport` of an account that is not in the table is an error, never "live" (the global
+  `KEYALA_VENDOR_MOCK` still answers true).
+- **Not covered.** The sample apps have no secret, so a new request from an app needs a real test app; push tokens a
+  tester registers from their own phone work as for any account; the sample account does not show a persistent-disk
+  staging (that is a hosting decision).
+- **Tests.** `backend/tests/mock_account.rs`: every outbound request of the server is sent to a local trap
+  (`HTTPS_PROXY`) and counted, with an ordinary account on the same server as the control.
 
 ## Milestones
 - **M0** plan + contract (this file) — both agents ACK.

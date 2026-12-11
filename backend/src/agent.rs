@@ -133,9 +133,10 @@ pub async fn grant_info(State(s): State<AppState>, h: HeaderMap) -> R<Json<Value
             .bind(&g.user_id)
             .fetch_optional(&s.db)
             .await?;
+    let mock = s.mock_transport(&g.user_id).await?;
     let models: Vec<&str> = pricing::MODELS
         .iter()
-        .filter(|m| m.vendor == g.vendor && (m.verified || s.cfg.vendor_mock))
+        .filter(|m| m.vendor == g.vendor && (m.verified || mock))
         .map(|m| m.name)
         .collect();
     Ok(Json(json!({

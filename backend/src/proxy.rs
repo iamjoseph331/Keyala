@@ -103,15 +103,17 @@ async fn proxy(s: AppState, h: HeaderMap, vendor: &'static str, body: Bytes) -> 
         ));
     }
     let agent = g.kind == "agent";
+    // the global mock switch or this account's stored transport: the pricing gates below follow the transport
+    let mock = s.mock_transport(&g.user_id).await?;
     let mut payload: Value =
         serde_json::from_slice(&body).map_err(|_| bad("body must be valid JSON"))?;
     // an agent grant never takes the operator's "prices verified" override: unverified models only in mock mode
     let chk = pricing::validate(
         vendor,
         &mut payload,
-        s.cfg.vendor_mock || (s.cfg.prices_verified && !agent),
+        mock || (s.cfg.prices_verified && !agent),
     )?;
-    if chk.model.gated && !s.cfg.vendor_mock {
+    if chk.model.gated && !mock {
         return Err(api(
             400,
             "model_not_allowed",
@@ -132,7 +134,7 @@ async fn proxy(s: AppState, h: HeaderMap, vendor: &'static str, body: Bytes) -> 
             api(400, "model_not_routable", format!("'{}' has no verified OpenRouter mapping; this app is routed through OpenRouter", chk.model.name))
         })?;
         let om = pricing::lookup("openrouter", slug)
-            .filter(|m| m.verified || s.cfg.vendor_mock || s.cfg.prices_verified)
+            .filter(|m| m.verified || mock || s.cfg.prices_verified)
             .ok_or_else(|| {
                 api(
                     400,
@@ -750,8 +752,11 @@ async fn call_upstream(s: &AppState, r: &RequestRow, key: &str) -> Up {
             Err(e) => return Up::NotSent(e.to_string()), // nothing was sent
         },
     };
-    if s.cfg.vendor_mock {
-        return mock(&r.vendor, &payload, key, url);
+    // a failed lookup sends nothing: the transport must be known before anything leaves the server
+    match s.mock_transport(&r.user_id).await {
+        Ok(true) => return mock(&r.vendor, &payload, key, url),
+        Ok(false) => {}
+        Err(e) => return Up::NotSent(crate::db_reason(&e)),
     }
     let req = if r.billing_vendor == "openrouter" {
         let b = s
