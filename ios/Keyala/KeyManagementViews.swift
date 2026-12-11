@@ -15,6 +15,7 @@ struct VaultView: View {
     @EnvironmentObject private var store: AppStore
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @AppStorage(UsageDisplayMode.storageKey) private var usageMode: UsageDisplayMode = .money
     @AppStorage("providerWatchlist.v1") private var savedWatchlist = Data()
     @State private var showAdd = false
     @State private var showUsage = false
@@ -51,22 +52,26 @@ struct VaultView: View {
         List {
             Section {
                 R6PageTitle(title: "Keys")
+                UsageModePicker()
                 InfoBanner(areas: [.keys, .developer])
             }.listRowBackground(Color.clear).listRowSeparator(.hidden)
             Section {
                 HStack(spacing: 10) {
                     Button { showUsage = true } label: {
                         VStack(alignment: .leading, spacing: 7) {
-                            Text(R6UsageAmount(walletUsage?.totals).micro.map(usageUSD) ?? "—")
+                            Text(usageText(walletUsage?.totals, mode: usageMode, emptyMoneyAsZero: true))
                                 .font(.largeTitle.bold()).monospacedDigit()
                                 .lineLimit(1).minimumScaleFactor(0.5)
                             Text(periodCaption).font(.subheadline)
+                            if usageMode == .usage && usageMode.isPartial(walletUsage?.totals) {
+                                Text("Reported usage only").font(.caption)
+                            }
                         }.frame(maxWidth: .infinity, alignment: .leading).padding(.vertical, 8)
                     }.buttonStyle(.borderless).foregroundStyle(.white)
-                    if R6UsageAmount(walletUsage?.totals).partial {
+                    if usageMode.isPartial(walletUsage?.totals) {
                         Button { showUsageExplanation = true } label: {
                             Image(systemName: "info.circle").frame(width: 44, height: 44)
-                        }.foregroundStyle(.white).accessibilityLabel("About partial costs")
+                        }.foregroundStyle(.white).accessibilityLabel(Text(LocalizedStringKey(usageMode == .money ? "About partial costs" : "Reported usage only")))
                     }
                     if walletLoading { ProgressView().tint(.white).accessibilityLabel("Loading usage") }
                     Button { showUsage = true } label: {
@@ -175,7 +180,7 @@ struct VaultView: View {
         }
         .alert("Keyala usage", isPresented: $showUsageExplanation) {
             Button("OK", role: .cancel) {}
-        } message: { Text("Only known costs calculated by Keyala are included. Some requests have unknown costs. This is not a provider bill.") }
+        } message: { Text(LocalizedStringKey(usageMode == .money ? "Only known costs calculated by Keyala are included. Some requests have unknown costs. This is not a provider bill." : "Only reported usage is included. Missing token counts are left blank.")) }
         .onChange(of: store.contextGeneration) { _, _ in
             computerSetupContext = nil
             removal = nil
@@ -197,10 +202,10 @@ struct VaultView: View {
             || store.grants.contains { grant in
                 (grant.billingVendor ?? grant.provider) == provider && grant.needsKey(in: store.keys)
             }
-        let amount: R6UsageAmount = {
-            guard canProxy, let report = walletUsage else { return R6UsageAmount(nil) }
-            if let group = report.groups.first(where: { $0.id == provider.rawValue || $0.vendor == provider.rawValue }) { return R6UsageAmount(group.totals) }
-            return R6UsageAmount(UsageStats())
+        let amount: UsageStats? = {
+            guard canProxy, let report = walletUsage else { return nil }
+            if let group = report.groups.first(where: { $0.id == provider.rawValue || $0.vendor == provider.rawValue }) { return group.totals }
+            return UsageStats()
         }()
         return HStack(spacing: 10) {
             if editing {
@@ -251,7 +256,7 @@ struct VaultView: View {
                                   generation: store.contextGeneration)
     }
 
-    private func providerLabel(_ provider: Provider, name: String, count: Int, amount: R6UsageAmount, attention: Bool) -> some View {
+    private func providerLabel(_ provider: Provider, name: String, count: Int, amount: UsageStats?, attention: Bool) -> some View {
         let layout = dynamicTypeSize.isAccessibilitySize
             ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8))
             : AnyLayout(HStackLayout(spacing: 12))
@@ -272,7 +277,7 @@ struct VaultView: View {
                 }
             }
             if !dynamicTypeSize.isAccessibilitySize { Spacer(minLength: 4) }
-            Text(amount.micro.map(usageUSD) ?? "—").font(.subheadline.weight(.semibold)).monospacedDigit()
+            Text(usageText(amount, mode: usageMode, emptyMoneyAsZero: true)).font(.subheadline.weight(.semibold)).monospacedDigit()
                 .foregroundStyle(KeyalaStyle.cream).fixedSize(horizontal: false, vertical: true)
         }.frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
             .contentShape(Rectangle())
@@ -674,6 +679,13 @@ private struct KeyDetailsView: View {
                         if let used = key.lastUsedViaKeyalaAt { LabeledContent("Last used in Keyala", value: used.asDate) }
                         Text("The full key cannot be viewed or exported.").font(.footnote).foregroundStyle(KeyalaStyle.muted)
                     }
+                    if store.providers.first(where: { $0.provider == key.provider })?.capabilities.contains("proxy") != false {
+                        Section {
+                            NavigationLink { KeyUsageView(provider: key.provider, keyID: key.id) } label: {
+                                Label("Keyala usage", systemImage: "chart.xyaxis.line")
+                            }
+                        }
+                    }
                     Section("Provider check") {
                         switch key.check?.result {
                         case "valid": Text("Verified at last check")
@@ -784,8 +796,33 @@ private func usageUSD(_ value: Int64) -> String {
     (Decimal(value) / 1_000_000).formatted(.currency(code: "USD").precision(.fractionLength(2...6)).locale(AppLanguage.selected.locale))
 }
 
+private struct UsageModePicker: View {
+    @AppStorage(UsageDisplayMode.storageKey) private var mode: UsageDisplayMode = .money
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    var body: some View {
+        if dynamicTypeSize.isAccessibilitySize { picker }
+        else { picker.pickerStyle(.segmented) }
+    }
+    private var picker: some View {
+        Picker("Usage display", selection: $mode) {
+            ForEach(UsageDisplayMode.allCases, id: \.self) { value in
+                Text(LocalizedStringKey(value.title)).tag(value)
+            }
+        }.frame(minHeight: 44).modifier(R6SwipeReservedArea())
+    }
+}
+
+private func usageText(_ stats: UsageStats?, mode: UsageDisplayMode, emptyMoneyAsZero: Bool = false) -> String {
+    let amount = mode.amount(stats) ?? (mode == .money && emptyMoneyAsZero ? R6UsageAmount(stats).micro : nil)
+    guard let amount else { return "—" }
+    if mode == .money { return usageUSD(amount) }
+    return String(format: localized("%@ tokens"), amount.formatted())
+}
+
 private struct KeyUsageView: View {
     var provider: Provider? = nil
+    var keyID: String? = nil
+    @AppStorage(UsageDisplayMode.storageKey) private var usageMode: UsageDisplayMode = .money
     @EnvironmentObject private var store: AppStore
     @Environment(\.dismiss) private var dismiss
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
@@ -803,16 +840,17 @@ private struct KeyUsageView: View {
     var body: some View {
         List {
             Section {
+                UsageModePicker()
                 if dynamicTypeSize.isAccessibilitySize { periodPicker }
                 else { periodPicker.pickerStyle(.segmented) }
-                Text("Usage calculated by Keyala in UTC. Provider bills may differ. Missing costs are left blank.")
+                Text(LocalizedStringKey(usageMode == .money ? "Usage calculated by Keyala in UTC. Provider bills may differ. Missing costs are left blank." : "Only reported usage is included. Missing token counts are left blank."))
                     .font(.footnote).foregroundStyle(KeyalaStyle.muted)
             }
             if !store.usageConnections.isEmpty {
                 Section("Provider usage observations") {
                     Text("Readings from providers are separate from Keyala’s calculated usage. Account readings can repeat across keys.")
                         .font(.footnote).foregroundStyle(KeyalaStyle.muted)
-                    ForEach(store.usageConnections.filter { provider == nil || $0.vendor == provider }) { connection in
+                    ForEach(store.usageConnections.filter { (provider == nil || $0.vendor == provider) && (keyID == nil || $0.keyID == keyID) }) { connection in
                         UsageObservation(connection: connection)
                     }
                 }
@@ -824,17 +862,20 @@ private struct KeyUsageView: View {
                 }
             } else if let report {
                 Section {
-                    if let amount = report.totals.costMicro {
-                        LabeledContent("Calculated usage", value: usageUSD(amount)).font(.headline)
+                    LabeledContent(LocalizedStringKey(usageMode.label), value: usageText(report.totals, mode: usageMode)).font(.headline)
+                    if usageMode.isPartial(report.totals) {
+                        Text(LocalizedStringKey(usageMode == .usage ? "Reported usage only" : "About partial costs"))
+                            .font(.footnote).foregroundStyle(KeyalaStyle.muted)
                     }
                     Toggle("Show usage table", isOn: $showTable)
-                    if !showTable && report.groups.contains(where: { $0.totals.costMicro != nil }) { chart(report) }
+                    if !showTable {
+                        if report.groups.contains(where: { usageMode.amount($0.totals) != nil }) { chart(report) }
+                        else { Text("No reported values for this unit.").foregroundStyle(KeyalaStyle.muted) }
+                    }
                     dayControls
-                    if provider != nil && report.unattributed.requests > 0 {
+                    if provider != nil && keyID == nil && report.unattributed.requests > 0 {
                         LabeledContent("Requests without a key recorded", value: report.unattributed.requests.formatted())
-                        if let unattributed = report.unattributed.costMicro {
-                            LabeledContent("Usage without a key recorded", value: usageUSD(unattributed))
-                        }
+                        LabeledContent("Usage without a key recorded", value: usageText(report.unattributed, mode: usageMode))
                     }
                 }
                 if let selectedDay {
@@ -871,8 +912,10 @@ private struct KeyUsageView: View {
         let point = group.series.first { $0.date == day }?.stats
         return VStack(alignment: .leading, spacing: 6) {
             Text(group.label).font(.headline)
-            if let amount = point?.costMicro { LabeledContent("Calculated usage", value: usageUSD(amount)) }
-            else { Text("No cost recorded").foregroundStyle(KeyalaStyle.muted) }
+            LabeledContent(LocalizedStringKey(usageMode.label), value: usageText(point, mode: usageMode))
+            if usageMode.isPartial(point) && usageMode == .usage {
+                Text("Reported usage only").font(.footnote).foregroundStyle(KeyalaStyle.muted)
+            }
             if let point {
                 LabeledContent("Requests", value: point.requests.formatted())
                 if point.unmetered > 0 {
@@ -934,11 +977,11 @@ private struct KeyUsageView: View {
                     AreaMark(
                         x: .value("UTC day", sample.date),
                         yStart: .value("Lower usage", sample.lower),
-                        yEnd: .value("Calculated usage", sample.upper),
+                        yEnd: .value(localized(usageMode.unit), sample.upper),
                         series: .value("Series", sample.run)
                     )
                     .foregroundStyle(by: .value("Group", sample.series))
-                    PointMark(x: .value("UTC day", sample.date), y: .value("Calculated usage", sample.upper))
+                    PointMark(x: .value("UTC day", sample.date), y: .value(localized(usageMode.unit), sample.upper))
                         .foregroundStyle(by: .value("Group", sample.series))
                         .symbolSize(8)
                 }
@@ -946,6 +989,7 @@ private struct KeyUsageView: View {
                     RuleMark(x: .value("UTC day", date)).foregroundStyle(KeyalaStyle.muted)
                 }
             }
+            .chartYAxisLabel(localized(usageMode.unit))
             .chartXScale(domain: start...max(end, start.addingTimeInterval(86_400)))
             .chartXAxis {
                 AxisMarks(values: .automatic(desiredCount: 4)) {
@@ -981,13 +1025,13 @@ private struct KeyUsageView: View {
         var samples: [ChartSample] = []
         var layers = report.groups.prefix(5).map { group in
             Dictionary(group.series.compactMap { point in
-                point.stats.costMicro.map { (point.date, Double($0) / 1_000_000) }
+                usageMode.chartValue(point.stats).map { (point.date, $0) }
             }, uniquingKeysWith: { first, _ in first })
         }
         if report.groups.count > 5 {
             var other: [String: Double] = [:]
             for point in report.groups.dropFirst(5).flatMap(\.series) {
-                if let amount = point.stats.costMicro { other[point.date, default: 0] += Double(amount) / 1_000_000 }
+                if let amount = usageMode.chartValue(point.stats) { other[point.date, default: 0] += amount }
             }
             layers.append(other)
         }
@@ -1015,7 +1059,7 @@ private struct KeyUsageView: View {
         selectedDate = nil
         selectedDay = nil
         do {
-            let loaded = try await store.usage(from: dates.from, to: dates.to, provider: provider, groupBy: provider == nil ? "vendor" : "key")
+            let loaded = try await store.usage(from: dates.from, to: dates.to, provider: provider, groupBy: provider == nil ? "vendor" : "key", keyID: keyID)
             guard !Task.isCancelled, generation == store.contextGeneration else { return }
             selectedDay = loaded.series.last?.date
             report = loaded
@@ -1682,6 +1726,8 @@ private struct UsageObservation: View {
                 LabeledContent(snapshot.unit == .usd ? "Remaining key spending limit" : "Remaining characters",
                                value: amount(snapshot.remaining, unit: snapshot.unit))
                 if let reset = snapshot.resetAt { LabeledContent("Next reset", value: reset.asDate) }
+                Text("Shown in the provider’s unit. No conversion rate is available.")
+                    .font(.footnote).foregroundStyle(KeyalaStyle.muted)
             } else {
                 Text("No provider reading yet.").font(.footnote).foregroundStyle(KeyalaStyle.muted)
             }

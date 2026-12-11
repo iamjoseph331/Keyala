@@ -6,13 +6,8 @@ use axum::{
 };
 use std::time::Instant;
 
-// Upstream URLs are constants: nothing in a request can choose the host.
-const OPENAI_URL: &str = "https://api.openai.com/v1/chat/completions";
-const ANTHROPIC_URL: &str = "https://api.anthropic.com/v1/messages";
-const OPENROUTER_URL: &str = "https://openrouter.ai/api/v1/chat/completions";
+// Upstream URLs are constants (`keys::PROVIDERS`): nothing in a request can choose the host.
 const OPENROUTER_MESSAGES_URL: &str = "https://openrouter.ai/api/v1/messages";
-// Gemini's OpenAI-compatible layer; the key always goes in a header, never in `?key=`
-const GEMINI_URL: &str = "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions";
 const PENDING_TTL_SECS: i64 = 600;
 
 pub async fn openai(State(s): State<AppState>, h: HeaderMap, body: Bytes) -> R<Response> {
@@ -26,6 +21,9 @@ pub async fn openrouter(State(s): State<AppState>, h: HeaderMap, body: Bytes) ->
 }
 pub async fn gemini(State(s): State<AppState>, h: HeaderMap, body: Bytes) -> R<Response> {
     proxy(s, h, "gemini", body).await
+}
+pub async fn xai(State(s): State<AppState>, h: HeaderMap, body: Bytes) -> R<Response> {
+    proxy(s, h, "xai", body).await
 }
 
 enum Decision {
@@ -113,6 +111,16 @@ async fn proxy(s: AppState, h: HeaderMap, vendor: &'static str, body: Bytes) -> 
         &mut payload,
         s.cfg.vendor_mock || (s.cfg.prices_verified && !agent),
     )?;
+    if chk.model.gated && !s.cfg.vendor_mock {
+        return Err(api(
+            400,
+            "model_not_allowed",
+            format!(
+                "model '{}' has not passed its release check on this server yet",
+                chk.model.name
+            ),
+        ));
+    }
     // Routed grant (frozen at approval): same protocol and model as the app asked for, but billed to the user's
     // OpenRouter key under the exact mapped slug and OpenRouter's price. Unknown model or option = refuse, never fall back.
     let routed = g.billing_vendor != vendor;
@@ -144,12 +152,9 @@ async fn proxy(s: AppState, h: HeaderMap, vendor: &'static str, body: Bytes) -> 
         .and_then(|v| v.parse::<u64>().ok())
         .unwrap_or(60)
         .min(120);
-    let endpoint = match vendor {
-        "openai" => "/v1/openai/chat/completions",
-        "openrouter" => "/v1/openrouter/chat/completions",
-        "gemini" => "/v1/gemini/chat/completions",
-        _ => "/v1/anthropic/messages",
-    };
+    let endpoint = crate::keys::provider(vendor)
+        .and_then(|p| p.path)
+        .unwrap_or("/v1/anthropic/messages");
 
     let idem = match h.get("idempotency-key") {
         None => None,
@@ -726,12 +731,13 @@ async fn finish(
 
 /// `r.vendor` is the protocol the app spoke (and the response shape); `r.billing_vendor` decides the host and key.
 async fn call_upstream(s: &AppState, r: &RequestRow, key: &str) -> Up {
-    let url = match (r.billing_vendor.as_str(), r.vendor.as_str()) {
+    let billing = crate::keys::provider(&r.billing_vendor).unwrap_or(&crate::keys::PROVIDERS[1]);
+    let url = match (billing.id, r.vendor.as_str()) {
         ("openrouter", "anthropic") => OPENROUTER_MESSAGES_URL, // native Anthropic Messages on OpenRouter: no conversion
-        ("openrouter", _) => OPENROUTER_URL,
-        ("openai", _) => OPENAI_URL,
-        ("gemini", _) => GEMINI_URL,
-        _ => ANTHROPIC_URL,
+        _ => match billing.upstream {
+            Some(u) => u,
+            None => return Up::NotSent(format!("{} has no proxy", billing.id)), // nothing was sent
+        },
     };
     // routed: only the model is rewritten (exact mapped slug); everything else is the reviewed payload
     let payload = match &r.upstream_model {
@@ -758,15 +764,8 @@ async fn call_upstream(s: &AppState, r: &RequestRow, key: &str) -> Up {
         } else {
             b
         }
-    } else if matches!(r.billing_vendor.as_str(), "openai" | "gemini") {
-        s.http
-            .post(url)
-            .header("authorization", format!("Bearer {key}"))
     } else {
-        s.http
-            .post(url)
-            .header("x-api-key", key)
-            .header("anthropic-version", "2023-06-01")
+        crate::keys::with_auth(s.http.post(url), billing.auth, key)
     };
     match req
         .header("content-type", "application/json")

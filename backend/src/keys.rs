@@ -12,68 +12,190 @@ const MAX_ROWS: i64 = 500;
 
 // ---------- provider registry ----------
 
-/// (id, name, key pattern hint, capabilities, console URL). Only `proxy` vendors may carry calls; ElevenLabs is
-/// storable and usage-only (see `storable_ok`); Gemini carries agent calls only (`agent.rs`).
-const PROVIDERS: [(&str, &str, &str, &[&str], &str); 5] = [
-    (
-        "openai",
-        "OpenAI",
-        "sk-proj-… or sk-…",
-        &["proxy", "key_check"],
-        "https://platform.openai.com/api-keys",
-    ),
-    (
-        "anthropic",
-        "Anthropic",
-        "sk-ant-api…",
-        &["proxy", "key_check"],
-        "https://console.anthropic.com/settings/keys",
-    ),
-    (
-        "openrouter",
-        "OpenRouter",
-        "sk-or-…",
-        &[
+/// How a provider wants its key on a request.
+#[derive(Clone, Copy, PartialEq)]
+pub enum Auth {
+    Bearer,
+    /// `x-api-key` plus `anthropic-version`
+    Anthropic,
+    /// ElevenLabs' `xi-api-key`
+    XiApiKey,
+}
+
+/// One row per provider: everything that differs between providers lives here, not in `match vendor` arms.
+pub struct Provider {
+    pub id: &'static str,
+    pub name: &'static str,
+    pub hint: &'static str,
+    pub caps: &'static [&'static str],
+    pub console: &'static str,
+    /// app grants may call it (connect, grants, coupons, enroll, usage filters: `vendor_ok`)
+    pub app: bool,
+    /// agent grants may call it (`agent.rs`); OpenAI chat-completions shape only
+    pub agent: bool,
+    /// the free, side-effect-free endpoint the key check calls
+    pub key_check: &'static str,
+    pub auth: Auth,
+    /// key shape: must start with `prefix` ("" = no published prefix) and with none of `not`
+    pub prefix: &'static str,
+    pub not: &'static [&'static str],
+    pub shape_msg: &'static str,
+    /// fixed upstream URL and the Keyala path that reaches it (None: no proxy)
+    pub upstream: Option<&'static str>,
+    pub path: Option<&'static str>,
+}
+
+/// Only `proxy` vendors may carry calls; ElevenLabs is storable and usage-only (see `storable_ok`).
+/// Order is the order of `GET /v1/providers`.
+pub const PROVIDERS: [Provider; 6] = [
+    Provider {
+        id: "openai",
+        name: "OpenAI",
+        hint: "sk-proj-… or sk-…",
+        caps: &["proxy", "key_check"],
+        console: "https://platform.openai.com/api-keys",
+        app: true,
+        agent: true,
+        key_check: "https://api.openai.com/v1/models",
+        auth: Auth::Bearer,
+        prefix: "sk-",
+        not: &["sk-ant-", "sk-or-", "sk-admin-"],
+        shape_msg: "This is not an OpenAI API key. It starts with sk-proj- or sk- (admin keys are not accepted).",
+        upstream: Some("https://api.openai.com/v1/chat/completions"),
+        path: Some("/v1/openai/chat/completions"),
+    },
+    Provider {
+        id: "anthropic",
+        name: "Anthropic",
+        hint: "sk-ant-api…",
+        caps: &["proxy", "key_check"],
+        console: "https://console.anthropic.com/settings/keys",
+        app: true,
+        agent: false,
+        key_check: "https://api.anthropic.com/v1/models",
+        auth: Auth::Anthropic,
+        prefix: "sk-ant-",
+        not: &["sk-ant-admin"],
+        shape_msg: "This is not an Anthropic API key. It starts with sk-ant-api (admin keys are not accepted).",
+        upstream: Some("https://api.anthropic.com/v1/messages"),
+        path: Some("/v1/anthropic/messages"),
+    },
+    Provider {
+        id: "openrouter",
+        name: "OpenRouter",
+        hint: "sk-or-…",
+        caps: &[
             "proxy",
             "key_check",
             "oauth",
             "routing_target",
             "usage_connection",
         ],
-        "https://openrouter.ai/keys",
-    ),
-    (
-        "elevenlabs",
-        "ElevenLabs",
-        "sk_…",
-        &["key_check", "usage_connection"],
-        "https://elevenlabs.io/app/settings/api-keys",
-    ),
-    (
-        "gemini",
-        "Google Gemini",
-        "Gemini API key",
-        &["proxy", "key_check"],
-        "https://aistudio.google.com/apikey",
-    ),
+        console: "https://openrouter.ai/keys",
+        app: true,
+        agent: true,
+        key_check: "https://openrouter.ai/api/v1/key",
+        auth: Auth::Bearer,
+        prefix: "sk-or-",
+        not: &[],
+        shape_msg: "This is not an OpenRouter API key. It starts with sk-or-.",
+        upstream: Some("https://openrouter.ai/api/v1/chat/completions"),
+        path: Some("/v1/openrouter/chat/completions"),
+    },
+    Provider {
+        id: "elevenlabs",
+        name: "ElevenLabs",
+        hint: "sk_…",
+        caps: &["key_check", "usage_connection"],
+        console: "https://elevenlabs.io/app/settings/api-keys",
+        app: false,
+        agent: false,
+        key_check: "https://api.elevenlabs.io/v1/user/subscription",
+        auth: Auth::XiApiKey,
+        prefix: "",
+        not: &["sk-"], // OpenAI/Anthropic/OpenRouter keys use a hyphen; ElevenLabs sk_
+        shape_msg: "This is not an ElevenLabs API key. It starts with sk_.",
+        upstream: None,
+        path: None,
+    },
+    Provider {
+        id: "gemini",
+        name: "Google Gemini",
+        hint: "Gemini API key",
+        caps: &["proxy", "key_check"],
+        console: "https://aistudio.google.com/apikey",
+        app: true,
+        agent: true,
+        // OpenAI-compatible layer; the key always goes in a header, never in `?key=`
+        key_check: "https://generativelanguage.googleapis.com/v1beta/openai/models",
+        auth: Auth::Bearer,
+        // Google publishes no key prefix (new keys are auth keys since 2026-05-28): only refuse other vendors' keys
+        prefix: "",
+        not: &["sk-", "sk_"],
+        shape_msg: "This is not a Gemini API key (it looks like another provider's key).",
+        upstream: Some("https://generativelanguage.googleapis.com/v1beta/openai/chat/completions"),
+        path: Some("/v1/gemini/chat/completions"),
+    },
+    Provider {
+        id: "xai",
+        name: "xAI Grok",
+        hint: "xAI API key",
+        caps: &["proxy", "key_check"],
+        console: "https://console.x.ai",
+        app: true,
+        agent: true,
+        key_check: "https://api.x.ai/v1/models",
+        auth: Auth::Bearer,
+        // xAI documents no key prefix: only refuse other vendors' keys
+        prefix: "",
+        not: &["sk-", "sk_"],
+        shape_msg: "This is not an xAI API key (it looks like another provider's key).",
+        upstream: Some("https://api.x.ai/v1/chat/completions"),
+        path: Some("/v1/xai/chat/completions"),
+    },
 ];
 
+pub fn provider(vendor: &str) -> Option<&'static Provider> {
+    PROVIDERS.iter().find(|p| p.id == vendor)
+}
+
+/// Unknown vendors fall back to Anthropic, as the old `match` arms did; callers validate the vendor first.
+fn provider_or_default(vendor: &str) -> &'static Provider {
+    provider(vendor).unwrap_or(&PROVIDERS[1])
+}
+
+/// "a, b or c" for an error message.
+pub fn id_list(f: impl Fn(&Provider) -> bool) -> String {
+    let ids: Vec<&str> = PROVIDERS.iter().filter(|p| f(p)).map(|p| p.id).collect();
+    match ids.split_last() {
+        Some((last, rest)) if !rest.is_empty() => format!("{} or {last}", rest.join(", ")),
+        _ => ids.join(""),
+    }
+}
+
+/// Puts the key on a request the way this provider wants it.
+pub fn with_auth(b: reqwest::RequestBuilder, auth: Auth, key: &str) -> reqwest::RequestBuilder {
+    match auth {
+        Auth::Bearer => b.header("authorization", format!("Bearer {key}")),
+        Auth::Anthropic => b
+            .header("x-api-key", key)
+            .header("anthropic-version", "2023-06-01"),
+        Auth::XiApiKey => b.header("xi-api-key", key),
+    }
+}
+
 pub fn provider_name(vendor: &str) -> &str {
-    PROVIDERS
-        .iter()
-        .find(|p| p.0 == vendor)
-        .map_or(vendor, |p| p.1)
+    provider(vendor).map_or(vendor, |p| p.name)
 }
 
 /// `GET /v1/providers`: no auth, readable from any origin (it is the same for everyone).
-pub async fn providers(State(s): State<AppState>) -> Json<Value> {
+pub async fn providers() -> Json<Value> {
     Json(Value::Array(
         PROVIDERS
             .iter()
-            .filter(|p| s.cfg.agents || p.0 != "gemini")
-            .map(|(id, name, hint, caps, console)| {
-                json!({"id": id, "name": name, "logo_url": null, "key_pattern_hint": hint,
-                       "capabilities": caps, "console_url": console})
+            .map(|p| {
+                json!({"id": p.id, "name": p.name, "logo_url": null, "key_pattern_hint": p.hint,
+                       "capabilities": p.caps, "console_url": p.console})
             })
             .collect(),
     ))
@@ -81,13 +203,7 @@ pub async fn providers(State(s): State<AppState>) -> Json<Value> {
 
 /// The free, side-effect-free endpoint each provider's key check calls.
 pub fn endpoint(vendor: &str) -> &'static str {
-    match vendor {
-        "openai" => "https://api.openai.com/v1/models",
-        "openrouter" => "https://openrouter.ai/api/v1/key",
-        "elevenlabs" => "https://api.elevenlabs.io/v1/user/subscription",
-        "gemini" => "https://generativelanguage.googleapis.com/v1beta/openai/models",
-        _ => "https://api.anthropic.com/v1/models",
-    }
+    provider_or_default(vendor).key_check
 }
 
 // ---------- shape and provider check ----------
@@ -155,7 +271,7 @@ impl KeyCheck {
 /// Vendors whose key may be stored: the proxy vendors, Gemini (agent grants only, see `agent.rs`) and usage-only
 /// ElevenLabs. Every other caller of `vendor_ok` (connect, grants, coupons, enroll, usage filters) keeps rejecting both.
 pub fn storable_ok(v: &str) -> R<()> {
-    if matches!(v, "elevenlabs" | "gemini") {
+    if provider(v).is_some() {
         Ok(())
     } else {
         vendor_ok(v)
@@ -163,36 +279,16 @@ pub fn storable_ok(v: &str) -> R<()> {
 }
 
 /// Shape check only (no network): admin keys and other vendors' keys are refused.
-fn shape_check_storable(s: &AppState, vendor: &str, raw: &str) -> R<String> {
-    if vendor == "gemini" && !s.cfg.agents {
-        vendor_ok(vendor)?;
-    }
+fn shape_check_storable(vendor: &str, raw: &str) -> R<String> {
     storable_ok(vendor)?;
     let key = raw.trim();
     if key.len() < 8 || key.len() > 512 || !key.bytes().all(|b| b.is_ascii_graphic()) {
         return Err(bad("api_key looks invalid"));
     }
-    let shape = match vendor {
-        "openai" => {
-            key.starts_with("sk-")
-                && !key.starts_with("sk-ant-")
-                && !key.starts_with("sk-or-")
-                && !key.starts_with("sk-admin-")
-        }
-        "openrouter" => key.starts_with("sk-or-"),
-        "elevenlabs" => !key.starts_with("sk-"), // OpenAI/Anthropic/OpenRouter keys use a hyphen; ElevenLabs sk_
-        // Google publishes no key prefix (new keys are auth keys since 2026-05-28): only refuse other vendors' keys
-        "gemini" => !key.starts_with("sk-") && !key.starts_with("sk_"),
-        _ => key.starts_with("sk-ant-") && !key.starts_with("sk-ant-admin"),
-    };
+    let p = provider_or_default(vendor);
+    let shape = key.starts_with(p.prefix) && !p.not.iter().any(|n| key.starts_with(n));
     if !shape {
-        let msg = match vendor {
-            "openai" => "This is not an OpenAI API key. It starts with sk-proj- or sk- (admin keys are not accepted).",
-            "openrouter" => "This is not an OpenRouter API key. It starts with sk-or-.",
-            "elevenlabs" => "This is not an ElevenLabs API key. It starts with sk_.",
-            "gemini" => "This is not a Gemini API key (it looks like another provider's key).",
-            _ => "This is not an Anthropic API key. It starts with sk-ant-api (admin keys are not accepted).",
-        };
+        let msg = p.shape_msg;
         return Err(api(400, "invalid_key", msg));
     }
     Ok(key.to_string())
@@ -213,15 +309,11 @@ async fn probe(s: &AppState, vendor: &str, key: &str) -> u16 {
             200
         };
     }
-    let req = match vendor {
-        "elevenlabs" => s.http.get(endpoint(vendor)).header("xi-api-key", key),
-        "anthropic" => s
-            .http
-            .get(endpoint(vendor))
-            .header("x-api-key", key)
-            .header("anthropic-version", "2023-06-01"),
-        _ => s.http.get(endpoint(vendor)).bearer_auth(key),
-    };
+    let req = with_auth(
+        s.http.get(endpoint(vendor)),
+        provider_or_default(vendor).auth,
+        key,
+    );
     match req.timeout(Duration::from_secs(10)).send().await {
         // OpenRouter's key endpoint says what kind of key this is: a management key is not an ordinary key
         Ok(r) if vendor == "openrouter" && r.status().as_u16() == 200 => {
@@ -247,7 +339,7 @@ pub async fn check_key(s: &AppState, vendor: &str, raw: &str) -> R<(String, KeyC
 
 /// Same, for the key routes: ElevenLabs allowed.
 async fn check_key_storable(s: &AppState, vendor: &str, raw: &str) -> R<(String, KeyCheck)> {
-    let key = shape_check_storable(s, vendor, raw)?;
+    let key = shape_check_storable(vendor, raw)?;
     let st = probe(s, vendor, &key).await;
     if st == MANAGEMENT {
         return Err(api(
@@ -636,4 +728,36 @@ pub async fn migrate_legacy_keys(
     tx.commit().await?;
     tracing::info!("moved {} stored key(s) to per-key ids", rows.len());
     Ok(rows.len())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn provider_table_keeps_old_rules() {
+        assert_eq!(
+            id_list(|p| p.app),
+            "openai, anthropic, openrouter, gemini or xai"
+        );
+        assert_eq!(id_list(|p| p.agent), "openai, openrouter, gemini or xai");
+        let ok = |v: &str, k: &str| {
+            let p = provider(v).unwrap();
+            k.starts_with(p.prefix) && !p.not.iter().any(|n| k.starts_with(n))
+        };
+        assert!(
+            ok("openai", "sk-proj-abc") && !ok("openai", "sk-ant-x") && !ok("openai", "sk-admin-x")
+        );
+        assert!(ok("anthropic", "sk-ant-api03") && !ok("anthropic", "sk-ant-admin01"));
+        assert!(ok("openrouter", "sk-or-v1") && !ok("openrouter", "sk-x"));
+        assert!(ok("elevenlabs", "sk_abc") && !ok("elevenlabs", "sk-abc"));
+        assert!(ok("gemini", "AIzaabc") && !ok("gemini", "sk_abc") && !ok("gemini", "sk-abc"));
+        assert!(ok("xai", "xai-abc") && !ok("xai", "sk-proj-abc") && !ok("xai", "sk_abc"));
+        // every proxy-capable row has a fixed upstream and a Keyala path; ElevenLabs has neither yet
+        for p in &PROVIDERS {
+            assert_eq!(p.caps.contains(&"proxy"), p.upstream.is_some(), "{}", p.id);
+            assert_eq!(p.upstream.is_some(), p.path.is_some(), "{}", p.id);
+        }
+        assert_eq!(endpoint("nope"), "https://api.anthropic.com/v1/models");
+    }
 }

@@ -2998,3 +2998,19 @@ async fn console_catalog_models_create_coupons_for_each_provider() {
         assert_eq!(batch["models"], json!(models));
     }
 }
+
+#[tokio::test]
+async fn coupons_stay_on_the_original_providers() {
+    let e = env().await;
+    for (vendor, model) in [("gemini", "gemini-3.6-flash"), ("xai", "grok-4.7")] {
+        let (s, _) = e
+            .post(
+                &e.owner,
+                &format!("/v1/me/apps/{}/coupons", e.app_id),
+                json!({"vendor": vendor, "models": [model], "api_key": "xai-test-BATCHKEY9999",
+                       "per_coupon_usd": 0.5, "total_usd": 1.0, "claim_deadline": deadline()}),
+            )
+            .await;
+        assert_eq!(s, 400, "{vendor}");
+    }
+}

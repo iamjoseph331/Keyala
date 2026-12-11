@@ -29,6 +29,8 @@ class KeyalaViewModel(application: Application) : AndroidViewModel(application) 
     val history = MutableStateFlow<List<JsonObject>>(emptyList())
     val grants = MutableStateFlow<List<JsonObject>>(emptyList())
     val walletRefresh = MutableStateFlow(0)
+    private val selectedWalletMetric = MutableStateFlow(if (vault.showWalletTokens) WalletMetric.Usage else WalletMetric.Money)
+    internal val walletMetric = selectedWalletMetric.asStateFlow()
     val usageConnections = MutableStateFlow<List<JsonObject>>(emptyList())
     private var usageConnectionRevision = 0
     val providers = MutableStateFlow<List<JsonObject>>(emptyList())
@@ -117,6 +119,10 @@ class KeyalaViewModel(application: Application) : AndroidViewModel(application) 
     fun refreshFromToolbar() {
         walletRefresh.update { it + 1 }
         refresh()
+    }
+    internal fun setWalletMetric(metric: WalletMetric) {
+        vault.showWalletTokens = metric == WalletMetric.Usage
+        selectedWalletMetric.value = metric
     }
     fun refresh() {
         refreshWidgets()
