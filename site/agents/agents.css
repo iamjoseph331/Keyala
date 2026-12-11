@@ -1,0 +1,35 @@
+/* Shared warm-paper palette, with the approval receipt as the hero. */
+.hero { display: grid; grid-template-columns: 1.15fr 1fr; gap: 72px; align-items: center; padding: 88px 0 56px; }
+.eyebrow { color: var(--green); font-size: 13px; font-weight: 800; letter-spacing: .1em; text-transform: uppercase; }
+h1 { font-size: clamp(2.8rem, 5.4vw, 4.6rem); line-height: 1.06; max-width: 13ch; }
+.lead { color: var(--muted); font-size: 20px; margin-top: 24px; max-width: 50ch; }
+.actions { display: flex; gap: 12px; flex-wrap: wrap; margin-top: 28px; }
+.receipt { background: var(--card); border: 1px solid var(--line); border-radius: 28px; padding: 32px; box-shadow: var(--shadow); position: relative; }
+.receipt-koala { position: absolute; right: 24px; top: -30px; border-radius: 18px; transform: rotate(6deg); }
+.receipt-row { display: flex; gap: 18px; padding: 22px 0; border-bottom: 1px dashed var(--line); align-items: baseline; }
+.receipt-row p { margin: 8px 0 0; color: var(--muted); }
+.step-no { font: 14px var(--mono); color: var(--green); }
+.prompt { background: var(--paper); border-radius: 12px; padding: 14px; }
+.receipt-total { display: flex; justify-content: space-between; gap: 20px; padding: 22px 0 8px; }
+.receipt-total strong { color: var(--green); white-space: nowrap; }
+.caption { color: var(--muted); font-size: 14px; margin: 16px 0 0; }
+.availability { background: var(--sun); border: 1px solid #e8dbbc; border-radius: 18px; padding: 20px 24px; }
+.availability strong { color: var(--warn); }
+.availability p { margin: 6px 0 0; }
+.section { margin: 80px 0; scroll-margin-top: 100px; }
+.section > h2 { max-width: 32ch; margin-bottom: 30px; }
+.benefits { display: grid; grid-template-columns: repeat(3, 1fr); gap: 18px; }
+.benefits .card { box-shadow: none; padding: 28px; }
+.benefits p, .steps p { color: var(--muted); margin-bottom: 0; }
+.steps { display: grid; grid-template-columns: repeat(2, 1fr); gap: 32px 56px; padding-left: 30px; }
+.steps li { padding-left: 10px; }
+.steps li::marker { color: var(--green); font-family: var(--mono); font-weight: 700; }
+.brief { display: grid; grid-template-columns: 1fr 1fr; gap: 48px; padding: 36px; box-shadow: none; }
+dl { margin: 0; } dl div { padding: 14px 0; border-bottom: 1px dashed var(--line); } dl div:first-child { padding-top: 0; }
+dt { font-weight: 700; color: var(--green); } dd { margin: 4px 0 0; color: var(--muted); }
+.boundaries { max-width: 780px; } .boundaries p { color: var(--muted); }
+.closing { background: var(--green-soft); border-radius: 32px; text-align: center; padding: 48px 24px; }
+.closing img { border-radius: 14px; margin-bottom: 20px; } .closing h2 { max-width: 25ch; margin-inline: auto; } .closing .actions { justify-content: center; }
+@media (max-width: 800px) { .hero { grid-template-columns: 1fr; gap: 56px; padding-top: 48px; } h1 { max-width: 18ch; } .benefits { grid-template-columns: 1fr; } .brief { grid-template-columns: 1fr; gap: 28px; } }
+@media (max-width: 480px) { .hero { padding-top: 36px; } .receipt, .brief { padding: 24px; } .steps { grid-template-columns: 1fr; gap: 26px; } .section { margin-block: 56px; } .nav .wrap { gap: 10px; } }
+.brand-promise { font-family: var(--serif); font-weight: 700; color: var(--green); font-size: 1.4rem; margin-bottom: 24px; }
