@@ -245,6 +245,28 @@ pub async fn claim(
     Ok(Json(c))
 }
 
+/// A mock-transport account (the staging sample account, `users.transport`; not the global mock switch) can neither
+/// issue nor claim a coupon: its calls would be answered by the mock while the coupon balance they hold and settle is
+/// real, so it could fake the consumption of a live issuer's budget.
+pub(crate) async fn refuse_mock_tx(c: &mut SqliteConnection, user: &str) -> R<()> {
+    let t: Option<String> = sqlx::query_scalar("SELECT transport FROM users WHERE id=?")
+        .bind(user)
+        .fetch_optional(&mut *c)
+        .await?;
+    if t.as_deref() == Some("mock") {
+        return Err(api(
+            403,
+            "mock_account_restricted",
+            "the sample account cannot issue or claim coupons",
+        ));
+    }
+    Ok(())
+}
+async fn refuse_mock(s: &AppState, user: &str) -> R<()> {
+    let mut c = s.db.acquire().await?;
+    refuse_mock_tx(&mut c, user).await
+}
+
 /// Claims the batch for `user` or returns the coupon they already hold (same account never gets a second one,
 /// not even after expiry). The first statement is a guarded write: it is the write lock and the reservation in one,
 /// so two racing claims can never both take the last slice.
@@ -267,6 +289,8 @@ pub(crate) async fn claim_in_tx(
     .await?
     .rows_affected()
         == 1;
+    // after the guarded write (it is the write lock); an error here rolls the reservation back with the transaction
+    refuse_mock_tx(&mut *tx, user).await?;
     if !won {
         if let Some(id) =
             sqlx::query_scalar("SELECT id FROM coupons WHERE user_id=? AND batch_id=?")
@@ -1206,6 +1230,9 @@ pub async fn issuer_create(
     J(b): J<NewBatch>,
 ) -> R<Json<Value>> {
     let u = auth_level(&s, &h, READ).await?;
+    // a mock account's key is fake and its checks are mocked: a batch from it would hand live recipients a coupon
+    // that spends nothing real (and its claims would be real)
+    refuse_mock(&s, &u).await?;
     owned_app(&s, &u, &app).await?;
     rate_limit(
         &s,
@@ -1260,7 +1287,8 @@ pub async fn issuer_create(
         )));
     }
     // same shape and liveness check as personal keys (admin keys refused, rejected keys refused)
-    let (key, _checked) = crate::keys::check_key(&s, &b.vendor, &b.api_key).await?;
+    let (key, _checked) =
+        crate::keys::check_key(&s, Some(u.as_str()), &b.vendor, &b.api_key).await?;
     let id = new_id("cpb");
     let (ct, nonce) = encrypt(&s.cfg.master_key, &batch_key_aad(&id, &b.vendor), &key);
     let row = NewRow {

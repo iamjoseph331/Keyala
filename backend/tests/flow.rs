@@ -26,6 +26,7 @@ fn extra() -> Config {
         public_apps: vec![],
         country_header: None,
         password_login: None,
+        mock_login: None,
         apple_signin_key: None,
         apple_auth_url: "http://127.0.0.1:1".into(),
         pause_upstream: false,

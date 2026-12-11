@@ -7,6 +7,7 @@ mod coupons;
 mod enroll;
 pub mod fcm;
 mod keys;
+mod mockseed;
 mod oauth;
 mod ops;
 mod passkey;
@@ -92,6 +93,10 @@ pub struct Config {
     /// One operator-provisioned password account (KEYALA_PASSWORD_LOGIN=`username:sha256hex(password)`),
     /// a fallback while Sign in with Apple is unavailable. Unset = `POST /v1/auth/password` is 404.
     pub password_login: Option<(String, [u8; 32])>,
+    /// The staging sample account (KEYALA_MOCK_LOGIN=`username:sha256hex(password)`, same format as above): a separate
+    /// `{username}@mock.invalid` account whose transport is mock and whose sample data is regenerated at every start.
+    /// Only accepted when `KEYALA_PUBLIC_URL` is staging or a local address (`mock_host_ok`). Unset = inert.
+    pub mock_login: Option<(String, [u8; 32])>,
     /// Sign in with Apple key for revoking tokens on account deletion: (key id, .p8 PEM). Optional.
     pub apple_signin_key: Option<(String, String)>,
     /// Apple's auth host, overridable so tests can serve a local one
@@ -260,19 +265,23 @@ impl Config {
             country_header: env("KEYALA_COUNTRY_HEADER").map(|h| h.to_ascii_lowercase()),
             password_login: match env("KEYALA_PASSWORD_LOGIN") {
                 None => None,
+                Some(v) => Some(user_hash("KEYALA_PASSWORD_LOGIN", &v)?),
+            },
+            mock_login: match env("KEYALA_MOCK_LOGIN") {
+                None => None,
                 Some(v) => {
-                    let err = "KEYALA_PASSWORD_LOGIN must be `username:<64 hex chars of sha256(password)>` (username 3-40 of a-z 0-9 . _ -)";
-                    let (u, h) = v.trim().split_once(':').ok_or(err)?;
-                    let hash: Vec<u8> = (0..h.len())
-                        .step_by(2)
-                        .map(|i| h.get(i..i + 2).and_then(|b| u8::from_str_radix(b, 16).ok()))
-                        .collect::<Option<_>>()
-                        .ok_or(err)?;
-                    let hash: [u8; 32] = hash.try_into().map_err(|_| err)?;
-                    if !username_ok(u) {
-                        return Err(err.into());
+                    let m = user_hash("KEYALA_MOCK_LOGIN", &v)?;
+                    // never on production (or any host that is not staging / local), and never the operator's name
+                    if !mock_host_ok(&public_url) {
+                        return Err("KEYALA_MOCK_LOGIN is only accepted when KEYALA_PUBLIC_URL is https://staging.keyala.io or a localhost address".into());
                     }
-                    Some((u.to_string(), hash))
+                    if env("KEYALA_PASSWORD_LOGIN")
+                        .and_then(|p| p.trim().split_once(':').map(|(u, _)| u.to_string()))
+                        .is_some_and(|u| u == m.0)
+                    {
+                        return Err("KEYALA_MOCK_LOGIN must not use the same username as KEYALA_PASSWORD_LOGIN".into());
+                    }
+                    Some(m)
                 }
             },
             public_apps: match env("KEYALA_PUBLIC_APPS") {
@@ -317,6 +326,22 @@ pub struct Inner {
     pub fcm_token: fcm::TokenCache,
     /// the mock mail transport (KEYALA_EMAIL_MOCK=1): records attempts, scripts provider statuses
     pub mail_mock: std::sync::Mutex<MailMock>,
+}
+impl Inner {
+    /// Mock transport for this account: the global `KEYALA_VENDOR_MOCK` switch, or the account's stored
+    /// `transport = 'mock'` (set once by `mockseed`, never by an endpoint, and kept whatever the env says later).
+    /// An unknown account is an error (`RowNotFound`), never "live": a key check or a call racing the deletion of its
+    /// account must not fall through to the real transport.
+    pub async fn mock_transport(&self, user: &str) -> Result<bool, sqlx::Error> {
+        if self.cfg.vendor_mock {
+            return Ok(true);
+        }
+        let t: String = sqlx::query_scalar("SELECT transport FROM users WHERE id=?")
+            .bind(user)
+            .fetch_one(&self.db)
+            .await?;
+        Ok(t == "mock")
+    }
 }
 pub type AppState = Arc<Inner>;
 
@@ -379,6 +404,8 @@ pub async fn build_state(cfg: Config) -> Result<AppState, Box<dyn std::error::Er
             .bind(&a.id).bind(a.name.trim()).bind(&a.homepage).bind(hash_token(&new_token("keyala_app_"))).bind(serde_json::to_string(&a.allowed_origins)?).bind(now())
             .execute(&state.db).await?;
     }
+    // the staging sample account: inert unless KEYALA_MOCK_LOGIN is set on staging / a local host
+    mockseed::seed(&state).await?;
     if state.cfg.apns.is_none() {
         tracing::info!("APNs not configured (KEYALA_APNS_*): iOS push notifications are disabled");
     }
@@ -786,6 +813,42 @@ pub fn username_ok(u: &str) -> bool {
     (3..=40).contains(&u.len())
         && u.bytes()
             .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b"._-".contains(&b))
+}
+/// `username:<64 hex chars of sha256(password)>`, the format of KEYALA_PASSWORD_LOGIN and KEYALA_MOCK_LOGIN.
+pub fn user_hash(var: &str, v: &str) -> Result<(String, [u8; 32]), String> {
+    let err = format!("{var} must be `username:<64 hex chars of sha256(password)>` (username 3-40 of a-z 0-9 . _ -)");
+    let (u, h) = v.trim().split_once(':').ok_or_else(|| err.clone())?;
+    let hash: Vec<u8> = (0..h.len())
+        .step_by(2)
+        .map(|i| h.get(i..i + 2).and_then(|b| u8::from_str_radix(b, 16).ok()))
+        .collect::<Option<_>>()
+        .ok_or_else(|| err.clone())?;
+    let hash: [u8; 32] = hash.try_into().map_err(|_| err.clone())?;
+    if !username_ok(u) {
+        return Err(err);
+    }
+    Ok((u.to_string(), hash))
+}
+/// Hosts where the mock account may exist: `https://staging.keyala.io` (no port) and local addresses. Everything
+/// else, production `app.keyala.io` included, is refused.
+pub fn mock_host_ok(public_url: &str) -> bool {
+    let lower = public_url.trim().to_ascii_lowercase();
+    let Some((scheme, rest)) = lower.split_once("://") else {
+        return false;
+    };
+    let hostport = rest.split(['/', '?', '#']).next().unwrap_or("");
+    if hostport.contains('@') {
+        return false;
+    }
+    let host = match hostport.rsplit_once(':') {
+        Some((h, p)) if !p.is_empty() && p.bytes().all(|b| b.is_ascii_digit()) => h,
+        _ => hostport,
+    };
+    match scheme {
+        "https" if hostport == "staging.keyala.io" => true,
+        "http" | "https" => matches!(host, "localhost" | "127.0.0.1" | "[::1]"),
+        _ => false,
+    }
 }
 /// Equal-length byte compare whose time does not depend on where the inputs differ.
 pub fn ct_eq(a: &[u8], b: &[u8]) -> bool {

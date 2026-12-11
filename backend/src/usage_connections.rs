@@ -146,8 +146,9 @@ async fn mock_body(key: &str, vendor: &str) -> Result<Vec<u8>, Fail> {
 }
 
 /// The provider call: fixed URL, no redirects (the shared client), 10 s, body capped at 64 KB.
-async fn fetch(s: &AppState, vendor: &str, key: &str) -> Result<Vec<u8>, Fail> {
-    if s.cfg.vendor_mock {
+/// `mock`: the account's transport is mock (`AppState::mock_transport`): canned answers, no network.
+async fn fetch(s: &AppState, mock: bool, vendor: &str, key: &str) -> Result<Vec<u8>, Fail> {
+    if mock {
         return mock_body(key, vendor).await;
     }
     let req = match vendor {
@@ -408,7 +409,11 @@ pub async fn sync(State(s): State<AppState>, h: HeaderMap, Path(id): Path<String
             "stored data cannot be decrypted with this server's key; the operator has been alerted",
         )
     })?;
-    let obs = match fetch(&s, &vendor, &key).await.and_then(|b| parse(&vendor, &b)) {
+    let mock = s.mock_transport(&u).await?;
+    let obs = match fetch(&s, mock, &vendor, &key)
+        .await
+        .and_then(|b| parse(&vendor, &b))
+    {
         Ok(o) => o,
         Err(Fail::Permission) => return Err(api(422, "provider_permission_required", "the provider refused this key for usage information (key rejected or missing permission)")),
         Err(Fail::Management) => return Err(api(422, "management_key_refused", "this is a management key; Keyala only reads usage with an ordinary key")),
