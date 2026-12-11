@@ -5,6 +5,14 @@ Java 17, Gradle 8.11.1. Four tabs provide requests/history, connected apps, keys
 and account/security settings. The app talks to the existing public contract in
 `docs/PLAN.md`. Google accounts remain separate from Apple accounts with the same email.
 
+## Keys usage display
+
+Keys starts in Money mode. Choose Usage to show Keyala's reported input and
+output tokens in the overview, provider rows, and daily chart. The app remembers
+your choice on this device. A missing token count appears as an em dash, and a
+reported zero stays zero. Provider snapshots keep their original units and
+sync times. Statements and the spending widget show cost in dollars.
+
 ## Build and local verification
 
 Install Android platform 36 and a Java 17+ JDK, then set `ANDROID_HOME` to your SDK.
