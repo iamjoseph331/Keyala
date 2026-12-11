@@ -136,3 +136,33 @@ section { padding: 88px 0; }
 }
 @media (max-width: 520px) { .steps { grid-template-columns: minmax(0, 1fr); } .beta { font-size: 16px; } }
 .hero .wrap > *, .cmp > *, .roles > *, .dsteps > *, .steps > *, .ids > *, .trust > *, .now > * { min-width: 0; }
+
+/* Brand promise first, then a plain explanation and concrete benefits. */
+.hero .hero-subhead { margin: 20px 0 0; font-size: clamp(1.25rem, 2.5vw, 1.65rem); font-weight: 700; line-height: 1.3; color: var(--green); }
+.hero .lead { margin-top: 16px; }
+.value-summary { padding: 0 0 88px; scroll-margin-top: 90px; }
+.value-summary h2 { max-width: 28ch; }
+.value-cards { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 24px; margin-top: 28px; }
+.value-cards > div { background: var(--card); border: 1px solid var(--line); border-radius: 22px; padding: 24px; }
+.value-cards h3 { color: var(--green); } .value-cards p { color: var(--muted); margin: 0; }
+.value-note { max-width: 65ch; font-size: 15px; margin-top: 20px; }
+.value-summary + .film { margin-top: 0; }
+@media (max-width: 700px) { .value-cards { grid-template-columns: 1fr; gap: 14px; } .value-summary { padding-bottom: 64px; } }
+
+/* Screens stay readable on mobile; links expose each unmodified full-size capture. */
+.usage-showcase { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 48px; max-width: 900px; margin: 48px auto 0; }
+.usage-showcase figure { margin: 0; text-align: center; min-width: 0; }
+.usage-showcase figcaption { min-height: 120px; }
+.usage-showcase figcaption p { color: var(--muted); }
+.usage-showcase a { display: block; max-width: 310px; margin-inline: auto; }
+.usage-showcase img { display: block; width: 100%; border-radius: 28px; border: 1px solid var(--line); box-shadow: var(--shadow); }
+.stats-caption { font-size: 14px; margin: 24px 0 0; }
+.developer-report-showcase { display: grid; grid-template-columns: minmax(0, 1fr); align-items: start; gap: 40px; margin: 40px 0 28px; padding: 32px; background: var(--card); border: 1px solid var(--line); border-radius: 28px; }
+.developer-report-showcase h3 { font-family: var(--serif); font-size: clamp(1.5rem, 3vw, 2rem); }
+.developer-report-showcase figure { margin: 0; min-width: 0; }
+.developer-report-showcase img { display: block; width: 100%; border: 1px solid var(--line); border-radius: 16px; }
+@media (max-width: 700px) { .usage-showcase, .developer-report-showcase { grid-template-columns: minmax(0, 1fr); gap: 32px; } .usage-showcase figcaption { min-height: 0; } .developer-report-showcase { padding: 20px; } }
+@media (max-width: 640px) { .value-summary { scroll-margin-top: 130px; } }
+
+.usage-showcase .tag, .developer-report-showcase .tag { margin-bottom: 12px; }
+.developer-report-showcase > div { max-width: 720px; }
