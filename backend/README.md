@@ -38,6 +38,7 @@ cargo test && cargo clippy --all-targets -- -D warnings
 | `KEYALA_PUBLIC_APPS` | unset | JSON array of browser apps `[{"id":"app_x","name":"X","homepage":null,"allowed_origins":["https://x.github.io"]}]`, upserted on every start (survives the free-plan DB reset) so a static page can ship a fixed `app_id` |
 | `KEYALA_COUNTRY_HEADER` | unset | header your trusted edge sets to the client country (`cf-ipcountry` behind Cloudflare). The country of the phone approving a connect is stored as a 2-letter code (never the IP) for developer reports. Leave unset if nothing in front of the server sets it, or clients could forge it |
 | `KEYALA_RESEND_API_KEY`, `KEYALA_EMAIL_FROM` | unset | Coupon alert email via Resend (`https://api.resend.com/emails`, fixed in code; nothing configurable can redirect it). Both needed. `KEYALA_EMAIL_FROM` is a verified sender such as `Keyala <coupons@your-domain>`. Unset = email off: batches report `email_enabled: false` and events are recorded as `skipped` |
+| `KEYALA_RESEND_API_KEY` (alone) | unset | Also sends web-password reset links, always from `Keyala <support@keyala.io>` (keyala.io must be a verified Resend domain). Unset = reset mail off; `/v1/auth/password/forgot` still answers `{sent:true}` |
 | `KEYALA_EMAIL_MOCK` | off | `1` marks coupon alerts `sent` with provider `mock` and makes no network call (tests, local runs); dev-login issuers count as mailable only in this mode |
 | `KEYALA_PLAZA_ENABLED` | off | `1` turns on Plaza, the reviewed community app list (`GET /v1/plaza`, `/examples`, console submit/review). Enable on staging only until the owner approves production |
 | `KEYALA_PLAZA_REVIEWERS` | empty | comma-separated stable identities allowed to approve/reject: `google:<sub>`, `apple:<sub>` or `password:<operator username>`. Read your own as `plaza_review_id` in GET `/v1/me` (shown in the console while Plaza is on). Empty = nobody, so nothing becomes public. Not emails or user ids |
@@ -68,7 +69,7 @@ enabled; the OAuth access token is cached until shortly before it expires.
 B=http://localhost:8080
 # 1. user: dev login, store a key (write-only; only last4 is ever returned)
 S=$(curl -s $B/v1/auth/dev -d '{"email":"me@example.com"}' | jq -r .session_token)
-curl -s -X PUT $B/v1/me/keys/openai -H "Authorization: Bearer $S" -d '{"api_key":"sk-demo-1234567890"}'
+curl -s -X POST $B/v1/me/keys -H "Authorization: Bearer $S" -d '{"vendor":"openai","name":"Demo key","api_key":"sk-demo-1234567890"}'
 # 2. developer: register an app, start a connect
 APP=$(curl -s $B/v1/apps -d '{"name":"Demo app"}' | jq -r .app_secret)
 CODE=$(curl -s $B/v1/connect -H "Authorization: Bearer $APP" -d '{"vendor":"openai"}' | jq -r .connect_code)

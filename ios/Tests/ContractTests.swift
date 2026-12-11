@@ -3,6 +3,27 @@ import Foundation
 @main
 enum ContractTests {
     static func main() throws {
+        for code in ["KY-AB12", "KY-AB12CD34"] {
+            for input in [code.lowercased(), "keyala://connect/" + code.lowercased(), AppPreferences.productionURL + "/connect/" + code.lowercased()] {
+                precondition(PairingLink.code(from: input) == code)
+            }
+        }
+        for code in ["KY-1234567", "KY-123456789", "KY-AB12_CD3", "keyala://connect/KY-AB12CD34/extra"] {
+            precondition(PairingLink.code(from: code) == nil)
+        }
+        let agentPreview = try JSONDecoder().decode(ConnectPreview.self, from: Data(#"{"kind":"agent","client_label":"My computer","app":{"name":"Local agent"},"vendor":"gemini","requires_ask":true}"#.utf8))
+        precondition(agentPreview.isAgent && agentPreview.clientLabel == "My computer" && agentPreview.requiresAsk == true)
+        precondition(agentPreview.keyProvider == .gemini && agentPreview.vendor.title == "Gemini (Google)")
+        for vendor in ["gemini", "future_vendor"] {
+            let grants = try JSONDecoder().decode([GrantRecord].self, from: Data("""
+            [{"id":"gr_agent","kind":"agent","client_label":"My computer","app":{"id":"app_local_agent","name":"Local agent"},"vendor":"\(vendor)","policy":{"mode":"count","remaining_count":3,"expires_at":"2099-01-01T00:00:00Z"}}]
+            """.utf8))
+            precondition(grants[0].isAgent && grants[0].clientLabel == "My computer" && grants[0].maxRequests == 3)
+            precondition(grants[0].provider.title == (vendor == "gemini" ? "Gemini (Google)" : vendor))
+            precondition(grants[0].expiresAt == "2099-01-01T00:00:00Z")
+        }
+        var legacyRequest = try JSONDecoder().decode(RequestRecord.self, from: Data(#"{"id":"req_agent","grant_id":"gr_agent","app":{"id":"app_local_agent","name":"Local agent"},"vendor":"gemini","model":"test-model","status":"pending","created_at":"2026-12-10T00:00:00Z","estimated_usd":0.01}"#.utf8))
+        precondition(legacyRequest.grantID == "gr_agent" && legacyRequest.appID == "app_local_agent")
         let loginID = "wl_abcdefghijklmnopqrstuv"
         for host in [AppPreferences.productionURL, AppPreferences.stagingURL] {
             precondition(WebLoginLink.id(from: host + "/login/" + loginID) == loginID)
@@ -147,8 +168,12 @@ enum ContractTests {
         let restored = try decoder.decode(AuthenticatedSession.self, from: JSONEncoder().encode(login))
         precondition(restored.user.id == "usr_test" && restored.user.displayEmail == "preview@example.invalid")
         precondition(AccountProfile(id: "usr_apple", email: "placeholder@apple.invalid").displayEmail == nil)
-        let routerKey = try decoder.decode(KeyRecord.self, from: Data(#"{"vendor":"openrouter","last4":"O123","created_at":"2026-11-18T00:00:00Z"}"#.utf8))
+        let routerKey = try decoder.decode(KeyRecord.self, from: Data(#"{"id":"key_router","name":"Router","vendor":"openrouter","last4":"O123","created_at":"2026-11-18T00:00:00Z"}"#.utf8))
         precondition(routerKey.provider == .openRouter && routerKey.provider.title == "OpenRouter")
+        let unknownProvider = try decoder.decode(Provider.self, from: Data(#""future-provider""#.utf8))
+        precondition(unknownProvider.rawValue == "future-provider")
+        let otherRouterKey = try decoder.decode(KeyRecord.self, from: Data(#"{"id":"key_router_other","name":"Other","vendor":"openrouter","last4":"O123"}"#.utf8))
+        precondition(routerKey.id != otherRouterKey.id, "Same provider and last4 are not key identity")
         precondition(Provider.openRouter.keyPlaceholder == "sk-or-v1-...")
         let callbackURL = URL(string: "https://staging.keyala.io/oauth/openrouter/callback")!
         let oauthState = String(repeating: "a", count: 22)
@@ -175,13 +200,15 @@ enum ContractTests {
         for callback in ["keyala://oauth/openrouter?status=ok&status=error", "keyala://oauth/openrouter?status=ok&flow=wrong", "keyala://oauth/openrouter?status=ok", "keyala://oauth/openrouter?status=ok&api_key=secret", "keyala://evil/openrouter?status=ok", "https://oauth/openrouter?status=ok"] {
             do { try OpenRouterCallback.validate(URL(string: callback)!, expectedFlowID: oauthFlowID); preconditionFailure("Untrusted provider callbacks must be rejected") } catch APIError.invalidResponse { }
         }
-        let savedFlow = try decoder.decode(OpenRouterFlow.self, from: JSONSerialization.data(withJSONObject: ["flow_id": oauthFlowID, "provider": "openrouter", "status": "saved", "last4": "O123"]))
+        let savedFlow = try decoder.decode(OpenRouterFlow.self, from: JSONSerialization.data(withJSONObject: ["flow_id": oauthFlowID, "provider": "openrouter", "status": "saved", "last4": "O123", "key_id": "key_router"]))
         precondition(savedFlow.confirmedKey(in: [routerKey], expectedFlowID: oauthFlowID)?.lastFour == "O123")
         precondition(savedFlow.confirmedKey(in: [routerKey], expectedFlowID: "of_other") == nil)
         precondition(savedFlow.confirmedKey(in: [], expectedFlowID: oauthFlowID) == nil)
+        precondition(savedFlow.confirmedKey(in: [otherRouterKey], expectedFlowID: oauthFlowID) == nil, "Matching last4 must never confirm another key")
         let pendingFlow = try decoder.decode(OpenRouterFlow.self, from: JSONSerialization.data(withJSONObject: ["flow_id": oauthFlowID, "provider": "openrouter", "status": "pending", "last4": "O123"]))
         precondition(pendingFlow.confirmedKey(in: [routerKey], expectedFlowID: oauthFlowID) == nil, "An existing key cannot confirm a pending authorization")
         var shortcut = makeRequest(id: "req_shortcut", status: "pending", createdAt: "2026-11-18T00:00:00Z", payload: .object(["messages": .array([.object(["role": .string("user"), "content": .string("繁體中文と日本語")])])]))
+        shortcut.grantKind = "app"
         shortcut.estimatedCostMicrousd = 50_000
         precondition(shortcut.canApproveWithSwipe && shortcut.readableMessages.first?.text == "繁體中文と日本語")
         shortcut.estimatedCostMicrousd = 50_001
@@ -190,6 +217,22 @@ enum ContractTests {
         precondition(!shortcut.canApproveWithSwipe)
         shortcut.estimatedCostMicrousd = 28; shortcut.payload = nil
         precondition(!shortcut.canApproveWithSwipe)
+        for kind in ["agent", "app", "unknown", ""] {
+            let data = Data("""
+            {"id":"req_agent","grant_id":"unloaded_grant","grant_kind":"\(kind)","client_label":"My computer","app":{"id":"app_local_agent","name":"Local agent"},"vendor":"openai","model":"test-model","status":"pending","created_at":"2026-12-10T00:00:00Z","estimated_usd":0.01,"payload":{"messages":[]}}
+            """.utf8)
+            let record = try decoder.decode(RequestRecord.self, from: data)
+            precondition(record.isAgent == (kind == "agent"))
+            precondition(record.allowsTrust == (kind == "app"))
+            precondition(record.canApproveWithSwipe == (kind == "app"))
+            precondition(record.requiresFullReview == (kind != "app"))
+            let encoded = try JSONSerialization.jsonObject(with: JSONEncoder().encode(record)) as! [String: Any]
+            precondition(encoded["grant_kind"] as? String == kind && encoded["client_label"] as? String == "My computer")
+            let merged = RequestHistory.merging(existing: [], incoming: [record]).first!
+            precondition(merged.isAgent == record.isAgent && merged.clientLabel == "My computer")
+        }
+        legacyRequest.payload = .object(["messages": .array([])])
+        precondition(!legacyRequest.allowsTrust && !legacyRequest.canApproveWithSwipe && legacyRequest.requiresFullReview, "Missing metadata must not enable trust or swipe")
         let browserPreview = try decoder.decode(ConnectPreview.self, from: Data(#"{"app":{"name":"Resume Tailor"},"vendor":"openai","origin":"https://example.invalid:8443","requires_ask":true}"#.utf8))
         precondition(browserPreview.sourceHost == "example.invalid:8443" && browserPreview.requiresAsk == true)
         let serverPreview = try decoder.decode(ConnectPreview.self, from: Data(#"{"app":{"name":"Example app"},"vendor":"anthropic","origin":null,"requires_ask":false}"#.utf8))
@@ -211,11 +254,11 @@ enum ContractTests {
             preconditionFailure("Out-of-range costs must fail decoding without trapping.")
         } catch is DecodingError { }
 
-        let key = try decoder.decode(KeyRecord.self, from: #"{"vendor":"anthropic","last4":"A123","created_at":"2026-11-14T00:00:00Z"}"#.data(using: .utf8)!)
+        let key = try decoder.decode(KeyRecord.self, from: #"{"id":"key_anthropic","name":"Research","vendor":"anthropic","last4":"A123","created_at":"2026-11-14T00:00:00Z"}"#.data(using: .utf8)!)
         precondition(key.provider == .anthropic && key.lastFour == "A123")
 
 
-        let uncheckedKey = try decoder.decode(KeyRecord.self, from: Data(#"{"vendor":"openai","last4":"ABCD","checked":false}"#.utf8))
+        let uncheckedKey = try decoder.decode(KeyRecord.self, from: Data(#"{"id":"key_openai","name":"Work","vendor":"openai","last4":"ABCD","check":{"result":"unreachable","endpoint":"/v1/models","checked_at":"2026-12-06T00:00:00Z"}}"#.utf8))
         precondition(uncheckedKey.checked == false)
 
         let grant = try decoder.decode(GrantRecord.self, from: #"{"id":"grant-1","app":{"id":"app-1","name":"Sketchpad"},"vendor":"openai","policy":{"mode":"count","remaining_count":7,"expires_at":"2026-12-01T00:00:00Z"},"created_at":"2026-11-14T00:00:00Z","spent_usd":0.42,"request_count":3}"#.data(using: .utf8)!)
@@ -233,6 +276,20 @@ enum ContractTests {
         precondition(CouponLink.matchesServer("https://custom.example:8443" + couponPath, activeServer: "https://custom.example:8443"))
         for foreignServer in [AppPreferences.productionURL, AppPreferences.legacyStagingURL, "https://staging.keyala.io.evil", "https://staging.keyala.io:8443"] {
             precondition(!CouponLink.matchesServer(foreignServer + couponPath, activeServer: AppPreferences.stagingURL))
+        }
+        let catalogURL = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
+            .appendingPathComponent("../Keyala/Localizable.xcstrings")
+        let catalog = try JSONSerialization.jsonObject(with: Data(contentsOf: catalogURL)) as! [String: Any]
+        let copy = catalog["strings"] as! [String: [String: Any]]
+        for key in ["Only in %@", "Sponsored by %@", "Valid for %lld days after claim", "Flip to see how it works", "Back to coupon details", "Used up or expired? Calls stop. Your own key is never used instead."] {
+            let translations = copy[key]?["localizations"] as? [String: [String: Any]]
+            for locale in ["en", "zh-Hant", "ja"] {
+                let unit = translations?[locale]?["stringUnit"] as? [String: String]
+                precondition(unit?["state"] == "translated" && unit?["value"]?.isEmpty == false, "Missing coupon copy: \(locale) / \(key)")
+                for placeholder in ["%@", "%lld"] where key.contains(placeholder) {
+                    precondition(unit?["value"]?.components(separatedBy: placeholder).count == 2, "Coupon interpolation must survive translation")
+                }
+            }
         }
         let couponJSON = #"{"id":"c_1","batch_id":"b_1","app":{"id":"app-1","name":"Sketchpad","homepage":null,"icon_url":null},"vendor":"openai","models":["gpt-4.1-mini"],"remaining_usd":0.8587,"expires_at":"2099-01-01T00:00:00.000Z","status":"active"}"#
         let coupon = try decoder.decode(Coupon.self, from: Data(couponJSON.utf8))
@@ -300,6 +357,42 @@ enum ContractTests {
         } catch APIError.insecureServer { }
         let localURL = try APIClient(baseURL: "http://127.0.0.1:8080", allowLocalHTTP: true, token: nil).resolvedURL(for: "/v1/me/keys")
         precondition(localURL.path == "/v1/me/keys")
+        let period = UsagePeriod.days(7, now: ISO8601DateFormatter().date(from: "2026-12-06T23:59:59Z")!)
+        precondition(period.from == "2026-11-30" && period.to == "2026-12-07", "UTC boundaries must not depend on device timezone")
+        let unknownStats = try decoder.decode(UsageStats.self, from: Data(#"{"requests":1,"completed":1,"failed":0,"denied":0,"expired":0,"uncertain":0,"pending":0,"unmetered":1,"cost_micro":null,"cost_usd":null,"input_tokens":null,"output_tokens":null}"#.utf8))
+        precondition(unknownStats.costMicro == nil && unknownStats.unmetered == 1 && unknownStats.inputTokens == nil && unknownStats.outputTokens == nil)
+        let knownFreeStats = try decoder.decode(UsageStats.self, from: Data(#"{"requests":1,"completed":1,"failed":0,"denied":0,"expired":0,"uncertain":0,"pending":0,"unmetered":0,"cost_micro":0,"cost_usd":0,"input_tokens":8,"output_tokens":2}"#.utf8))
+        precondition(knownFreeStats.costMicro == 0 && knownFreeStats.inputTokens == 8)
+        let draft = StatementDraft(period: period, scope: StatementScope(type: "key", id: "key_work", label: "Private label"), appIDs: ["app_work"])
+        let draftJSON = try JSONSerialization.jsonObject(with: JSONEncoder().encode(draft)) as! [String: Any]
+        precondition(Set((draftJSON["period"] as! [String: Any]).keys) == ["from", "to"])
+        precondition((draftJSON["scope"] as! [String: Any])["label"] == nil, "Do not send frozen response metadata back in create requests")
+        precondition((draftJSON["formats"] as! [String]).contains("pdf"))
+        let registry = try decoder.decode([ProviderDefinition].self, from: Data(#"[{"id":"future","name":"Future","logo_url":null,"key_pattern_hint":"secret","capabilities":["key_check","future_capability"],"console_url":"https://example.invalid/keys"}]"#.utf8))
+        precondition(registry[0].provider.rawValue == "future" && registry[0].capabilities.contains("future_capability"))
+        let plusURL = try client.resolvedURL(for: "/v1/me/statements/options?scope_id=R%2BD%20%E6%97%A5%E6%9C%AC&scope_type=project")
+        precondition(plusURL.absoluteString.contains("R%2BD"), "Preserve escaped plus for Axum form query decoding")
+        let rawPlusURL = try client.resolvedURL(for: "/v1/me/statements/options?scope_id=R+D")
+        precondition(rawPlusURL.absoluteString.contains("R%2BD"))
+        let pairingKeys = try decoder.decode(ConnectPreview.self, from: Data(#"{"app":{"name":"Work"},"vendor":"openai","keys":[{"id":"key_work","name":"Work","vendor":"openai","last4":"work"}]}"#.utf8))
+        precondition(pairingKeys.keys?.first?.id == "key_work")
+        let connections = try JSONDecoder().decode([UsageConnection].self, from: Data("""
+        [{"id":"uc_open","key_id":"key_open","vendor":"openrouter","key_name":"Work","key_last4":"1234",
+          "scope":"key","created_at":"2026-12-07T00:00:00Z","latest":{"synced_at":"2026-12-07T01:00:00.125Z",
+          "period_start":null,"period_end":null,"unit":"usd","used":0,"limit":null,"remaining":null,"reset_at":null,"source":"openrouter:key"}},
+         {"id":"uc_voice","key_id":"key_voice","vendor":"elevenlabs","key_name":"Voice","key_last4":"2345",
+          "scope":"account","created_at":"2026-12-07T00:00:00Z","latest":{"synced_at":"2026-12-07T01:00:00Z",
+          "period_start":null,"period_end":"2027-01-01T00:00:00Z","unit":"characters","used":1200,"limit":5000,
+          "remaining":3800,"reset_at":"2027-01-01T00:00:00Z","source":"elevenlabs:subscription"}}]
+        """.utf8))
+        precondition(connections[0].scope == .key && connections[0].latest?.unit == .usd)
+        precondition(connections[0].latest?.used == 0 && connections[0].latest?.limit == nil)
+        precondition(connections[1].scope == .account && connections[1].latest?.unit == .characters)
+        precondition(connections[1].latest?.remaining == 3800 && connections[1].latest?.resetAt == connections[1].latest?.periodEnd)
+        let oneDay = ISO8601DateFormatter().date(from: "2026-12-08T01:00:00Z")!
+        precondition(connections[1].latest?.isStale(at: oneDay) == false)
+        precondition(connections[1].latest?.isStale(at: oneDay.addingTimeInterval(1)) == true)
+        precondition(connections[0].latest?.isStale(at: oneDay) == false)
         print("Keyala contract checks passed")
     }
 

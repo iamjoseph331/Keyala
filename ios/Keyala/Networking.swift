@@ -85,7 +85,7 @@ final class APIClient {
         if relative.count > 1 {
             let query = String(relative[1])
             let queryParts = URLComponents(string: "https://query.invalid/?\(query)")
-            components?.queryItems = queryParts?.queryItems
+            components?.percentEncodedQuery = queryParts?.percentEncodedQuery?.replacingOccurrences(of: "+", with: "%2B")
         }
         guard let result = components?.url else { throw APIError.invalidURL }
         return result
@@ -230,11 +230,67 @@ final class APIClient {
         try await send("/v1/me/oauth/openrouter/flows/\(id)" + (cancel ? "/cancel" : ""), method: cancel ? "POST" : "GET")
     }
 
-    func addKey(provider: Provider, value: String, label: String) async throws -> KeyRecord {
-        struct Body: Encodable { let apiKey: String; enum CodingKeys: String, CodingKey { case apiKey = "api_key" } }
-        return try await send("/v1/me/keys/\(provider.rawValue)", method: "PUT", body: Body(apiKey: value))
+    func providers() async throws -> [ProviderDefinition] { try await send("/v1/providers", authenticated: false) }
+    func addKey(provider: Provider, value: String, label: String, purpose: String = "", project: String = "") async throws -> KeyRecord {
+        struct Body: Encodable { let vendor: Provider; let api_key: String; let name: String; let purpose: String?; let project: String? }
+        return try await send("/v1/me/keys", method: "POST", body: Body(vendor: provider, api_key: value, name: label.isEmpty ? provider.title : label, purpose: purpose.isEmpty ? nil : purpose, project: project.isEmpty ? nil : project))
     }
-    func deleteKey(provider: Provider) async throws { let _: EmptyResponse = try await send("/v1/me/keys/\(provider.rawValue)", method: "DELETE") }
+    func updateKey(id: String, name: String, purpose: String, project: String) async throws -> KeyRecord {
+        struct Body: Encodable { let name: String; let purpose: String; let project: String }
+        return try await send("/v1/me/keys/\(id)", method: "PATCH", body: Body(name: name, purpose: purpose, project: project))
+    }
+    func replaceKey(id: String, secret: String) async throws -> KeyRecord {
+        struct Body: Encodable { let api_key: String }
+        return try await send("/v1/me/keys/\(id)/secret", method: "PUT", body: Body(api_key: secret))
+    }
+    func checkKey(id: String) async throws -> KeyRecord { try await send("/v1/me/keys/\(id)/check", method: "POST") }
+    func deleteKey(id: String) async throws { let _: EmptyResponse = try await send("/v1/me/keys/\(id)", method: "DELETE") }
+    func rebindGrant(id: String, keyID: String) async throws -> GrantRecord {
+        struct Body: Encodable { let key_id: String }
+        return try await send("/v1/me/grants/\(id)/key", method: "PUT", body: Body(key_id: keyID))
+    }
+    private func query(_ path: String, _ items: [(String, String?)]) -> String {
+        var c = URLComponents(); c.queryItems = items.compactMap { key, value in value.map { URLQueryItem(name: key, value: $0) } }
+        return path + (c.percentEncodedQuery.map { "?" + $0 } ?? "")
+    }
+    func usage(from: String, to: String, provider: Provider? = nil, groupBy: String? = "vendor", keyID: String? = nil) async throws -> UsageReport {
+        try await send(query("/v1/me/usage", [("from", from), ("to", to), ("bucket", "day"), ("group_by", groupBy), ("vendor", provider?.rawValue), ("key_id", keyID)]))
+    }
+    func inboxSummary() async throws -> InboxSummary { try await send("/v1/me/inbox-summary") }
+    func usageConnections() async throws -> [UsageConnection] { try await send("/v1/me/usage-connections") }
+    func enableUsageConnection(keyID: String) async throws -> UsageConnection {
+        struct Body: Encodable { let key_id: String }
+        return try await send("/v1/me/usage-connections", method: "POST", body: Body(key_id: keyID))
+    }
+    func syncUsageConnection(id: String) async throws -> UsageConnection {
+        try await send("/v1/me/usage-connections/\(id)/sync", method: "POST")
+    }
+    func disconnectUsageConnection(id: String) async throws {
+        let _: EmptyResponse = try await send("/v1/me/usage-connections/\(id)", method: "DELETE")
+    }
+    func statementOptions(_ draft: StatementDraft) async throws -> StatementOptions {
+        try await send(query("/v1/me/statements/options", [("from", draft.period.from), ("to", draft.period.to), ("scope_type", draft.scope.type), ("scope_id", draft.scope.id)]))
+    }
+    func issueStatement(_ draft: StatementDraft) async throws -> StatementRecord { try await send("/v1/me/statements", method: "POST", body: draft) }
+    func statements(before: String? = nil) async throws -> StatementPage { try await send(query("/v1/me/statements", [("cursor", before)])) }
+    func statement(id: String) async throws -> StatementRecord { try await send("/v1/me/statements/\(id)") }
+    func deleteStatement(id: String) async throws { let _: EmptyResponse = try await send("/v1/me/statements/\(id)", method: "DELETE") }
+    func statementFile(id: String, format: String) async throws -> Data {
+        guard ["pdf", "csv"].contains(format), let token else { throw APIError.missingSession }
+        var request = URLRequest(url: try url("/v1/me/statements/\(id)/files/\(format)"))
+        request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+        let (data, response) = try await Self.session.data(for: request)
+        guard let http = response as? HTTPURLResponse else { throw APIError.invalidResponse }
+        if http.statusCode == 401 { throw APIError.unauthorized }
+        guard (200..<300).contains(http.statusCode) else {
+            let object = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any]
+            let message = (object?["error"] as? [String: Any])?["message"] as? String ?? "Request failed."
+            throw APIError.http(http.statusCode, message)
+        }
+        let expected = format == "pdf" ? "application/pdf" : "text/csv"
+        guard http.value(forHTTPHeaderField: "Content-Type")?.hasPrefix(expected) == true else { throw APIError.invalidResponse }
+        return data
+    }
     func logout() async throws { let _: EmptyResponse = try await send("/v1/me/logout", method: "POST") }
     func revokeOtherSessions() async throws {
         struct Body: Encodable { let keep_current = true }
@@ -251,9 +307,9 @@ final class APIClient {
         return try await send("/v1/me/grants/\(id)", method: "PATCH", body: Body(policy: policy))
     }
     func connectPreview(code: String) async throws -> ConnectPreview { try await send("/v1/me/connect/\(code)") }
-    func connectDecision(code: String, approve: Bool, policy: Policy? = nil, billingVendor: Provider? = nil) async throws {
-        struct Body: Encodable { let policy: Policy?; let billing_vendor: Provider? }
-        let _: EmptyResponse = try await send("/v1/me/connect/\(code)/\(approve ? "approve" : "deny")", method: "POST", body: approve ? Body(policy: policy, billing_vendor: billingVendor) : nil)
+    func connectDecision(code: String, approve: Bool, policy: Policy? = nil, billingVendor: Provider? = nil, keyID: String? = nil) async throws {
+        struct Body: Encodable { let policy: Policy?; let billing_vendor: Provider?; let key_id: String? }
+        let _: EmptyResponse = try await send("/v1/me/connect/\(code)/\(approve ? "approve" : "deny")", method: "POST", body: approve ? Body(policy: policy, billing_vendor: billingVendor, key_id: keyID) : nil)
     }
     func enrollment(id: String) async throws -> KeyEnrollment { try await send("/v1/me/enroll/\(id)") }
     func claimEnrollment(id: String) async throws -> KeyEnrollment { try await send("/v1/me/enroll/\(id)/claim", method: "POST") }
@@ -276,13 +332,17 @@ private struct AnyEncodable: Encodable {
 }
 struct EmptyResponse: Decodable { init() {} }
 struct ConnectPreview: Decodable {
+    var kind: String? = nil
+    var clientLabel: String? = nil
+    var isAgent: Bool { kind == "agent" }
     struct App: Decodable { let name: String; let homepage: String? }
     let app: App; let vendor: Provider; let suggestedPolicy: PolicyPreview?
     var origin: String?
     var requiresAsk: Bool?
     var billingVendor: Provider? = nil
     var coupon: CouponPreview? = nil
-    var keyProvider: Provider { billingVendor ?? vendor }
+    var keys: [KeyRecord]? = nil
+    var keyProvider: Provider { isAgent ? vendor : (billingVendor ?? vendor) }
 
     var sourceHost: String? {
         guard let origin, let url = URLComponents(string: origin), let host = url.host else { return nil }
@@ -290,7 +350,8 @@ struct ConnectPreview: Decodable {
     }
 
     enum CodingKeys: String, CodingKey {
-        case app, vendor, origin, coupon
+        case app, vendor, origin, coupon, keys, kind
+        case clientLabel = "client_label"
         case billingVendor = "billing_vendor", suggestedPolicy = "suggested_policy", requiresAsk = "requires_ask"
     }
 }

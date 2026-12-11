@@ -1,10 +1,12 @@
 //! Keyala server: lets users lend an API key to apps, approving calls from their phone.
+mod agent;
 mod apns;
 mod apple;
 mod console;
 mod coupons;
 mod enroll;
 pub mod fcm;
+mod keys;
 mod oauth;
 mod ops;
 mod passkey;
@@ -13,6 +15,9 @@ pub mod pricing;
 mod proxy;
 mod push;
 mod routes;
+mod statements;
+mod usage;
+mod usage_connections;
 
 use aes_gcm::{
     aead::{Aead, AeadCore, KeyInit, OsRng, Payload},
@@ -53,6 +58,9 @@ pub struct Config {
     pub public_url: String,
     /// operator asserts pricing.rs was checked against vendor pricing (KEYALA_PRICES_VERIFIED=1)
     pub prices_verified: bool,
+    /// Keyala For Agents on (KEYALA_AGENTS=1). Off: agent and Gemini routes are 404, Gemini is not offered or
+    /// storable, and existing agent grants are refused (403 agents_disabled).
+    pub agents: bool,
     pub apple_bundle_id: String,
     /// Apple developer team, for the universal-link association file (KEYALA_APPLE_TEAM_ID)
     pub apple_team_id: String,
@@ -108,6 +116,9 @@ pub struct Config {
     /// Stable identities allowed to review Plaza submissions (KEYALA_PLAZA_REVIEWERS, comma separated):
     /// `google:<sub>`, `apple:<sub>` or `password:<operator username>`; never emails or user ids. Empty = nobody can review, so nothing ever becomes public.
     pub plaza_reviewers: Vec<String>,
+    /// Stable identities allowed to see the operator dashboard (KEYALA_OPERATORS, same format as
+    /// KEYALA_PLAZA_REVIEWERS). Empty = nobody.
+    pub operators: Vec<String>,
 }
 
 #[derive(Deserialize, Clone)]
@@ -208,6 +219,7 @@ impl Config {
             dev_login: env("KEYALA_DEV_LOGIN").as_deref() == Some("1"),
             vendor_mock: env("KEYALA_VENDOR_MOCK").as_deref() == Some("1"),
             prices_verified: env("KEYALA_PRICES_VERIFIED").as_deref() == Some("1"),
+            agents: env("KEYALA_AGENTS").as_deref() == Some("1"),
             apple_bundle_id: env("KEYALA_APPLE_BUNDLE_ID")
                 .unwrap_or_else(|| "app.sorevan.masterkey".into()),
             apple_team_id: env("KEYALA_APPLE_TEAM_ID").unwrap_or_else(|| "83APHP8F76".into()),
@@ -286,6 +298,7 @@ impl Config {
             },
             plaza_enabled: env("KEYALA_PLAZA_ENABLED").as_deref() == Some("1"),
             plaza_reviewers: list("KEYALA_PLAZA_REVIEWERS"),
+            operators: list("KEYALA_OPERATORS"),
             public_url,
         })
     }
@@ -308,7 +321,9 @@ pub struct Inner {
 pub type AppState = Arc<Inner>;
 
 pub use coupons::{process_outbox, reconcile_hold, sweep_coupons, MailMock, SentMail};
+pub use ops::snapshot_metrics;
 pub use proxy::{purge_expired_content, send_request, RETENTION_DAYS};
+pub use usage_connections::sweep as sweep_usage_snapshots;
 
 pub async fn build_app(cfg: Config) -> Result<Router, Box<dyn std::error::Error>> {
     Ok(router(build_state(cfg).await?))
@@ -326,6 +341,8 @@ pub async fn build_state(cfg: Config) -> Result<AppState, Box<dyn std::error::Er
         .connect_with(opts)
         .await?;
     sqlx::migrate!("./migrations").run(&db).await?;
+    // one transaction: every old (user, vendor) key becomes a keys row with its own id, or nothing changes
+    keys::migrate_legacy_keys(&db, &cfg.master_key).await?;
     // a crash mid-send means we cannot know whether the vendor got it: never retry.
     sqlx::query("UPDATE requests SET status='uncertain' WHERE status='sending'")
         .execute(&db)
@@ -350,6 +367,8 @@ pub async fn build_state(cfg: Config) -> Result<AppState, Box<dyn std::error::Er
     coupons::startup(&state).await?;
     // retention first (nothing to encrypt that is due anyway), then encrypt rows written before 0013
     proxy::purge_expired_content(&state).await?;
+    statements::sweep(&state).await?;
+    usage_connections::sweep(&state).await?;
     if encrypt_legacy_requests(&state).await? > 0 {
         // one-time: rewrite the file so the old plaintext pages are gone too
         sqlx::query("VACUUM").execute(&state.db).await?;
@@ -454,13 +473,22 @@ async fn access_log(req: Request, next: Next) -> Response {
 
 pub fn router(state: AppState) -> Router {
     use routes::*;
-    let developer = Router::new()
+    let mut developer = Router::new();
+    if state.cfg.agents {
+        developer = developer
+            .route("/v1/agent/connect", post(agent::connect))
+            .route("/v1/agent/grant", get(agent::grant_info))
+            .route("/v1/agent/requests", get(agent::find_request));
+    }
+    let developer = developer
         .route("/v1/connect", post(create_connect))
         .route("/v1/connect/{code}", get(poll_connect))
         .route("/v1/openai/chat/completions", post(proxy::openai))
         .route("/v1/anthropic/messages", post(proxy::anthropic))
         .route("/v1/anthropic/v1/messages", post(proxy::anthropic)) // official SDK: base_url + /v1/messages
         .route("/v1/openrouter/chat/completions", post(proxy::openrouter))
+        .route("/v1/gemini/chat/completions", post(proxy::gemini))
+        .route("/v1/xai/chat/completions", post(proxy::xai))
         .route("/v1/requests/{id}", get(proxy::poll_request))
         .route("/v1/apps", post(create_app))
         .route("/v1/app", get(get_app))
@@ -468,6 +496,7 @@ pub fn router(state: AppState) -> Router {
         .route("/v1/app/report", get(app_report))
         .route("/connect/{code}/qr.svg", get(enroll::connect_qr))
         .route("/v1/plaza", get(plaza::list))
+        .route("/v1/providers", get(keys::providers))
         .layer(middleware::from_fn(cors));
     Router::new()
         .merge(developer)
@@ -477,6 +506,7 @@ pub fn router(state: AppState) -> Router {
             get(|| async { axum::response::Redirect::to(routes::GET_APP_URL) }),
         )
         .route("/v1/status", get(ops::status))
+        .route("/v1/ops/stats", get(ops::stats))
         .route("/v1/me/sessions/revoke-all", post(ops::revoke_sessions))
         .route("/v1/me/stop-all", post(ops::stop_all))
         .route("/v1/me/delete", post(ops::delete_account))
@@ -522,6 +552,8 @@ pub fn router(state: AppState) -> Router {
             axum::routing::delete(passkey::remove),
         )
         .route("/v1/auth/password", post(password_login))
+        .route("/v1/auth/password/forgot", post(console::password_forgot))
+        .route("/v1/auth/password/reset", post(console::password_reset))
         .route("/v1/me", get(console::me))
         .route(
             "/v1/me/password",
@@ -577,8 +609,43 @@ pub fn router(state: AppState) -> Router {
         .route("/examples/", get(plaza::page))
         .route("/examples/plaza.js", get(plaza::script))
         .route("/v1/me/preferences", get(get_prefs).patch(patch_prefs))
-        .route("/v1/me/keys", get(list_keys))
-        .route("/v1/me/keys/{vendor}", put(put_key).delete(delete_key))
+        .route("/v1/me/keys", get(keys::list).post(keys::create))
+        .route("/v1/me/keys/{id}", patch(keys::patch).delete(keys::remove))
+        .route("/v1/me/keys/{id}/secret", put(keys::replace_secret))
+        .route("/v1/me/keys/{id}/check", post(keys::check))
+        .route("/v1/me/grants/{id}/key", put(rebind_grant_key))
+        .route("/v1/me/usage", get(usage::usage))
+        .merge(
+            // every response of these routes (errors, 204, 429) is no-store
+            Router::new()
+                .route(
+                    "/v1/me/usage-connections",
+                    get(usage_connections::list).post(usage_connections::create),
+                )
+                .route(
+                    "/v1/me/usage-connections/{id}/sync",
+                    post(usage_connections::sync),
+                )
+                .route(
+                    "/v1/me/usage-connections/{id}",
+                    axum::routing::delete(usage_connections::remove),
+                )
+                .route("/v1/me/inbox-summary", get(usage::inbox_summary))
+                .layer(middleware::from_fn(no_store)),
+        )
+        .route("/v1/me/statements/options", get(statements::options))
+        .route(
+            "/v1/me/statements",
+            get(statements::list).post(statements::create),
+        )
+        .route(
+            "/v1/me/statements/{id}",
+            get(statements::get).delete(statements::remove),
+        )
+        .route(
+            "/v1/me/statements/{id}/files/{format}",
+            get(statements::file),
+        )
         .route("/v1/me/devices", post(add_device))
         .route("/v1/me/connect/{code}", get(preview_connect))
         .route("/v1/me/connect/{code}/approve", post(approve_connect))
@@ -595,6 +662,15 @@ pub fn router(state: AppState) -> Router {
         .route("/v1/me/events", get(events))
         .layer(middleware::from_fn(access_log))
         .with_state(state)
+}
+
+async fn no_store(req: Request, next: Next) -> Response {
+    let mut r = next.run(req).await;
+    r.headers_mut().insert(
+        axum::http::header::CACHE_CONTROL,
+        HeaderValue::from_static("no-store"),
+    );
+    r
 }
 
 // ---------- errors ----------
@@ -723,13 +799,16 @@ pub fn usd(micro: i64) -> f64 {
 }
 
 pub fn encrypt(master: &[u8; 32], aad: &str, plain: &str) -> (Vec<u8>, Vec<u8>) {
+    encrypt_bytes(master, aad, plain.as_bytes())
+}
+pub fn encrypt_bytes(master: &[u8; 32], aad: &str, plain: &[u8]) -> (Vec<u8>, Vec<u8>) {
     let c = Aes256Gcm::new(Key::<Aes256Gcm>::from_slice(master));
     let nonce = Aes256Gcm::generate_nonce(&mut OsRng);
     let ct = c
         .encrypt(
             &nonce,
             Payload {
-                msg: plain.as_bytes(),
+                msg: plain,
                 aad: aad.as_bytes(),
             },
         )
@@ -737,27 +816,32 @@ pub fn encrypt(master: &[u8; 32], aad: &str, plain: &str) -> (Vec<u8>, Vec<u8>) 
     (ct, nonce.to_vec())
 }
 pub fn decrypt(master: &[u8; 32], aad: &str, ct: &[u8], nonce: &[u8]) -> Option<String> {
+    String::from_utf8(decrypt_bytes(master, aad, ct, nonce)?).ok()
+}
+pub fn decrypt_bytes(master: &[u8; 32], aad: &str, ct: &[u8], nonce: &[u8]) -> Option<Vec<u8>> {
     if nonce.len() != 12 {
         return None;
     }
     let c = Aes256Gcm::new(Key::<Aes256Gcm>::from_slice(master));
-    let p = c
-        .decrypt(
-            Nonce::from_slice(nonce),
-            Payload {
-                msg: ct,
-                aad: aad.as_bytes(),
-            },
-        )
-        .ok()?;
-    String::from_utf8(p).ok()
+    c.decrypt(
+        Nonce::from_slice(nonce),
+        Payload {
+            msg: ct,
+            aad: aad.as_bytes(),
+        },
+    )
+    .ok()
 }
 /// AAD of a coupon batch's dedicated key: bound to the batch and its vendor, never to a user.
 pub fn batch_key_aad(batch: &str, vendor: &str) -> String {
     format!("batch|{batch}|{vendor}")
 }
-/// AAD binds a ciphertext to its (user, vendor) row.
-pub fn key_aad(user: &str, vendor: &str) -> String {
+/// AAD binds a key ciphertext to its (user, vendor, key id) row.
+pub fn key_aad(user: &str, vendor: &str, key_id: &str) -> String {
+    format!("{user}|{vendor}|{key_id}")
+}
+/// AAD of the single-key-per-vendor ciphertexts written before migration 0021 (moved by `migrate_legacy_keys`).
+pub fn legacy_key_aad(user: &str, vendor: &str) -> String {
     format!("{user}|{vendor}")
 }
 
@@ -966,13 +1050,38 @@ pub async fn auth_grant(s: &AppState, h: &HeaderMap, x_api_key: bool) -> R<Grant
     let t = bearer(h, "keyala_grant_")
         .or_else(|| if x_api_key { xk() } else { None })
         .ok_or_else(unauthorized)?;
-    sqlx::query_as(&format!(
-        "{GRANT_SELECT} WHERE g.token_hash=? AND g.revoked_at IS NULL"
-    ))
-    .bind(hash_token(t))
-    .fetch_optional(&s.db)
-    .await?
-    .ok_or_else(unauthorized)
+    let g: GrantRow = sqlx::query_as(&format!("{GRANT_SELECT} WHERE g.token_hash=?"))
+        .bind(hash_token(t))
+        .fetch_optional(&s.db)
+        .await?
+        .ok_or_else(unauthorized)?;
+    // An agent is told why it must stop (and pair again). An app grant's policy expiry only means "ask again".
+    if g.kind == "agent" {
+        if !s.cfg.agents {
+            return Err(api(
+                403,
+                "agents_disabled",
+                "agent connections are turned off on this server",
+            ));
+        }
+        if g.revoked_at.is_some() {
+            return Err(api(
+                403,
+                "grant_revoked",
+                "this agent connection was revoked; pair again",
+            ));
+        }
+        if g.expires_at.as_deref().is_some_and(|e| e <= now().as_str()) {
+            return Err(api(
+                403,
+                "grant_expired",
+                "this agent connection expired; pair again",
+            ));
+        }
+    } else if g.revoked_at.is_some() {
+        return Err(unauthorized());
+    }
+    Ok(g)
 }
 
 // ---------- policy ----------
@@ -1093,8 +1202,30 @@ macro_rules! coupon_json_sql {
     };
 }
 
-pub const GRANT_SELECT: &str = concat!("SELECT g.id, g.user_id, g.app_id, g.vendor, COALESCE(g.billing_vendor, g.vendor) AS billing_vendor, g.mode, g.remaining_count, g.remaining_micro, g.alert_micro, g.expires_at, g.created_at, g.last_used_at, g.spent_micro, g.request_count, g.coupon_id, a.name AS app_name, a.homepage AS app_homepage, a.icon_url AS app_icon_url, ", coupon_json_sql!(), " AS coupon_json FROM grants g JOIN apps a ON a.id=g.app_id LEFT JOIN coupons c ON c.id=g.coupon_id LEFT JOIN coupon_batches b ON b.id=c.batch_id");
-pub const REQUEST_SELECT: &str = concat!("SELECT r.id, r.grant_id, r.user_id, r.app_id, r.vendor, COALESCE(r.billing_vendor, r.vendor) AS billing_vendor, r.upstream_model, r.model, r.endpoint, r.status, r.estimated_micro, r.actual_micro, r.reserved_micro, r.reserved_count, r.policy_gen, r.payload, r.response, r.http_status, r.purged, r.created_at, r.decided_at, r.completed_at, r.coupon_id, a.name AS app_name, a.homepage AS app_homepage, a.icon_url AS app_icon_url, ", coupon_json_sql!(), " AS coupon_json FROM requests r JOIN apps a ON a.id=r.app_id LEFT JOIN coupons c ON c.id=r.coupon_id LEFT JOIN coupon_batches b ON b.id=c.batch_id");
+/// JSON of a `KeyLabel` for the keys alias `$a`: survives removal of the key (`removed: true`). NULL = no key.
+#[macro_export]
+macro_rules! key_label_sql {
+    ($a:literal) => {
+        concat!(
+            "CASE WHEN ",
+            $a,
+            ".id IS NULL THEN NULL ELSE json_object('id', ",
+            $a,
+            ".id, 'name', ",
+            $a,
+            ".name, 'vendor', ",
+            $a,
+            ".vendor, 'last4', ",
+            $a,
+            ".last4, 'removed', json(CASE WHEN ",
+            $a,
+            ".status='removed' THEN 'true' ELSE 'false' END)) END"
+        )
+    };
+}
+
+pub const GRANT_SELECT: &str = concat!("SELECT g.id, g.user_id, g.app_id, g.vendor, COALESCE(g.billing_vendor, g.vendor) AS billing_vendor, g.mode, g.remaining_count, g.remaining_micro, g.alert_micro, g.expires_at, g.created_at, g.last_used_at, g.spent_micro, g.request_count, g.coupon_id, g.key_id, g.kind, g.client_label, g.revoked_at, ", key_label_sql!("gk"), " AS key_json, a.name AS app_name, a.homepage AS app_homepage, a.icon_url AS app_icon_url, ", coupon_json_sql!(), " AS coupon_json FROM grants g JOIN apps a ON a.id=g.app_id LEFT JOIN keys gk ON gk.id=g.key_id LEFT JOIN coupons c ON c.id=g.coupon_id LEFT JOIN coupon_batches b ON b.id=c.batch_id");
+pub const REQUEST_SELECT: &str = concat!("SELECT r.id, r.grant_id, r.user_id, r.app_id, r.vendor, COALESCE(r.billing_vendor, r.vendor) AS billing_vendor, r.upstream_model, r.model, r.endpoint, r.status, r.estimated_micro, r.actual_micro, r.reserved_micro, r.reserved_count, r.policy_gen, r.payload, r.response, r.http_status, r.purged, r.created_at, r.decided_at, r.completed_at, r.coupon_id, r.key_id, r.key_version, r.input_tokens, r.output_tokens, ", key_label_sql!("rk"), " AS key_json, a.name AS app_name, a.homepage AS app_homepage, a.icon_url AS app_icon_url, ", coupon_json_sql!(), " AS coupon_json, rg.kind AS grant_kind, rg.client_label AS client_label FROM requests r JOIN apps a ON a.id=r.app_id JOIN grants rg ON rg.id=r.grant_id LEFT JOIN keys rk ON rk.id=r.key_id LEFT JOIN coupons c ON c.id=r.coupon_id LEFT JOIN coupon_batches b ON b.id=c.batch_id");
 
 pub fn app_json(id: &str, name: &str, homepage: &Option<String>, icon: &Option<String>) -> Value {
     json!({"id": id, "name": name, "homepage": homepage, "icon_url": icon})
@@ -1119,6 +1250,13 @@ pub struct GrantRow {
     request_count: i64,
     /// funding coupon (None = the user's own key); never changes after approval
     pub coupon_id: Option<String>,
+    pub key_id: Option<String>,
+    /// `app` or `agent` (a local agent paired with POST /v1/agent/connect)
+    pub kind: String,
+    /// what the agent said it is when pairing; never verified
+    pub client_label: Option<String>,
+    pub revoked_at: Option<String>,
+    key_json: Option<String>,
     app_name: String,
     app_homepage: Option<String>,
     app_icon_url: Option<String>,
@@ -1133,13 +1271,18 @@ impl GrantRow {
     pub fn app_name_str(&self) -> &str {
         &self.app_name
     }
+    pub fn expires_at(&self) -> Option<&str> {
+        self.expires_at.as_deref()
+    }
     pub fn json(&self) -> Value {
         json!({"id": self.id, "app": app_json(&self.app_id, &self.app_name, &self.app_homepage, &self.app_icon_url),
                "vendor": self.vendor, "billing_vendor": self.billing_vendor,
                "policy": policy_json(&self.mode, self.remaining_count, self.remaining_micro, self.alert_micro, &self.expires_at),
                "created_at": self.created_at, "last_used_at": self.last_used_at,
                "spent_usd": usd(self.spent_micro), "request_count": self.request_count,
-               "coupon": coupon_value(&self.coupon_json)})
+               "coupon": coupon_value(&self.coupon_json),
+               "key_id": self.key_id, "key": coupon_value(&self.key_json),
+               "kind": self.kind, "client_label": self.client_label})
     }
 }
 
@@ -1170,10 +1313,18 @@ pub struct RequestRow {
     decided_at: Option<String>,
     completed_at: Option<String>,
     pub coupon_id: Option<String>,
+    key_id: Option<String>,
+    key_version: Option<i64>,
+    input_tokens: Option<i64>,
+    output_tokens: Option<i64>,
+    key_json: Option<String>,
     app_name: String,
     app_homepage: Option<String>,
     app_icon_url: Option<String>,
     coupon_json: Option<String>,
+    /// the grant's kind (`app` | `agent`) and an agent's self-reported label, so a client never has to look the grant up
+    grant_kind: String,
+    client_label: Option<String>,
 }
 impl RequestRow {
     pub fn app_name(&self) -> &str {
@@ -1186,7 +1337,10 @@ impl RequestRow {
             "endpoint": self.endpoint, "status": self.status,
             "estimated_usd": usd(self.estimated_micro), "actual_usd": self.actual_micro.map(usd),
             "created_at": self.created_at, "decided_at": self.decided_at, "completed_at": self.completed_at,
-            "purged": self.purged != 0, "coupon": coupon_value(&self.coupon_json)});
+            "purged": self.purged != 0, "coupon": coupon_value(&self.coupon_json),
+            "key_id": self.key_id, "key_version": self.key_version, "key": coupon_value(&self.key_json),
+            "input_tokens": self.input_tokens, "output_tokens": self.output_tokens,
+            "grant_kind": self.grant_kind, "client_label": self.client_label});
         if detail && self.purged != 0 {
             // content removed by the retention sweep; only metadata is left
             v["payload"] = Value::Null;

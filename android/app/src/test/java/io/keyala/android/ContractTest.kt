@@ -2,6 +2,7 @@ package io.keyala.android
 
 import kotlinx.coroutines.*
 import kotlinx.serialization.json.*
+import okhttp3.ResponseBody.Companion.toResponseBody
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
 import org.junit.Assert.*
@@ -9,6 +10,66 @@ import org.junit.Test
 import java.util.concurrent.TimeUnit
 
 class ContractTest {
+    @Test fun agentPairingAcceptsOnlyFourOrEightCharacters() {
+        val server = "https://app.keyala.io"
+        for (code in listOf("KY-AB12", "KY-AB12CD34")) {
+            assertEquals(code, pairingCode(" ${code.lowercase()} "))
+            for (prefix in listOf("keyala://connect/", "$server/connect/")) {
+                assertEquals(ReviewLink("connect", code), reviewLink(prefix + code.lowercase(), server))
+            }
+        }
+        for (code in listOf("KY-123", "KY-12345", "KY-1234567", "KY-123456789", "KY-AB12_CD3", "KY-AB12CD34/", "KY-%41B12CD34")) {
+            assertNull(pairingCode(code))
+            assertNull(reviewLink("keyala://connect/$code", server))
+        }
+    }
+    @Test fun agentPreviewAndGrantKeepIdentityAndUnknownVendors() {
+        val preview = wireJson.parseToJsonElement("""{"kind":"agent","client_label":"My computer","vendor":"gemini","requires_ask":true,"app":{"name":"Local agent"}}""").jsonObject
+        assertTrue(preview.isAgent())
+        assertTrue(preview.flag("requires_ask"))
+        assertEquals("My computer", preview.text("client_label"))
+        assertEquals("Google Gemini", providerTitle(preview.text("vendor")))
+        val now = java.time.Instant.parse("2026-12-10T00:00:00Z")
+        for (vendor in listOf("gemini", "future_vendor")) {
+            val grants = wireJson.parseToJsonElement("""[{"id":"gr_agent","kind":"agent","client_label":"My computer","vendor":"$vendor","app":{"id":"app_local_agent","name":"Local agent"},"policy":{"mode":"count","remaining_count":3,"expires_at":"2026-12-11T00:00:00Z"}}]""").objects()
+            val grant = grants.single()
+            assertTrue(grant.isAgent())
+            assertEquals("My computer", grant.text("client_label"))
+            assertEquals(if (vendor == "gemini") "Google Gemini" else vendor, providerTitle(grant.text("vendor")))
+            assertEquals(1440L, grant.agentEndMinutes(now))
+            assertEquals(0L, grant.agentEndMinutes(now.plusSeconds(86400)))
+            assertEquals(0L, grant.agentEndMinutes(now.plusSeconds(86401)))
+            assertEquals(1L, grant.agentEndMinutes(now.plusSeconds(86399)))
+        }
+        assertNull(buildJsonObject {}.agentEndMinutes(now))
+        assertFalse(buildJsonObject {}.isAgent())
+    }
+
+    @Test fun agentRemainingHoursNeverRoundUp() {
+        val now = java.time.Instant.parse("2026-12-10T00:00:00Z")
+        val grant = buildJsonObject { put("policy", buildJsonObject { put("expires_at", now.plusSeconds(61 * 60).toString()) }) }
+        assertEquals(61L, grant.agentEndMinutes(now))
+        assertEquals(1L, grant.agentEndHours(now))
+        assertEquals(1L, grant.agentEndHours(now.minusSeconds(58 * 60 + 59)))
+        assertEquals(0L, grant.agentEndHours(now.plusSeconds(120)))
+    }
+
+    @Test fun requestIdentityDoesNotDependOnLoadedGrants() {
+        for (kind in listOf("agent", "app", "unknown")) {
+            val request = wireJson.parseToJsonElement("""{"grant_id":"unloaded_grant","grant_kind":"$kind","client_label":"My computer","vendor":"openai"}""").jsonObject
+            assertEquals(kind == "agent", request.isAgentRequest())
+            assertEquals(kind == "app", request.requestAllowsTrust())
+            assertEquals("My computer", request.text("client_label"))
+        }
+        val legacy = wireJson.parseToJsonElement("""{"grant_id":"unloaded_grant","vendor":"gemini"}""").jsonObject
+        assertFalse(legacy.requestAllowsTrust())
+        assertTrue(json("grant_kind" to "app").requestAllowsTrust())
+        assertFalse(json("grant_kind" to "").requestAllowsTrust())
+        assertFalse(buildJsonObject { put("grant_kind", buildJsonObject {}) }.requestAllowsTrust())
+        assertFalse(buildJsonObject { put("grant_kind", JsonNull) }.requestAllowsTrust())
+        assertFalse(legacy.isAgentRequest())
+    }
+
     @Test fun reviewSelectionRejectsOldResultAndOldApproval() {
         val selected = ReviewSelection<String>()
         val a = selected.select("A")
@@ -58,6 +119,20 @@ class ContractTest {
         val session = wireJson.decodeFromString<StoredSession>("{\"session_token\":\"test\",\"scope\":\"app\",\"user\":{\"id\":\"u\",\"email\":\"test@example.invalid\",\"auth_provider\":\"google\",\"future\":true}}")
         assertEquals("google", session.user.auth_provider)
     }
+    @Test fun agentPolicyErrorsKeepServerMessages() = runBlocking {
+        for (code in listOf("trust_not_allowed", "policy_not_allowed_yet")) {
+            val http = okhttp3.OkHttpClient.Builder().addInterceptor { chain ->
+                okhttp3.Response.Builder().request(chain.request()).protocol(okhttp3.Protocol.HTTP_1_1)
+                    .code(400).message("Bad Request")
+                    .body("""{"error":{"type":"$code","message":"Choose an allowed policy."}}""".toResponseBody())
+                    .build()
+            }.build()
+            val api = ApiClient("https://example.invalid", "fake-test-session", http)
+            val failure = runCatching { api.call("PATCH", "/v1/me/grants/gr_agent") }.exceptionOrNull() as ApiException
+            assertEquals(code, failure.code)
+            assertEquals("Choose an allowed policy.", failure.message)
+        }
+    }
     @Test fun mutationsDoNotFollowRedirectsOrRetry() = runBlocking {
         MockWebServer().use { server ->
             server.enqueue(MockResponse().setResponseCode(307).setHeader("Location", "/v1/me/stop-all").setBody("{}"))
@@ -70,6 +145,26 @@ class ContractTest {
             val request = server.takeRequest(1, TimeUnit.SECONDS)!!
             assertEquals("Bearer fake-test-session", request.getHeader("Authorization"))
             assertEquals("{}", request.body.readUtf8())
+        }
+    }
+    @Test fun statementDownloadKeepsServerBytesAndCredentialBoundary() = runBlocking {
+        MockWebServer().use { server ->
+            val bytes = byteArrayOf(0xef.toByte(), 0xbb.toByte(), 0xbf.toByte(), 0x61, 0x0d, 0x0a)
+            server.enqueue(MockResponse().setHeader("Content-Type", "text/csv; charset=utf-8")
+                .setBody(okio.Buffer().write(bytes)))
+            server.enqueue(MockResponse().setResponseCode(302).setHeader("Location", "https://example.invalid/file"))
+            server.start()
+            val api = ApiClient(server.url("/").toString(), "fake-test-session")
+            val path = "/v1/me/statements/stm_local/files/csv"
+            assertArrayEquals(bytes, api.download(path, "text/csv"))
+            val request = server.takeRequest(1, TimeUnit.SECONDS)!!
+            assertEquals(path, request.path)
+            assertEquals("Bearer fake-test-session", request.getHeader("Authorization"))
+            assertEquals("text/csv", request.getHeader("Accept"))
+            val failure = runCatching { api.download(path, "text/csv") }.exceptionOrNull()
+            assertEquals(302, (failure as ApiException).status)
+            assertEquals(2, server.requestCount)
+            assertTrue(runCatching { api.download("/v1/me/statements/../files/csv", "text/csv") }.isFailure)
         }
     }
     @Test fun cancellationCancelsPendingNetworkResult() = runBlocking {

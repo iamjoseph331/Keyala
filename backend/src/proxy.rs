@@ -6,10 +6,7 @@ use axum::{
 };
 use std::time::Instant;
 
-// Upstream URLs are constants: nothing in a request can choose the host.
-const OPENAI_URL: &str = "https://api.openai.com/v1/chat/completions";
-const ANTHROPIC_URL: &str = "https://api.anthropic.com/v1/messages";
-const OPENROUTER_URL: &str = "https://openrouter.ai/api/v1/chat/completions";
+// Upstream URLs are constants (`keys::PROVIDERS`): nothing in a request can choose the host.
 const OPENROUTER_MESSAGES_URL: &str = "https://openrouter.ai/api/v1/messages";
 const PENDING_TTL_SECS: i64 = 600;
 
@@ -21,6 +18,12 @@ pub async fn anthropic(State(s): State<AppState>, h: HeaderMap, body: Bytes) -> 
 }
 pub async fn openrouter(State(s): State<AppState>, h: HeaderMap, body: Bytes) -> R<Response> {
     proxy(s, h, "openrouter", body).await
+}
+pub async fn gemini(State(s): State<AppState>, h: HeaderMap, body: Bytes) -> R<Response> {
+    proxy(s, h, "gemini", body).await
+}
+pub async fn xai(State(s): State<AppState>, h: HeaderMap, body: Bytes) -> R<Response> {
+    proxy(s, h, "xai", body).await
 }
 
 enum Decision {
@@ -51,7 +54,8 @@ async fn decide(c: &mut SqliteConnection, gid: &str, est: i64) -> R<(Decision, i
         return Err(api(401, "unauthorized", "grant revoked"));
     }
     if coupon.is_some() {
-        return Ok((Decision::Ask, gen)); // sponsored: every call waits for the phone, whatever the stored policy says
+        // sponsored: every call waits for the phone, whatever the stored policy says
+        return Ok((Decision::Ask, gen));
     }
     let n = now();
     if exp.is_some_and(|e| e.as_str() <= n.as_str()) {
@@ -98,13 +102,25 @@ async fn proxy(s: AppState, h: HeaderMap, vendor: &'static str, body: Bytes) -> 
             format!("this grant is for {}, not {vendor}", g.vendor),
         ));
     }
+    let agent = g.kind == "agent";
     let mut payload: Value =
         serde_json::from_slice(&body).map_err(|_| bad("body must be valid JSON"))?;
+    // an agent grant never takes the operator's "prices verified" override: unverified models only in mock mode
     let chk = pricing::validate(
         vendor,
         &mut payload,
-        s.cfg.vendor_mock || s.cfg.prices_verified,
+        s.cfg.vendor_mock || (s.cfg.prices_verified && !agent),
     )?;
+    if chk.model.gated && !s.cfg.vendor_mock {
+        return Err(api(
+            400,
+            "model_not_allowed",
+            format!(
+                "model '{}' has not passed its release check on this server yet",
+                chk.model.name
+            ),
+        ));
+    }
     // Routed grant (frozen at approval): same protocol and model as the app asked for, but billed to the user's
     // OpenRouter key under the exact mapped slug and OpenRouter's price. Unknown model or option = refuse, never fall back.
     let routed = g.billing_vendor != vendor;
@@ -127,17 +143,18 @@ async fn proxy(s: AppState, h: HeaderMap, vendor: &'static str, body: Bytes) -> 
         estimate_micro = chk.reprice(om);
         upstream_model = Some(slug);
     }
+    if agent {
+        crate::agent::check_call(&s, &g.id, &h, &payload, estimate_micro)?;
+    }
     let wait = h
         .get("x-keyala-wait")
         .and_then(|v| v.to_str().ok())
         .and_then(|v| v.parse::<u64>().ok())
         .unwrap_or(60)
         .min(120);
-    let endpoint = match vendor {
-        "openai" => "/v1/openai/chat/completions",
-        "openrouter" => "/v1/openrouter/chat/completions",
-        _ => "/v1/anthropic/messages",
-    };
+    let endpoint = crate::keys::provider(vendor)
+        .and_then(|p| p.path)
+        .unwrap_or("/v1/anthropic/messages");
 
     let idem = match h.get("idempotency-key") {
         None => None,
@@ -187,6 +204,9 @@ async fn proxy(s: AppState, h: HeaderMap, vendor: &'static str, body: Bytes) -> 
         }
         (id, created) = (did, false);
     } else {
+        if agent {
+            crate::agent::check_pending(&mut tx, &g.id).await?;
+        }
         if let Some(cid) = &g.coupon_id {
             crate::coupons::check_use(
                 &mut tx,
@@ -309,17 +329,30 @@ pub async fn approve_request(
 ) -> R<Json<Value>> {
     let u = auth_level(&s, &h, ACT).await?;
     let policy = b.policy.map(PolicyIn::parse).transpose()?;
-    let sponsored: Option<String> =
-        sqlx::query_scalar("SELECT coupon_id FROM requests WHERE id=? AND user_id=?")
-            .bind(&id)
-            .bind(&u)
-            .fetch_optional(&s.db)
-            .await?
-            .flatten();
+    let (sponsored, kind, end): (Option<String>, String, Option<String>) = sqlx::query_as(
+        "SELECT r.coupon_id, g.kind, g.expires_at FROM requests r JOIN grants g ON g.id=r.grant_id WHERE r.id=? AND r.user_id=?",
+    )
+    .bind(&id)
+    .bind(&u)
+    .fetch_optional(&s.db)
+    .await?
+    .unwrap_or((None, String::new(), None));
     // a sponsored call is approved once; approving it can never widen what later calls may do
     if sponsored.is_some() && policy.as_ref().is_some_and(|p| p.mode != "ask") {
         return Err(crate::routes::sponsored_ask_only());
     }
+    if kind == "agent" && !s.cfg.agents {
+        return Err(api(
+            403,
+            "agents_disabled",
+            "agent connections are turned off on this server",
+        ));
+    }
+    // an agent grant: no trust, and the connection's end never moves
+    let policy = match policy {
+        Some(p) if kind == "agent" => Some(crate::agent::fit(p, end.as_deref())?),
+        p => p,
+    };
     let mut tx = s.db.begin().await?;
     // conditional UPDATE first: it's both the single-decision guard and the write lock.
     let r = sqlx::query("UPDATE requests SET status='approved', decided_at=? WHERE id=? AND user_id=? AND status='pending' AND expires_at>?")
@@ -436,6 +469,11 @@ pub async fn sweeper(s: AppState) {
         let _ = purge_expired_content(&s).await;
         crate::routes::prune_rate_limits(&s);
         let _ = crate::coupons::sweep_coupons(&s).await;
+        if let Some(y) = chrono::Utc::now().date_naive().pred_opt() {
+            let _ = crate::ops::snapshot_metrics(&s, y).await;
+        }
+        let _ = crate::statements::sweep(&s).await;
+        let _ = crate::usage_connections::sweep(&s).await;
         // key enrollments never outlive their 10 minutes, and neither does an uploaded key
         let _ = sqlx::query("UPDATE enrollments SET status='expired', ciphertext=NULL, nonce=NULL WHERE expires_at<=? AND status IN ('pending','claimed','submitted')").bind(now()).execute(&s.db).await;
         // flows stay readable for a day after their 10 minutes, then go
@@ -499,11 +537,36 @@ async fn try_send(s: &AppState, id: &str) -> Result<(), sqlx::Error> {
     }
     // a sponsored call is only sent while its coupon is still this user's, open, unexpired and unrevoked, and
     // still bound to this app and vendor: checked in the very statement that claims the send
-    let won = sqlx::query("UPDATE requests SET status='sending' WHERE id=?1 AND status='approved' AND EXISTS (SELECT 1 FROM grants WHERE id=requests.grant_id AND revoked_at IS NULL) \
+    // The key is chosen in the same statement and the same transaction that claims the send: the grant's current
+    // key_id and that key's key_version are frozen on the request, and the ciphertext is read right after under the
+    // same write lock, so a rebind, a secret replacement or a removal can never split the attribution from the
+    // secret actually used. A coupon call takes no personal key at all.
+    let mut tx = s.db.begin().await?;
+    let won = sqlx::query("UPDATE requests SET status='sending', \
+        key_id=CASE WHEN requests.coupon_id IS NULL THEN (SELECT key_id FROM grants WHERE id=requests.grant_id) END, \
+        key_version=CASE WHEN requests.coupon_id IS NULL THEN (SELECT k.key_version FROM keys k WHERE k.id=(SELECT key_id FROM grants WHERE id=requests.grant_id) AND k.user_id=requests.user_id) END \
+        WHERE id=?1 AND status='approved' AND EXISTS (SELECT 1 FROM grants WHERE id=requests.grant_id AND revoked_at IS NULL AND (kind<>'agent' OR (?3 AND expires_at>?2))) \
         AND (requests.coupon_id IS NULL OR EXISTS (SELECT 1 FROM coupons c JOIN coupon_batches b ON b.id=c.batch_id WHERE c.id=requests.coupon_id AND c.user_id=requests.user_id AND c.closed_at IS NULL AND c.expires_at>?2 \
-        AND b.revoked_at IS NULL AND b.stopped_at IS NULL AND b.app_id=requests.app_id AND b.vendor=requests.vendor))").bind(id).bind(now()).execute(&s.db).await?.rows_affected() == 1;
+        AND b.revoked_at IS NULL AND b.stopped_at IS NULL AND b.app_id=requests.app_id AND b.vendor=requests.vendor))").bind(id).bind(now()).bind(s.cfg.agents).execute(&mut *tx).await?.rows_affected() == 1;
+    // (key id, ciphertext, nonce) of the frozen key; only an active key of the billed vendor, the user's own, has any
+    let own_key: Option<(String, Vec<u8>, Vec<u8>)> = if won {
+        sqlx::query_as("SELECT k.id, k.ciphertext, k.nonce FROM requests r JOIN keys k ON k.id=r.key_id AND k.user_id=r.user_id AND k.vendor=COALESCE(r.billing_vendor, r.vendor) \
+            WHERE r.id=? AND r.coupon_id IS NULL AND k.status='active' AND k.ciphertext IS NOT NULL AND k.nonce IS NOT NULL")
+            .bind(id).fetch_optional(&mut *tx).await?
+    } else {
+        None
+    };
+    if let Some((kid, _, _)) = &own_key {
+        // same transaction as the claim: "last used" is exactly the keys whose secret was captured for a call
+        sqlx::query("UPDATE keys SET last_used_at=? WHERE id=?")
+            .bind(now())
+            .bind(kid)
+            .execute(&mut *tx)
+            .await?;
+    }
+    tx.commit().await?;
     if !won {
-        // still approved here means the claim lost to a revoked grant: deny and give the reservation back.
+        // still approved here means the claim lost to a revoked (or expired, or switched-off agent) grant: deny and give the reservation back.
         let mut tx = s.db.begin().await?;
         let r = sqlx::query(
             "UPDATE requests SET status='denied', decided_at=? WHERE id=? AND status='approved'",
@@ -546,16 +609,11 @@ async fn try_send(s: &AppState, id: &str) -> Result<(), sqlx::Error> {
             decrypt(&s.cfg.master_key, &batch_key_aad(&bid, &vendor), &ct?, &n?)
         })
     } else {
-        let key_row: Option<(Vec<u8>, Vec<u8>)> =
-            sqlx::query_as("SELECT ciphertext, nonce FROM api_keys WHERE user_id=? AND vendor=?")
-                .bind(&r.user_id)
-                .bind(&r.billing_vendor)
-                .fetch_optional(&s.db)
-                .await?;
-        key_row.and_then(|(ct, n)| {
+        // never another key: a removed or missing key fails the call (and refunds its reservation)
+        own_key.and_then(|(kid, ct, n)| {
             decrypt(
                 &s.cfg.master_key,
-                &key_aad(&r.user_id, &r.billing_vendor),
+                &key_aad(&r.user_id, &r.billing_vendor, &kid),
                 &ct,
                 &n,
             )
@@ -673,11 +731,13 @@ async fn finish(
 
 /// `r.vendor` is the protocol the app spoke (and the response shape); `r.billing_vendor` decides the host and key.
 async fn call_upstream(s: &AppState, r: &RequestRow, key: &str) -> Up {
-    let url = match (r.billing_vendor.as_str(), r.vendor.as_str()) {
+    let billing = crate::keys::provider(&r.billing_vendor).unwrap_or(&crate::keys::PROVIDERS[1]);
+    let url = match (billing.id, r.vendor.as_str()) {
         ("openrouter", "anthropic") => OPENROUTER_MESSAGES_URL, // native Anthropic Messages on OpenRouter: no conversion
-        ("openrouter", _) => OPENROUTER_URL,
-        ("openai", _) => OPENAI_URL,
-        _ => ANTHROPIC_URL,
+        _ => match billing.upstream {
+            Some(u) => u,
+            None => return Up::NotSent(format!("{} has no proxy", billing.id)), // nothing was sent
+        },
     };
     // routed: only the model is rewritten (exact mapped slug); everything else is the reviewed payload
     let payload = match &r.upstream_model {
@@ -704,15 +764,8 @@ async fn call_upstream(s: &AppState, r: &RequestRow, key: &str) -> Up {
         } else {
             b
         }
-    } else if r.billing_vendor == "openai" {
-        s.http
-            .post(url)
-            .header("authorization", format!("Bearer {key}"))
     } else {
-        s.http
-            .post(url)
-            .header("x-api-key", key)
-            .header("anthropic-version", "2023-06-01")
+        crate::keys::with_auth(s.http.post(url), billing.auth, key)
     };
     match req
         .header("content-type", "application/json")

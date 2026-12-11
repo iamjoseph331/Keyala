@@ -38,7 +38,7 @@ echo "== 1. original server: user, fake key, app, grant, one completed request"
 start_server "$TMP/a.db" "$MK1"; PID_A=$PID
 LOGIN=$(curl -s "$B/v1/auth/dev" -d '{"email":"drill@example.test"}')
 SESS=$(jq -r .session_token <<<"$LOGIN"); UID_=$(jq -r .user.id <<<"$LOGIN")
-curl -s -o /dev/null -X PUT "$B/v1/me/keys/openai" -H "Authorization: Bearer $SESS" -d '{"api_key":"sk-proj-DRILLFAKE-KEY-1234"}'
+curl -s -o /dev/null -X POST "$B/v1/me/keys" -H "Authorization: Bearer $SESS" -d '{"vendor":"openai","name":"Drill key","api_key":"sk-proj-DRILLFAKE-KEY-1234"}'
 APP=$(curl -s "$B/v1/apps" -d '{"name":"Drill app"}' | jq -r .app_secret)
 CODE=$(curl -s "$B/v1/connect" -H "Authorization: Bearer $APP" -d '{"vendor":"openai"}' | jq -r .connect_code)
 curl -s -o /dev/null "$B/v1/me/connect/$CODE/approve" -H "Authorization: Bearer $SESS" -d '{"policy":{"mode":"ask"}}'

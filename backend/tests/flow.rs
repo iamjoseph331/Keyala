@@ -12,6 +12,7 @@ fn extra() -> Config {
         vendor_mock: false,
         public_url: String::new(),
         prices_verified: false,
+        agents: true,
         apple_bundle_id: "app.keyala.ios".into(),
         apple_team_id: "TEAMID".into(),
         apple_jwks_url: "http://127.0.0.1:1/none".into(),
@@ -37,7 +38,62 @@ fn extra() -> Config {
         email_mock: false,
         plaza_enabled: false,
         plaza_reviewers: vec![],
+        operators: vec![],
     }
+}
+
+async fn set_key_as(c: &Client, base: &str, sess: &str, vendor: &str, key: &str) -> Response {
+    let keys: Value = c
+        .get(format!("{base}/v1/me/keys"))
+        .bearer_auth(sess)
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    let existing = keys
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|k| k["vendor"] == vendor)
+        .map(|k| k["id"].as_str().unwrap().to_string());
+    match existing {
+        Some(id) => c
+            .put(format!("{base}/v1/me/keys/{id}/secret"))
+            .bearer_auth(sess)
+            .json(&json!({"api_key": key}))
+            .send()
+            .await
+            .unwrap(),
+        None => c
+            .post(format!("{base}/v1/me/keys"))
+            .bearer_auth(sess)
+            .json(&json!({"vendor": vendor, "name": format!("{vendor} key"), "api_key": key}))
+            .send()
+            .await
+            .unwrap(),
+    }
+}
+
+async fn key_id_of(c: &Client, base: &str, sess: &str, vendor: &str) -> String {
+    let keys: Value = c
+        .get(format!("{base}/v1/me/keys"))
+        .bearer_auth(sess)
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    keys.as_array()
+        .unwrap()
+        .iter()
+        .find(|k| k["vendor"] == vendor)
+        .unwrap()["id"]
+        .as_str()
+        .unwrap()
+        .to_string()
 }
 
 struct T {
@@ -124,7 +180,9 @@ async fn json_of(r: Response) -> Value {
 impl T {
     /// server + logged-in user with an OpenAI key
     async fn new() -> T {
-        let (base, c, state) = server().await;
+        Self::on(server().await).await
+    }
+    async fn on((base, c, state): (String, Client, AppState)) -> T {
         let r = json_of(
             c.post(format!("{base}/v1/auth/dev"))
                 .json(&json!({"email": "a@b.co"}))
@@ -140,15 +198,16 @@ impl T {
             sess,
             state,
         };
-        let r = t
-            .user_put(
-                "/v1/me/keys/openai",
-                json!({"api_key": "sk-test-SECRET1234"}),
-            )
-            .await;
-        assert_eq!(r.status(), 200);
+        let r = t.set_key("openai", "sk-test-SECRET1234").await;
+        assert_eq!(r.status(), 201);
         t
     }
+    /// The key of this vendor is created, or (when one exists) its secret is replaced: the old one-key-per-vendor
+    /// behaviour most tests assume. 201 = created, 200 = replaced.
+    async fn set_key(&self, vendor: &str, key: &str) -> Response {
+        set_key_as(&self.c, &self.base, &self.sess, vendor, key).await
+    }
+    #[allow(dead_code)]
     async fn user_put(&self, p: &str, b: Value) -> Response {
         self.c
             .put(format!("{}{p}", self.base))
@@ -163,6 +222,14 @@ impl T {
             .post(format!("{}{p}", self.base))
             .bearer_auth(&self.sess)
             .json(&b)
+            .send()
+            .await
+            .unwrap()
+    }
+    async fn user_get_raw(&self, p: &str) -> Response {
+        self.c
+            .get(format!("{}{p}", self.base))
+            .bearer_auth(&self.sess)
             .send()
             .await
             .unwrap()
@@ -298,13 +365,10 @@ fn msg() -> Value {
 async fn first_grant_is_ask_only_per_user_and_app_even_after_revoke() {
     let t = T::new().await;
     assert_eq!(
-        t.user_put(
-            "/v1/me/keys/anthropic",
-            json!({"api_key":"sk-ant-test-SECRET1234"})
-        )
-        .await
-        .status(),
-        200
+        t.set_key("anthropic", "sk-ant-test-SECRET1234")
+            .await
+            .status(),
+        201
     );
     let app = json_of(
         t.c.post(format!("{}/v1/apps", t.base))
@@ -386,14 +450,15 @@ async fn first_grant_is_ask_only_per_user_and_app_even_after_revoke() {
     )
     .await;
     let other_session = other["session_token"].as_str().unwrap();
-    let key =
-        t.c.put(format!("{}/v1/me/keys/openai", t.base))
-            .bearer_auth(other_session)
-            .json(&json!({"api_key":"sk-other-SECRET1234"}))
-            .send()
-            .await
-            .unwrap();
-    assert_eq!(key.status(), 200);
+    let key = set_key_as(
+        &t.c,
+        &t.base,
+        other_session,
+        "openai",
+        "sk-other-SECRET1234",
+    )
+    .await;
+    assert_eq!(key.status(), 201);
     let other_code = new_code(&t, secret, "openai").await;
     let preview =
         t.c.get(format!("{}/v1/me/connect/{other_code}", t.base))
@@ -697,10 +762,7 @@ async fn keys_never_returned() {
     assert!(list.contains("\"last4\":\"1234\""));
     assert!(!list.contains("SECRET") && !list.contains("sk-test"));
     let put = t
-        .user_put(
-            "/v1/me/keys/openai",
-            json!({"api_key": "sk-test-OTHER5678"}),
-        )
+        .set_key("openai", "sk-test-OTHER5678")
         .await
         .text()
         .await
@@ -725,11 +787,7 @@ async fn grant_cannot_cross_vendors() {
 #[tokio::test]
 async fn anthropic_mock_shape() {
     let t = T::new().await;
-    t.user_put(
-        "/v1/me/keys/anthropic",
-        json!({"api_key": "sk-ant-test-0000"}),
-    )
-    .await;
+    t.set_key("anthropic", "sk-ant-test-0000").await;
     let tok = t.grant("anthropic", json!({"mode": "trust"})).await;
     let r = t.c.post(format!("{}/v1/anthropic/messages", t.base)).bearer_auth(&tok)
         .json(&json!({"model": "claude-haiku-5-5", "system": "be brief", "messages": [{"role":"user","content":[{"type":"text","text":"hi"}]}]})).send().await.unwrap();
@@ -1079,7 +1137,8 @@ async fn deleted_key_fails_request_and_refunds() {
         .as_str()
         .unwrap()
         .to_string();
-    t.c.delete(format!("{}/v1/me/keys/openai", t.base))
+    let kid = key_id_of(&t.c, &t.base, &t.sess, "openai").await;
+    t.c.delete(format!("{}/v1/me/keys/{kid}", t.base))
         .bearer_auth(&t.sess)
         .send()
         .await
@@ -1105,11 +1164,7 @@ async fn replaced_key_is_used_at_send_time() {
         .as_str()
         .unwrap()
         .to_string();
-    t.user_put(
-        "/v1/me/keys/openai",
-        json!({"api_key": "sk-test-NEWKEY9999"}),
-    )
-    .await;
+    t.set_key("openai", "sk-test-NEWKEY9999").await;
     t.user_post(&format!("/v1/me/requests/{id}/approve"), json!({}))
         .await;
     assert_eq!(
@@ -1331,7 +1386,7 @@ async fn startup_sends_approved_and_marks_sending_uncertain() {
     ] { s1.db.execute(q).await.unwrap(); }
     let (ct, nonce) = keyala_server::encrypt(
         &[7u8; 32],
-        &keyala_server::key_aad("u", "openai"),
+        &keyala_server::legacy_key_aad("u", "openai"),
         "sk-test-ABCD1234",
     );
     sqlx::query("INSERT INTO api_keys (user_id,vendor,ciphertext,nonce,last4,created_at) VALUES ('u','openai',?,?,'1234','t')").bind(ct).bind(nonce).execute(&s1.db).await.unwrap();
@@ -1362,11 +1417,7 @@ async fn startup_sends_approved_and_marks_sending_uncertain() {
 #[tokio::test]
 async fn anthropic_x_api_key_and_sdk_path() {
     let t = T::new().await;
-    t.user_put(
-        "/v1/me/keys/anthropic",
-        json!({"api_key": "sk-ant-test-0000"}),
-    )
-    .await;
+    t.set_key("anthropic", "sk-ant-test-0000").await;
     let tok = t.grant("anthropic", json!({"mode": "trust"})).await;
     let body = json!({"model": "claude-haiku-5-5", "max_tokens": 10, "messages": [{"role":"user","content":"x"}]});
     for path in ["/v1/anthropic/messages", "/v1/anthropic/v1/messages"] {
@@ -2369,9 +2420,7 @@ async fn key_shape_and_vendor_check() {
         ("anthropic", "sk-ant-admin01-orgwide"),
         ("openai", "sk-proj-KEYALA_MOCK_INVALID"),
     ] {
-        let r = t
-            .user_put(&format!("/v1/me/keys/{v}"), json!({"api_key": k}))
-            .await;
+        let r = t.set_key(v, k).await;
         assert_eq!(r.status(), 400, "{v} {k}");
         assert_eq!(json_of(r).await["error"]["type"], "invalid_key");
     }
@@ -2381,27 +2430,13 @@ async fn key_shape_and_vendor_check() {
         "rejected keys never replace the stored one"
     );
     // 403 may be a restricted key without the models-list permission: saved, but not claimed as checked
-    let k = json_of(
-        t.user_put(
-            "/v1/me/keys/openai",
-            json!({"api_key": "sk-proj-KEYALA_MOCK_RESTRICTED9"}),
-        )
-        .await,
-    )
-    .await;
+    let k = json_of(t.set_key("openai", "sk-proj-KEYALA_MOCK_RESTRICTED9").await).await;
     assert_eq!(
-        (k["last4"].as_str(), k["checked"].as_bool()),
-        (Some("TED9"), Some(false))
+        (k["last4"].as_str(), k["check"]["result"].as_str()),
+        (Some("TED9"), Some("unverified"))
     );
-    let k = json_of(
-        t.user_put(
-            "/v1/me/keys/openai",
-            json!({"api_key": "sk-proj-fine00001234"}),
-        )
-        .await,
-    )
-    .await;
-    assert_eq!(k["checked"], true);
+    let k = json_of(t.set_key("openai", "sk-proj-fine00001234").await).await;
+    assert_eq!(k["check"]["result"], "valid");
 }
 
 #[tokio::test]
@@ -2842,19 +2877,9 @@ async fn openrouter_one_tap_and_proxy() {
     .unwrap();
     assert_eq!(json_of(r).await["error"]["type"], "model_not_allowed");
     // OpenRouter keys are checked for their own shape
-    let r = t
-        .user_put(
-            "/v1/me/keys/openrouter",
-            json!({"api_key": "sk-proj-notopenrouter"}),
-        )
-        .await;
+    let r = t.set_key("openrouter", "sk-proj-notopenrouter").await;
     assert_eq!(json_of(r).await["error"]["type"], "invalid_key");
-    let r = t
-        .user_put(
-            "/v1/me/keys/openai",
-            json!({"api_key": "sk-or-v1-wrongvendor0"}),
-        )
-        .await;
+    let r = t.set_key("openai", "sk-or-v1-wrongvendor0").await;
     assert_eq!(json_of(r).await["error"]["type"], "invalid_key");
 }
 
@@ -3206,14 +3231,8 @@ async fn delete_account_needs_fresh_identity_and_removes_everything() {
     let t = T::new().await;
     // another user whose data must survive
     let o = dev_session(&t.c, &t.base, "other@b.co").await;
-    let r =
-        t.c.put(format!("{}/v1/me/keys/openai", t.base))
-            .bearer_auth(&o)
-            .json(&json!({"api_key": "sk-test-OTHER0000"}))
-            .send()
-            .await
-            .unwrap();
-    assert_eq!(r.status(), 200);
+    let r = set_key_as(&t.c, &t.base, &o, "openai", "sk-test-OTHER0000").await;
+    assert_eq!(r.status(), 201);
     // data of every kind for the user
     let trust = t.grant("openai", json!({"mode": "trust"})).await;
     assert_eq!(t.chat(&trust, 5, msg()).await.status(), 200);
@@ -3647,11 +3666,7 @@ async fn low_disk_refuses_new_calls_and_skips_backups() {
         sess,
         state,
     };
-    t.user_put(
-        "/v1/me/keys/openai",
-        json!({"api_key": "sk-test-SECRET1234"}),
-    )
-    .await;
+    t.set_key("openai", "sk-test-SECRET1234").await;
     let tok = t.grant("openai", json!({"mode": "trust"})).await;
     let r = t.chat(&tok, 0, msg()).await;
     assert_eq!(r.status(), 503);
@@ -3926,13 +3941,10 @@ async fn set_pref(t: &T, on: bool) -> Value {
 }
 async fn add_or_key(t: &T) {
     assert_eq!(
-        t.user_put(
-            "/v1/me/keys/openrouter",
-            json!({"api_key": "sk-or-v1-testORKEY9999"})
-        )
-        .await
-        .status(),
-        200
+        t.set_key("openrouter", "sk-or-v1-testORKEY9999")
+            .await
+            .status(),
+        201
     );
 }
 async fn anthropic_call(t: &T, tok: &str, body: Value) -> Response {
@@ -4262,12 +4274,16 @@ async fn routed_request_is_at_most_once_never_falls_back_to_a_direct_key_and_mis
     assert!(reqs[0]["actual_usd"].is_null() && reqs[0]["estimated_usd"].as_f64().unwrap() > 0.0);
     // removing the OpenRouter key: the routed call fails with no_key; the direct OpenAI key is never used
     assert_eq!(
-        t.c.delete(format!("{}/v1/me/keys/openrouter", t.base))
-            .bearer_auth(&t.sess)
-            .send()
-            .await
-            .unwrap()
-            .status(),
+        t.c.delete(format!(
+            "{}/v1/me/keys/{}",
+            t.base,
+            key_id_of(&t.c, &t.base, &t.sess, "openrouter").await
+        ))
+        .bearer_auth(&t.sess)
+        .send()
+        .await
+        .unwrap()
+        .status(),
         204
     );
     let r = t.chat(&tok, 5, msg()).await;
@@ -4507,7 +4523,7 @@ async fn deleted_account_leaves_no_content_in_the_database_file() {
         .unwrap()
         .to_string();
     let (sealed_payload, _) = raw_content(&t.state, &rid).await;
-    let key_ct: Vec<u8> = sqlx::query_scalar("SELECT ciphertext FROM api_keys")
+    let key_ct: Vec<u8> = sqlx::query_scalar("SELECT ciphertext FROM keys")
         .fetch_one(&t.state.db)
         .await
         .unwrap();
@@ -4767,6 +4783,14 @@ async fn web_session_is_limited_and_expires() {
         .unwrap()
         .to_string();
     let web = web_via_phone(&t).await;
+    let kid = key_id_of(&t.c, &t.base, &t.sess, "openai").await;
+    let (d0, d1) = {
+        let today = chrono::Utc::now().date_naive();
+        (
+            today - chrono::Duration::days(3),
+            today + chrono::Duration::days(1),
+        )
+    };
     // allowed: reads
     for p in [
         "/v1/me",
@@ -4775,6 +4799,9 @@ async fn web_session_is_limited_and_expires() {
         "/v1/me/requests",
         "/v1/me/preferences",
         "/v1/me/apps",
+        &format!("/v1/me/usage?from={d0}&to={d1}"),
+        &format!("/v1/me/statements/options?from={d0}&to={d1}"),
+        "/v1/me/statements",
     ] {
         assert_eq!(
             call(&t, M::GET, p, Some(&web), None).await.status(),
@@ -4800,11 +4827,36 @@ async fn web_session_is_limited_and_expires() {
         ),
         (M::POST, format!("/v1/me/requests/{rid}/deny"), None),
         (
+            M::POST,
+            "/v1/me/keys".into(),
+            Some(json!({"vendor": "openai", "name": "x", "api_key": "sk-test-XXXXXXXX1234"})),
+        ),
+        (
+            M::PATCH,
+            format!("/v1/me/keys/{kid}"),
+            Some(json!({"name": "renamed"})),
+        ),
+        (
             M::PUT,
-            "/v1/me/keys/openai".into(),
+            format!("/v1/me/keys/{kid}/secret"),
             Some(json!({"api_key": "sk-test-XXXXXXXX1234"})),
         ),
-        (M::DELETE, "/v1/me/keys/openai".into(), None),
+        (M::POST, format!("/v1/me/keys/{kid}/check"), None),
+        (M::DELETE, format!("/v1/me/keys/{kid}"), None),
+        (
+            M::PUT,
+            format!("/v1/me/grants/{gid}/key"),
+            Some(json!({"key_id": kid})),
+        ),
+        (
+            M::POST,
+            "/v1/me/statements".into(),
+            Some(
+                json!({"period": {"from": d0.to_string(), "to": d1.to_string()}, "scope": {"type": "all", "id": null},
+                        "app_ids": ["app_x"], "formats": ["pdf"], "language": "en", "granularity": "day"}),
+            ),
+        ),
+        (M::DELETE, "/v1/me/statements/stm_x".into(), None),
         (
             M::PATCH,
             format!("/v1/me/grants/{gid}"),
@@ -4890,7 +4942,9 @@ async fn web_session_is_limited_and_expires() {
         200
     );
     assert_eq!(
-        call(&t, M::GET, "/v1/me", Some(&web), None).await.status(),
+        call(&t, M::GET, "/v1/me", Some(web.as_str()), None)
+            .await
+            .status(),
         401
     );
     assert_eq!(
@@ -5019,6 +5073,30 @@ async fn web_password_set_login_and_operator_account_unchanged() {
             .status(),
         403
     );
+    // resetting the password signs out web sessions (password or phone sign-in), not app sessions
+    let phone_web = web_via_phone(&t).await;
+    assert_eq!(
+        call(
+            &t,
+            M::PUT,
+            "/v1/me/password",
+            Some(&t.sess),
+            Some(json!({"password": "another-long-password"}))
+        )
+        .await
+        .status(),
+        200
+    );
+    for tok in [web, phone_web.as_str()] {
+        assert_eq!(
+            call(&t, M::GET, "/v1/me", Some(tok), None).await.status(),
+            401
+        );
+    }
+    assert_eq!(t.user_get("/v1/me").await["has_password"], true);
+    assert_eq!(login("pw@b.co", "a-very-long-password").await.status(), 401);
+    let web = json_of(login("pw@b.co", "another-long-password").await).await;
+    let web = web["session_token"].as_str().unwrap().to_string();
     // operator account: app-scoped session exactly as before
     let op = json_of(login("qa-user", "pw-long-random").await).await;
     assert_eq!(op["user"]["email"], "qa-user@password.invalid");
@@ -5043,7 +5121,131 @@ async fn web_password_set_login_and_operator_account_unchanged() {
             .status(),
         200
     );
-    assert_eq!(login("pw@b.co", "a-very-long-password").await.status(), 401);
+    assert_eq!(
+        login("pw@b.co", "another-long-password").await.status(),
+        401
+    );
+    assert_eq!(
+        call(&t, M::GET, "/v1/me", Some(web.as_str()), None)
+            .await
+            .status(),
+        401
+    );
+}
+
+#[tokio::test]
+async fn web_password_email_reset_link() {
+    let (base, c, state) = serve(Config {
+        email_mock: true,
+        ..test_cfg()
+    })
+    .await;
+    let t = T {
+        sess: dev_session(&c, &base, "Rs@b.co").await,
+        base,
+        c,
+        state,
+    };
+    let post = |path: &'static str, body: Value| call(&t, M::POST, path, None, Some(body));
+    let sent = || t.state.mail_mock.lock().unwrap().sent.clone();
+    let wait_mail = |n: usize| async move {
+        for _ in 0..100 {
+            if sent().len() >= n {
+                return;
+            }
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+        panic!("no reset mail");
+    };
+    // no password yet, unknown account: same answer, no mail
+    for e in ["rs@b.co", "nobody@b.co"] {
+        let r = json_of(post("/v1/auth/password/forgot", json!({"email": e})).await).await;
+        assert_eq!(r["sent"], true);
+    }
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    assert!(sent().is_empty());
+    call(
+        &t,
+        M::PUT,
+        "/v1/me/password",
+        Some(&t.sess),
+        Some(json!({"password": "first-long-password"})),
+    )
+    .await;
+    let web = json_of(
+        post(
+            "/v1/auth/password",
+            json!({"username": "rs@b.co", "password": "first-long-password"}),
+        )
+        .await,
+    )
+    .await;
+    let web = web["session_token"].as_str().unwrap().to_string();
+    // a second request replaces the first link
+    for _ in 0..2 {
+        assert_eq!(
+            post("/v1/auth/password/forgot", json!({"email": " RS@b.co "}))
+                .await
+                .status(),
+            200
+        );
+    }
+    wait_mail(2).await;
+    let mails = sent();
+    for m in &mails {
+        assert_eq!(m.body["from"], "Keyala <support@keyala.io>");
+        assert_eq!(m.body["to"][0], "rs@b.co");
+    }
+    let (old, tok) = (link_of(&mails[0].body), link_of(&mails[1].body));
+    let reset = |tok: String, pw: &'static str| {
+        post(
+            "/v1/auth/password/reset",
+            json!({"token": tok, "password": pw}),
+        )
+    };
+    let r = reset(old, "second-long-password").await;
+    assert_eq!(r.status(), 400);
+    assert_eq!(json_of(r).await["error"]["type"], "invalid_reset_link");
+    assert_eq!(reset(tok.clone(), "short").await.status(), 400);
+    assert_eq!(
+        reset(tok.clone(), "second-long-password").await.status(),
+        200
+    );
+    // once only; old password and web session gone, app session and new password work
+    assert_eq!(reset(tok, "third-long-password").await.status(), 400);
+    assert_eq!(
+        call(&t, M::GET, "/v1/me", Some(&web), None).await.status(),
+        401
+    );
+    assert_eq!(t.user_get("/v1/me").await["has_password"], true);
+    let login = |pw: &'static str| {
+        post(
+            "/v1/auth/password",
+            json!({"username": "rs@b.co", "password": pw}),
+        )
+    };
+    assert_eq!(login("first-long-password").await.status(), 401);
+    assert_eq!(login("second-long-password").await.status(), 200);
+    // an expired link does nothing
+    post("/v1/auth/password/forgot", json!({"email": "rs@b.co"})).await;
+    wait_mail(3).await;
+    let tok = link_of(&sent()[2].body);
+    sqlx::query("UPDATE users SET reset_expires_at='2000-01-01T00:00:00.000Z'")
+        .execute(&t.state.db)
+        .await
+        .unwrap();
+    assert_eq!(reset(tok, "fourth-long-password").await.status(), 400);
+}
+
+fn link_of(b: &Value) -> String {
+    let text = b["text"].as_str().unwrap();
+    text.split("#reset=")
+        .nth(1)
+        .unwrap()
+        .split_whitespace()
+        .next()
+        .unwrap()
+        .to_string()
 }
 
 #[tokio::test]
@@ -7173,13 +7375,8 @@ async fn fcm_server(cfg: keyala_server::fcm::FcmCfg) -> T {
         state,
     };
     assert_eq!(
-        t.user_put(
-            "/v1/me/keys/openai",
-            json!({"api_key": "sk-test-SECRET1234"})
-        )
-        .await
-        .status(),
-        200
+        t.set_key("openai", "sk-test-SECRET1234").await.status(),
+        201
     );
     t
 }
@@ -7591,4 +7788,3870 @@ async fn re_registering_the_same_token_in_the_same_session_survives_a_stale_unre
     assert_eq!(after.len(), 1);
     assert_ne!(before, after, "every registration gets a fresh id");
     t.pending().await;
+}
+
+// ---------- operator dashboard ----------
+
+#[tokio::test]
+async fn ops_stats_are_operator_only_aggregates() {
+    let (base, c, state) = serve(Config {
+        operators: vec!["google:op-sub".into()],
+        ..test_cfg()
+    })
+    .await;
+    let t = T {
+        sess: dev_session(&c, &base, "user@b.co").await,
+        base,
+        c,
+        state,
+    };
+    let r = t.set_key("openai", "sk-test-SECRET1234").await;
+    assert_eq!(r.status(), 201);
+    let tok = t
+        .grant("openai", json!({"mode": "count", "remaining_count": 5}))
+        .await;
+    assert_eq!(t.chat(&tok, 0, msg()).await.status(), 200);
+    let op = dev_session(&t.c, &t.base, "op@b.co").await;
+    sqlx::query("UPDATE users SET google_sub='op-sub' WHERE email='op@b.co'")
+        .execute(&t.state.db)
+        .await
+        .unwrap();
+    let get = |tok: Option<String>| {
+        let t = &t;
+        async move { call(t, M::GET, "/v1/ops/stats", tok.as_deref(), None).await }
+    };
+    // nobody else learns the route exists
+    assert_eq!(get(None).await.status(), 401);
+    assert_eq!(get(Some(t.sess.clone())).await.status(), 404);
+    assert_eq!(me_of(&t, &t.sess).await["operator"], false);
+    assert_eq!(me_of(&t, &op).await["operator"], true);
+    // the console shows this so an operator can find their own entry, Plaza on or off
+    let me = me_of(&t, &op).await;
+    assert_eq!(me["stable_id"], "google:op-sub");
+    assert_eq!(me["plaza_review_id"], Value::Null);
+    assert_eq!(me_of(&t, &t.sess).await["stable_id"], Value::Null);
+    let stats = || async { json_of(get(Some(op.clone())).await).await };
+    let v = stats().await;
+    assert_eq!(v["users"]["total"], 2);
+    assert_eq!(v["online_5m"], 1);
+    assert_eq!(v["active"]["24h"], 1);
+    assert_eq!(v["requests"]["24h"]["completed"], 1);
+    assert_eq!(
+        (v["keys"].clone(), v["grants_active"].clone()),
+        (json!(1), json!(1))
+    );
+    // the keys metric counts ACTIVE keys: creating one raises it, removing one lowers it (labels of removed keys do not count)
+    let second = new_key(&t, "openai", "Second", "sk-test-SECOND5678").await;
+    assert_eq!(stats().await["keys"], 2);
+    let r = me_send(
+        &t,
+        reqwest::Method::DELETE,
+        &t.sess,
+        &format!("/v1/me/keys/{}", second["id"].as_str().unwrap()),
+        json!({}),
+    )
+    .await;
+    assert_eq!(r.status(), 204);
+    assert_eq!(stats().await["keys"], 1);
+    assert!(v["storage"]["db_bytes"].as_i64().unwrap() > 0);
+    let text = v.to_string();
+    assert!(!text.contains("user@b.co") && !text.contains("sk-test") && !text.contains("op@b.co"));
+    // a call 10 minutes ago is active today but not online
+    let old = |at: &str| {
+        sqlx::query("UPDATE requests SET created_at=?")
+            .bind(at.to_string())
+            .execute(&t.state.db)
+    };
+    old(&(chrono::Utc::now() - chrono::Duration::minutes(10))
+        .to_rfc3339_opts(chrono::SecondsFormat::Millis, true))
+    .await
+    .unwrap();
+    let v = stats().await;
+    assert_eq!(
+        (v["online_5m"].clone(), v["active"]["24h"].clone()),
+        (json!(0), json!(1))
+    );
+    // one row per finished day, written once
+    old("2020-01-02T10:00:00.000Z").await.unwrap();
+    sqlx::query("UPDATE users SET created_at='2020-01-02T09:00:00.000Z' WHERE email='user@b.co'")
+        .execute(&t.state.db)
+        .await
+        .unwrap();
+    let day = chrono::NaiveDate::from_ymd_opt(2020, 1, 2).unwrap();
+    assert!(keyala_server::snapshot_metrics(&t.state, day)
+        .await
+        .unwrap());
+    assert!(!keyala_server::snapshot_metrics(&t.state, day)
+        .await
+        .unwrap());
+    let d = &stats().await["daily"][0];
+    assert_eq!(
+        [
+            &d["day"],
+            &d["users"],
+            &d["new_users"],
+            &d["active_users"],
+            &d["requests"],
+            &d["completed"]
+        ],
+        [
+            &json!("2020-01-02"),
+            &json!(1),
+            &json!(1),
+            &json!(1),
+            &json!(1),
+            &json!(1)
+        ]
+    );
+}
+
+// ================= KEYALA-28: multi-key, usage, statements =================
+
+async fn me_get(t: &T, sess: &str, p: &str) -> Response {
+    t.c.get(format!("{}{p}", t.base))
+        .bearer_auth(sess)
+        .send()
+        .await
+        .unwrap()
+}
+async fn me_send(t: &T, m: reqwest::Method, sess: &str, p: &str, b: Value) -> Response {
+    t.c.request(m, format!("{}{p}", t.base))
+        .bearer_auth(sess)
+        .json(&b)
+        .send()
+        .await
+        .unwrap()
+}
+async fn new_key(t: &T, vendor: &str, name: &str, key: &str) -> Value {
+    let r = t
+        .user_post(
+            "/v1/me/keys",
+            json!({"vendor": vendor, "name": name, "api_key": key}),
+        )
+        .await;
+    assert_eq!(r.status(), 201, "{name}");
+    json_of(r).await
+}
+
+/// App named `name` with a grant on `vendor` (ask first, then widened to trust). Returns (grant token, app id, grant id).
+async fn trust_app(
+    t: &T,
+    name: &str,
+    vendor: &str,
+    key_id: Option<&str>,
+) -> (String, String, String) {
+    let app = json_of(
+        t.c.post(format!("{}/v1/apps", t.base))
+            .json(&json!({"name": name}))
+            .send()
+            .await
+            .unwrap(),
+    )
+    .await;
+    let secret = app["app_secret"].as_str().unwrap().to_string();
+    let conn = json_of(
+        t.c.post(format!("{}/v1/connect", t.base))
+            .bearer_auth(&secret)
+            .json(&json!({"vendor": vendor}))
+            .send()
+            .await
+            .unwrap(),
+    )
+    .await;
+    let code = conn["connect_code"].as_str().unwrap().to_string();
+    let mut body = json!({"policy": {"mode": "ask"}});
+    if let Some(k) = key_id {
+        body["key_id"] = k.into();
+    }
+    let g = json_of(
+        t.user_post(&format!("/v1/me/connect/{code}/approve"), body)
+            .await,
+    )
+    .await;
+    let gid = g["id"].as_str().unwrap().to_string();
+    let p = json_of(
+        t.c.get(format!("{}/v1/connect/{code}", t.base))
+            .bearer_auth(&secret)
+            .send()
+            .await
+            .unwrap(),
+    )
+    .await;
+    let tok = p["grant_token"].as_str().unwrap().to_string();
+    let r =
+        t.c.patch(format!("{}/v1/me/grants/{gid}", t.base))
+            .bearer_auth(&t.sess)
+            .json(&json!({"policy": {"mode": "trust"}}))
+            .send()
+            .await
+            .unwrap();
+    assert_eq!(r.status(), 200);
+    (tok, app["app_id"].as_str().unwrap().to_string(), gid)
+}
+
+async fn ask_once(t: &T, tok: &str, text: &str) -> Value {
+    let r = t.chat(tok, 5, json!({"model": "gpt-4o-mini", "messages": [{"role": "user", "content": text}], "max_tokens": 50})).await;
+    let id = r.headers()["x-keyala-request-id"]
+        .to_str()
+        .unwrap()
+        .to_string();
+    t.user_get(&format!("/v1/me/requests/{id}")).await
+}
+
+#[tokio::test]
+async fn providers_registry_lists_exactly_the_five_vendors() {
+    let t = T::new().await;
+    let r =
+        t.c.get(format!("{}/v1/providers", t.base))
+            .send()
+            .await
+            .unwrap();
+    assert_eq!(r.headers()["access-control-allow-origin"], "*");
+    let v = json_of(r).await;
+    let ids: Vec<&str> = v
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|p| p["id"].as_str().unwrap())
+        .collect();
+    assert_eq!(
+        ids,
+        [
+            "openai",
+            "anthropic",
+            "openrouter",
+            "elevenlabs",
+            "gemini",
+            "xai"
+        ]
+    );
+    assert_eq!(v[5]["capabilities"], json!(["proxy", "key_check"]));
+    assert_eq!(v[4]["capabilities"], json!(["proxy", "key_check"]));
+    assert!(v[2]["capabilities"]
+        .as_array()
+        .unwrap()
+        .contains(&json!("routing_target")));
+    assert_eq!(
+        v[2]["capabilities"].as_array().unwrap().last().unwrap(),
+        "usage_connection"
+    );
+    // usage-only: no proxy, routing or OAuth
+    assert_eq!(
+        v[3]["capabilities"],
+        json!(["key_check", "usage_connection"])
+    );
+    assert_eq!(v[0]["capabilities"], json!(["proxy", "key_check"]));
+    assert!(
+        v[0]["logo_url"].is_null()
+            && v[0]["console_url"]
+                .as_str()
+                .unwrap()
+                .starts_with("https://")
+    );
+}
+
+#[tokio::test]
+async fn keys_crud_ownership_caps_and_no_legacy_aliases() {
+    let t = T::new().await;
+    let k1 = json_of(t.user_get_raw("/v1/me/keys").await).await[0].clone();
+    assert_eq!(
+        (
+            k1["status"].as_str(),
+            k1["key_version"].as_i64(),
+            k1["grant_count"].as_i64()
+        ),
+        (Some("active"), Some(1), Some(0))
+    );
+    assert!(
+        k1["id"].as_str().unwrap().starts_with("key_") && k1["id"].as_str().unwrap().len() == 26
+    );
+    assert_eq!(k1["check"]["result"], "valid");
+    assert_eq!(k1["check"]["endpoint"], "https://api.openai.com/v1/models");
+    let k2 = new_key(&t, "openai", "Work laptop", "sk-test-SECOND5678").await;
+    let id2 = k2["id"].as_str().unwrap().to_string();
+    // metadata
+    let r = me_send(
+        &t,
+        reqwest::Method::PATCH,
+        &t.sess,
+        &format!("/v1/me/keys/{id2}"),
+        json!({"purpose": "nightly jobs", "project": "Atlas"}),
+    )
+    .await;
+    let p = json_of(r).await;
+    assert_eq!(
+        (
+            p["purpose"].as_str(),
+            p["project"].as_str(),
+            p["name"].as_str()
+        ),
+        (Some("nightly jobs"), Some("Atlas"), Some("Work laptop"))
+    );
+    let p = json_of(
+        me_send(
+            &t,
+            reqwest::Method::PATCH,
+            &t.sess,
+            &format!("/v1/me/keys/{id2}"),
+            json!({"project": null}),
+        )
+        .await,
+    )
+    .await;
+    assert!(p["project"].is_null() && p["purpose"] == "nightly jobs");
+    for bad in [
+        json!({}),
+        json!({"name": null}),
+        json!({"name": ""}),
+        json!({"name": "x".repeat(61)}),
+        json!({"colour": "red"}),
+        json!({"name": "a\u{7}b"}),
+    ] {
+        let r = me_send(
+            &t,
+            reqwest::Method::PATCH,
+            &t.sess,
+            &format!("/v1/me/keys/{id2}"),
+            bad.clone(),
+        )
+        .await;
+        assert_eq!(r.status(), 400, "{bad}");
+    }
+    // replacing the secret keeps the id, raises the version; a rejected key changes nothing
+    let r = me_send(
+        &t,
+        reqwest::Method::PUT,
+        &t.sess,
+        &format!("/v1/me/keys/{id2}/secret"),
+        json!({"api_key": "sk-proj-KEYALA_MOCK_INVALID"}),
+    )
+    .await;
+    assert_eq!(r.status(), 400);
+    let r = json_of(
+        me_send(
+            &t,
+            reqwest::Method::PUT,
+            &t.sess,
+            &format!("/v1/me/keys/{id2}/secret"),
+            json!({"api_key": "sk-test-THIRD9999"}),
+        )
+        .await,
+    )
+    .await;
+    assert_eq!(
+        (
+            r["id"].as_str(),
+            r["key_version"].as_i64(),
+            r["last4"].as_str()
+        ),
+        (Some(id2.as_str()), Some(2), Some("9999"))
+    );
+    let c = json_of(
+        me_send(
+            &t,
+            reqwest::Method::POST,
+            &t.sess,
+            &format!("/v1/me/keys/{id2}/check"),
+            json!({}),
+        )
+        .await,
+    )
+    .await;
+    assert_eq!(c["check"]["result"], "valid");
+    let restricted = new_key(
+        &t,
+        "openai",
+        "Restricted",
+        "sk-proj-KEYALA_MOCK_RESTRICTED9",
+    )
+    .await;
+    assert_eq!(restricted["check"]["result"], "unverified");
+    // another account sees none of it and can change none of it
+    let other = dev_session(&t.c, &t.base, "other@b.co").await;
+    assert_eq!(
+        json_of(me_get(&t, &other, "/v1/me/keys").await)
+            .await
+            .as_array()
+            .unwrap()
+            .len(),
+        0
+    );
+    for (m, p, b) in [
+        (
+            reqwest::Method::PATCH,
+            format!("/v1/me/keys/{id2}"),
+            json!({"name": "x"}),
+        ),
+        (
+            reqwest::Method::PUT,
+            format!("/v1/me/keys/{id2}/secret"),
+            json!({"api_key": "sk-test-ZZZZZZZZ"}),
+        ),
+        (
+            reqwest::Method::POST,
+            format!("/v1/me/keys/{id2}/check"),
+            json!({}),
+        ),
+        (
+            reqwest::Method::DELETE,
+            format!("/v1/me/keys/{id2}"),
+            json!({}),
+        ),
+    ] {
+        assert_eq!(
+            me_send(&t, m.clone(), &other, &p, b).await.status(),
+            404,
+            "{m} {p}"
+        );
+    }
+    // remove: gone from the list, 404 afterwards, key never returned anywhere
+    assert_eq!(
+        me_send(
+            &t,
+            reqwest::Method::DELETE,
+            &t.sess,
+            &format!("/v1/me/keys/{id2}"),
+            json!({})
+        )
+        .await
+        .status(),
+        204
+    );
+    assert_eq!(
+        me_send(
+            &t,
+            reqwest::Method::DELETE,
+            &t.sess,
+            &format!("/v1/me/keys/{id2}"),
+            json!({})
+        )
+        .await
+        .status(),
+        404
+    );
+    assert_eq!(
+        me_send(
+            &t,
+            reqwest::Method::PATCH,
+            &t.sess,
+            &format!("/v1/me/keys/{id2}"),
+            json!({"name": "x"})
+        )
+        .await
+        .status(),
+        404
+    );
+    let list = t.user_get("/v1/me/keys").await;
+    assert!(!list
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|k| k["id"] == id2.as_str()));
+    let row: (Option<Vec<u8>>, String, Option<String>) =
+        sqlx::query_as("SELECT ciphertext, status, purpose FROM keys WHERE id=?")
+            .bind(&id2)
+            .fetch_one(&t.state.db)
+            .await
+            .unwrap();
+    assert!(row.0.is_none() && row.1 == "removed" && row.2.is_none());
+    // no legacy vendor aliases
+    assert_eq!(
+        me_send(
+            &t,
+            reqwest::Method::PUT,
+            &t.sess,
+            "/v1/me/keys/openai",
+            json!({"api_key": "sk-test-ABCDEFGH"})
+        )
+        .await
+        .status(),
+        405
+    );
+    assert_eq!(
+        me_send(
+            &t,
+            reqwest::Method::DELETE,
+            &t.sess,
+            "/v1/me/keys/openai",
+            json!({})
+        )
+        .await
+        .status(),
+        404
+    );
+    // validation of create
+    for bad in [
+        json!({"vendor": "elevenlabs", "name": "x", "api_key": "sk-test-ABCDEFGH"}),
+        json!({"vendor": "openai", "api_key": "sk-test-ABCDEFGH"}),
+        json!({"vendor": "openai", "name": "x", "api_key": "sk-test-ABCDEFGH", "extra": 1}),
+        json!({"vendor": "openai", "name": "x", "api_key": "sk-ant-ABCDEFGHIJ"}),
+    ] {
+        assert_eq!(
+            t.user_post("/v1/me/keys", bad.clone()).await.status(),
+            400,
+            "{bad}"
+        );
+    }
+    // cap: 20 active per vendor (2 active openai now: the first and Restricted)
+    for i in 0..18 {
+        new_key(
+            &t,
+            "openai",
+            &format!("k{i}"),
+            &format!("sk-test-CAP{i:05}"),
+        )
+        .await;
+    }
+    let r = t
+        .user_post(
+            "/v1/me/keys",
+            json!({"vendor": "openai", "name": "21st", "api_key": "sk-test-OVERFLOW1"}),
+        )
+        .await;
+    assert_eq!(
+        (
+            r.status().as_u16(),
+            json_of(r).await["error"]["type"].clone()
+        ),
+        (409, json!("too_many_keys"))
+    );
+    // removing one frees a slot
+    let some = t.user_get("/v1/me/keys").await[0]["id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    me_send(
+        &t,
+        reqwest::Method::DELETE,
+        &t.sess,
+        &format!("/v1/me/keys/{some}"),
+        json!({}),
+    )
+    .await;
+    new_key(&t, "openai", "again", "sk-test-AGAIN0001").await;
+}
+
+#[tokio::test]
+async fn dispatch_freezes_the_key_rebind_and_removal_fail_without_fallback() {
+    let t = T::new().await;
+    let a = t.user_get("/v1/me/keys").await[0]["id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let (tok, _app, gid) = trust_app(&t, "Frozen", "openai", None).await; // the only key is chosen
+    let g = &t.user_get("/v1/me/grants").await[0];
+    assert_eq!(
+        (
+            g["key_id"].as_str(),
+            g["key"]["last4"].as_str(),
+            g["key"]["removed"].as_bool()
+        ),
+        (Some(a.as_str()), Some("1234"), Some(false))
+    );
+    let b = new_key(&t, "openai", "Second", "sk-test-SECOND5678").await;
+    let b_id = b["id"].as_str().unwrap().to_string();
+    // call 1 uses A and records it with its version and the tokens
+    let r1 = ask_once(&t, &tok, "one").await;
+    assert_eq!(r1["status"], "completed");
+    assert_eq!(
+        (r1["key_id"].as_str(), r1["key_version"].as_i64()),
+        (Some(a.as_str()), Some(1))
+    );
+    assert_eq!(r1["response"]["mock_key_last4"], "1234");
+    assert!(r1["input_tokens"].as_i64().unwrap() > 0 && r1["output_tokens"].as_i64().unwrap() > 0);
+    assert_eq!(
+        t.user_get("/v1/me/keys")
+            .await
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|k| k["id"] == a.as_str())
+            .unwrap()["grant_count"],
+        1
+    );
+    // rebind: same billing vendor, owned, active only
+    let anth = new_key(&t, "anthropic", "Claude", "sk-ant-test-CLAUDE0001").await;
+    let rb = |k: &str| {
+        let (t, p, k) = (&t, format!("/v1/me/grants/{gid}/key"), k.to_string());
+        async move { me_send(t, reqwest::Method::PUT, &t.sess, &p, json!({"key_id": k})).await }
+    };
+    let r = rb(anth["id"].as_str().unwrap()).await;
+    assert_eq!(
+        (
+            r.status().as_u16(),
+            json_of(r).await["error"]["type"].clone()
+        ),
+        (409, json!("key_vendor_mismatch"))
+    );
+    assert_eq!(rb("key_doesnotexist0000000000").await.status(), 404);
+    let other = dev_session(&t.c, &t.base, "other@b.co").await;
+    let foreign = json_of(
+        me_send(
+            &t,
+            reqwest::Method::POST,
+            &other,
+            "/v1/me/keys",
+            json!({"vendor": "openai", "name": "theirs", "api_key": "sk-test-THEIRS0001"}),
+        )
+        .await,
+    )
+    .await;
+    assert_eq!(rb(foreign["id"].as_str().unwrap()).await.status(), 404);
+    let g = json_of(rb(&b_id).await).await;
+    assert_eq!(g["key_id"], b_id.as_str());
+    let used = |id: String| {
+        let t = &t;
+        async move {
+            t.user_get("/v1/me/keys")
+                .await
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|k| k["id"] == id.as_str())
+                .map(|k| k["last_used_via_keyala_at"].clone())
+        }
+    };
+    assert_eq!(
+        used(b_id.clone()).await,
+        Some(Value::Null),
+        "never used yet"
+    );
+    assert!(
+        used(a.clone()).await.unwrap().is_string(),
+        "A was captured by call 1"
+    );
+    let r2 = ask_once(&t, &tok, "two").await;
+    assert!(
+        used(b_id.clone()).await.unwrap().is_string(),
+        "B's secret was captured by call 2"
+    );
+    assert_eq!(
+        (
+            r2["key_id"].as_str(),
+            r2["response"]["mock_key_last4"].as_str()
+        ),
+        (Some(b_id.as_str()), Some("5678"))
+    );
+    // replacing B's secret: next call records version 2 and uses the new secret; the older request keeps its facts
+    me_send(
+        &t,
+        reqwest::Method::PUT,
+        &t.sess,
+        &format!("/v1/me/keys/{b_id}/secret"),
+        json!({"api_key": "sk-test-NEWSEC4242"}),
+    )
+    .await;
+    let r3 = ask_once(&t, &tok, "three").await;
+    assert_eq!(
+        (
+            r3["key_version"].as_i64(),
+            r3["response"]["mock_key_last4"].as_str()
+        ),
+        (Some(2), Some("4242"))
+    );
+    let again = t
+        .user_get(&format!("/v1/me/requests/{}", r2["id"].as_str().unwrap()))
+        .await;
+    assert_eq!(again["key_version"], 1);
+    // a call that waits for approval is resolved at dispatch: rebind between creation and approval takes effect
+    let ask = me_send(
+        &t,
+        reqwest::Method::PATCH,
+        &t.sess,
+        &format!("/v1/me/grants/{gid}"),
+        json!({"policy": {"mode": "ask"}}),
+    )
+    .await;
+    assert_eq!(ask.status(), 200);
+    let held = t.chat(&tok, 0, json!({"model": "gpt-4o-mini", "messages": [{"role": "user", "content": "held"}], "max_tokens": 50})).await;
+    assert_eq!(held.status(), 202);
+    let pid = t.pending().await;
+    assert!(t.user_get(&format!("/v1/me/requests/{pid}")).await["key_id"].is_null());
+    rb(&a).await;
+    t.user_post(&format!("/v1/me/requests/{pid}/approve"), json!({}))
+        .await;
+    let done = t.wait_status(&pid, "completed").await;
+    assert_eq!(
+        (
+            done["key_id"].as_str(),
+            done["response"]["mock_key_last4"].as_str()
+        ),
+        (Some(a.as_str()), Some("1234"))
+    );
+    // removed key: the call fails with no_key and never uses another key; the reservation comes back
+    me_send(
+        &t,
+        reqwest::Method::PATCH,
+        &t.sess,
+        &format!("/v1/me/grants/{gid}"),
+        json!({"policy": {"mode": "budget", "remaining_usd": 1.0}}),
+    )
+    .await;
+    let before = t.user_get("/v1/me/grants").await[0]["policy"]["remaining_usd"]
+        .as_f64()
+        .unwrap();
+    assert_eq!(
+        me_send(
+            &t,
+            reqwest::Method::DELETE,
+            &t.sess,
+            &format!("/v1/me/keys/{a}"),
+            json!({})
+        )
+        .await
+        .status(),
+        204
+    );
+    let g = t.user_get("/v1/me/grants").await[0].clone();
+    assert_eq!(
+        (g["key_id"].as_str(), g["key"]["removed"].as_bool()),
+        (Some(a.as_str()), Some(true))
+    );
+    let failed = ask_once(&t, &tok, "after removal").await;
+    assert_eq!(failed["status"], "failed");
+    assert_eq!(failed["response"]["error"]["type"], "no_key");
+    assert_eq!(failed["key"]["removed"], true);
+    let after = t.user_get("/v1/me/grants").await[0]["policy"]["remaining_usd"]
+        .as_f64()
+        .unwrap();
+    assert_eq!(before, after, "reservation refunded");
+    // rebinding to a removed key is refused, to the live one works again
+    assert_eq!(rb(&a).await.status(), 404);
+    assert_eq!(rb(&b_id).await.status(), 200);
+    assert_eq!(ask_once(&t, &tok, "back").await["status"], "completed");
+}
+
+#[tokio::test]
+async fn approve_resolves_keys_and_refuses_ambiguity_and_wrong_vendor() {
+    let t = T::new().await;
+    let a = t.user_get("/v1/me/keys").await[0]["id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let b = new_key(&t, "openai", "Second", "sk-test-SECOND5678").await["id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let anth = new_key(&t, "anthropic", "Claude", "sk-ant-test-CLAUDE0001").await["id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let app = json_of(
+        t.c.post(format!("{}/v1/apps", t.base))
+            .json(&json!({"name": "Pick"}))
+            .send()
+            .await
+            .unwrap(),
+    )
+    .await;
+    let secret = app["app_secret"].as_str().unwrap();
+    let code = json_of(
+        t.c.post(format!("{}/v1/connect", t.base))
+            .bearer_auth(secret)
+            .json(&json!({"vendor": "openai"}))
+            .send()
+            .await
+            .unwrap(),
+    )
+    .await["connect_code"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let prev = t.user_get(&format!("/v1/me/connect/{code}")).await;
+    assert_eq!(prev["keys"].as_array().unwrap().len(), 2);
+    let approve = |b: Value| {
+        let (t, p) = (&t, format!("/v1/me/connect/{code}/approve"));
+        async move { t.user_post(&p, b).await }
+    };
+    let r = approve(json!({"policy": {"mode": "ask"}})).await;
+    assert_eq!(
+        (
+            r.status().as_u16(),
+            json_of(r).await["error"]["type"].clone()
+        ),
+        (409, json!("key_required"))
+    );
+    let r = approve(json!({"key_id": anth})).await;
+    assert_eq!(
+        (
+            r.status().as_u16(),
+            json_of(r).await["error"]["type"].clone()
+        ),
+        (409, json!("key_vendor_mismatch"))
+    );
+    assert_eq!(
+        approve(json!({"key_id": "key_nope0000000000000000"}))
+            .await
+            .status(),
+        404
+    );
+    let g = json_of(approve(json!({"key_id": b})).await).await;
+    assert_eq!(g["key_id"], b.as_str());
+    let _ = a;
+    // no key at all for the vendor: no_key
+    let app2 = json_of(
+        t.c.post(format!("{}/v1/apps", t.base))
+            .json(&json!({"name": "NoKey"}))
+            .send()
+            .await
+            .unwrap(),
+    )
+    .await;
+    let code2 = json_of(
+        t.c.post(format!("{}/v1/connect", t.base))
+            .bearer_auth(app2["app_secret"].as_str().unwrap())
+            .json(&json!({"vendor": "openrouter"}))
+            .send()
+            .await
+            .unwrap(),
+    )
+    .await["connect_code"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let r = t
+        .user_post(&format!("/v1/me/connect/{code2}/approve"), json!({}))
+        .await;
+    assert_eq!(
+        (
+            r.status().as_u16(),
+            json_of(r).await["error"]["type"].clone()
+        ),
+        (409, json!("no_key"))
+    );
+}
+
+#[tokio::test]
+async fn enroll_and_oauth_create_new_keys_with_ids() {
+    let t = T::new().await;
+    let before = t.user_get("/v1/me/keys").await.as_array().unwrap().len();
+    let e = json_of(
+        t.c.post(format!("{}/v1/enroll", t.base))
+            .json(&json!({"vendor": "openai", "name": "From desktop", "project": "Atlas"}))
+            .send()
+            .await
+            .unwrap(),
+    )
+    .await;
+    let (id, sec) = (
+        e["enroll_id"].as_str().unwrap().to_string(),
+        e["enroll_secret"].as_str().unwrap().to_string(),
+    );
+    t.user_post(&format!("/v1/me/enroll/{id}/claim"), json!({}))
+        .await;
+    let prev = t.user_get(&format!("/v1/me/enroll/{id}")).await;
+    assert!(prev.get("current_last4").is_none());
+    t.c.post(format!("{}/v1/enroll/{id}/key", t.base))
+        .bearer_auth(&sec)
+        .json(&json!({"api_key": "sk-proj-ENROLLED0001"}))
+        .send()
+        .await
+        .unwrap();
+    let r = t
+        .user_post(&format!("/v1/me/enroll/{id}/confirm"), json!({}))
+        .await;
+    assert_eq!(r.status(), 201);
+    let k = json_of(r).await;
+    assert_eq!(
+        (
+            k["name"].as_str(),
+            k["project"].as_str(),
+            k["last4"].as_str()
+        ),
+        (Some("From desktop"), Some("Atlas"), Some("0001"))
+    );
+    let poll = json_of(
+        t.c.get(format!("{}/v1/enroll/{id}", t.base))
+            .bearer_auth(&sec)
+            .send()
+            .await
+            .unwrap(),
+    )
+    .await;
+    assert_eq!(poll["key_id"], k["id"]);
+    assert_eq!(
+        t.user_get("/v1/me/keys").await.as_array().unwrap().len(),
+        before + 1,
+        "a new key, no overwrite"
+    );
+    // OAuth (mock consent): a second OpenRouter flow makes a second key
+    for n in 0..2 {
+        let f = json_of(
+            t.user_post(
+                "/v1/me/oauth/openrouter",
+                json!({"name": format!("OR {n}")}),
+            )
+            .await,
+        )
+        .await;
+        let url = f["auth_url"].as_str().unwrap();
+        let state = url
+            .split("state=")
+            .nth(1)
+            .unwrap()
+            .split('&')
+            .next()
+            .unwrap();
+        t.c.get(format!(
+            "{}/oauth/openrouter/callback?state={state}&code=c{n}",
+            t.base
+        ))
+        .send()
+        .await
+        .unwrap();
+        let fl = t
+            .user_get(&format!(
+                "/v1/me/oauth/openrouter/flows/{}",
+                f["flow_id"].as_str().unwrap()
+            ))
+            .await;
+        assert_eq!(fl["status"], "saved");
+        assert!(fl["key_id"].as_str().unwrap().starts_with("key_"));
+    }
+    let or: Vec<_> = t
+        .user_get("/v1/me/keys")
+        .await
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|k| k["vendor"] == "openrouter")
+        .cloned()
+        .collect();
+    assert_eq!(or.len(), 2);
+}
+
+fn now_minus_days(d: i64) -> chrono::NaiveDate {
+    chrono::Utc::now().date_naive() - chrono::Duration::days(d)
+}
+
+#[tokio::test]
+async fn usage_buckets_by_utc_day_keeps_unknown_cost_null_and_hides_foreign_data() {
+    let t = T::new().await;
+    let kid = t.user_get("/v1/me/keys").await[0]["id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let (tok, app_id, _g) = trust_app(&t, "Meter", "openai", None).await;
+    let metered = ask_once(&t, &tok, "priced").await;
+    let unmetered = ask_once(&t, &tok, "KEYALA_MOCK_NOUSAGE").await;
+    assert_eq!(unmetered["status"], "completed");
+    assert!(unmetered["actual_usd"].is_null());
+    // one still waiting for the phone: never dispatched, so no key
+    let (ask_tok, _a2, ask_gid) = trust_app(&t, "Waiting", "openai", None).await;
+    me_send(
+        &t,
+        reqwest::Method::PATCH,
+        &t.sess,
+        &format!("/v1/me/grants/{ask_gid}"),
+        json!({"policy": {"mode": "ask"}}),
+    )
+    .await;
+    t.chat(&ask_tok, 0, msg()).await;
+    // place the calls on specific UTC days, right at the boundaries
+    let (d1, d0) = (now_minus_days(1), now_minus_days(0));
+    for (id, ts) in [
+        (
+            metered["id"].as_str().unwrap(),
+            format!("{d1}T23:59:59.999Z"),
+        ),
+        (
+            unmetered["id"].as_str().unwrap(),
+            format!("{d0}T00:00:00.000Z"),
+        ),
+    ] {
+        sqlx::query("UPDATE requests SET created_at=? WHERE id=?")
+            .bind(ts)
+            .bind(id)
+            .execute(&t.state.db)
+            .await
+            .unwrap();
+    }
+    let to = d0 + chrono::Duration::days(1);
+    let q = format!("/v1/me/usage?from={d1}&to={to}&group_by=key");
+    let u = t.user_get(&q).await;
+    assert_eq!(
+        (
+            u["source"].as_str(),
+            u["bucket"].as_str(),
+            u["period"]["timezone"].as_str()
+        ),
+        (Some("keyala"), Some("day"), Some("UTC"))
+    );
+    let s = u["series"].as_array().unwrap();
+    assert_eq!(s.len(), 2);
+    assert_eq!(
+        (
+            s[0]["date"].as_str().unwrap(),
+            s[0]["requests"].as_i64().unwrap()
+        ),
+        (d1.to_string().as_str(), 1)
+    );
+    let micro = (metered["actual_usd"].as_f64().unwrap() * 1e6).round() as i64;
+    assert_eq!(s[0]["cost_micro"].as_i64(), Some(micro));
+    // the day with only an unmetered call and a waiting one: counts yes, cost unknown (null, not 0)
+    assert_eq!(
+        (
+            s[1]["requests"].as_i64(),
+            s[1]["unmetered"].as_i64(),
+            s[1]["pending"].as_i64()
+        ),
+        (Some(2), Some(1), Some(1))
+    );
+    assert!(s[1]["cost_micro"].is_null() && s[1]["cost_usd"].is_null());
+    // tokens too: a day with only an unmetered call and a waiting one reported none, so they are unknown (null), not 0
+    assert!(s[1]["input_tokens"].is_null() && s[1]["output_tokens"].is_null());
+    assert!(
+        s[0]["input_tokens"].as_i64().unwrap() > 0,
+        "a metered day has known tokens"
+    );
+    // a REPORTED zero stays 0: the metered call's tokens are set to 0 and the day sums to 0, not null
+    sqlx::query("UPDATE requests SET input_tokens=0, output_tokens=0 WHERE id=?")
+        .bind(metered["id"].as_str().unwrap())
+        .execute(&t.state.db)
+        .await
+        .unwrap();
+    let z = t
+        .user_get(&format!("/v1/me/usage?from={d1}&to={to}&group_by=key"))
+        .await;
+    assert_eq!(
+        (
+            z["series"][0]["input_tokens"].as_i64(),
+            z["series"][0]["output_tokens"].as_i64()
+        ),
+        (Some(0), Some(0))
+    );
+    assert!(z["series"][1]["input_tokens"].is_null());
+    assert_eq!(
+        z["totals"]["input_tokens"], 0,
+        "known zero plus unknown is zero"
+    );
+    assert_eq!(z["groups"][0]["totals"]["output_tokens"], 0);
+    // groups: a group whose calls reported nothing is null
+    sqlx::query("UPDATE requests SET input_tokens=NULL, output_tokens=NULL")
+        .execute(&t.state.db)
+        .await
+        .unwrap();
+    let n = t
+        .user_get(&format!("/v1/me/usage?from={d1}&to={to}&group_by=key"))
+        .await;
+    assert!(
+        n["totals"]["input_tokens"].is_null()
+            && n["groups"][0]["totals"]["output_tokens"].is_null()
+    );
+    assert!(n["groups"][0]["series"][0]["input_tokens"].is_null());
+    assert!(n["unattributed"]["input_tokens"].is_null());
+    assert_eq!(n["totals"]["requests"], 3, "counts stay numbers");
+    assert_eq!(
+        (
+            u["totals"]["requests"].as_i64(),
+            u["totals"]["cost_micro"].as_i64()
+        ),
+        (Some(3), Some(micro))
+    );
+    assert_eq!(
+        (
+            u["unattributed"]["requests"].as_i64(),
+            u["unattributed"]["pending"].as_i64()
+        ),
+        (Some(1), Some(1))
+    );
+    let g = u["groups"].as_array().unwrap();
+    assert_eq!(
+        (
+            g.len(),
+            g[0]["id"].as_str(),
+            g[0]["totals"]["requests"].as_i64()
+        ),
+        (1, Some(kid.as_str()), Some(2))
+    );
+    // filters: key, app, vendor, project; groups by app/model/vendor
+    let by = |extra: &str| {
+        let (t, p) = (&t, format!("/v1/me/usage?from={d1}&to={to}{extra}"));
+        async move { t.user_get(&p).await }
+    };
+    assert_eq!(by(&format!("&key_id={kid}")).await["totals"]["requests"], 2);
+    assert_eq!(
+        by(&format!("&app_id={app_id}")).await["totals"]["requests"],
+        2
+    );
+    assert_eq!(by("&vendor=anthropic").await["totals"]["requests"], 0);
+    assert_eq!(by("&project=nothing").await["totals"]["requests"], 0);
+    assert_eq!(
+        by("&group_by=app").await["groups"]
+            .as_array()
+            .unwrap()
+            .len(),
+        2
+    );
+    assert_eq!(
+        by("&group_by=model").await["groups"][0]["label"],
+        "gpt-4o-mini"
+    );
+    assert_eq!(by("&group_by=vendor").await["groups"][0]["label"], "OpenAI");
+    me_send(
+        &t,
+        reqwest::Method::PATCH,
+        &t.sess,
+        &format!("/v1/me/keys/{kid}"),
+        json!({"project": "Atlas"}),
+    )
+    .await;
+    assert_eq!(by("&project=Atlas").await["totals"]["requests"], 2);
+    // someone else's key id or app id: an empty answer, no error, nothing revealed
+    let other = dev_session(&t.c, &t.base, "other@b.co").await;
+    let f = json_of(
+        me_get(
+            &t,
+            &other,
+            &format!("/v1/me/usage?from={d1}&to={to}&key_id={kid}"),
+        )
+        .await,
+    )
+    .await;
+    assert_eq!(
+        (
+            f["totals"]["requests"].as_i64(),
+            f["totals"]["cost_micro"].is_null()
+        ),
+        (Some(0), true)
+    );
+    let f = json_of(
+        me_get(
+            &t,
+            &other,
+            &format!("/v1/me/usage?from={d1}&to={to}&group_by=app"),
+        )
+        .await,
+    )
+    .await;
+    assert!(f["groups"].as_array().unwrap().is_empty());
+    // coupon-free, validated input
+    let far = d0 + chrono::Duration::days(3);
+    for bad in [
+        format!("from={d0}&to={d0}"),
+        format!("from={d1}&to={far}"),
+        "from=2025-01-01&to=2026-12-31".to_string(),
+        "from=2026-1-1&to=2026-1-2".to_string(),
+        format!("from={d1}&to={to}&bucket=hour"),
+        format!("from={d1}&to={to}&group_by=foo"),
+        format!("from={d1}"),
+    ] {
+        assert_eq!(
+            me_get(&t, &t.sess, &format!("/v1/me/usage?{bad}"))
+                .await
+                .status(),
+            400,
+            "{bad}"
+        );
+    }
+}
+
+#[tokio::test]
+async fn legacy_keys_migrate_in_one_transaction_and_roll_back_on_failure() {
+    let url = test_cfg().database_url;
+    let mk = || Config {
+        database_url: url.clone(),
+        ..test_cfg()
+    };
+    let s1 = build_state(Config {
+        database_url: url.clone(),
+        ..test_cfg()
+    })
+    .await
+    .unwrap();
+    for q in [
+        "INSERT INTO users (id,email,created_at) VALUES ('u','a@b.co','t')",
+        "INSERT INTO apps (id,name,secret_hash,created_at) VALUES ('a','A','h','t')",
+        "INSERT INTO grants (id,user_id,app_id,vendor,mode,created_at) VALUES ('g1','u','a','openai','trust','t')",
+        "INSERT INTO grants (id,user_id,app_id,vendor,mode,created_at,billing_vendor) VALUES ('g2','u','a','openai','trust','t','openrouter')",
+    ] {
+        sqlx::query(q).execute(&s1.db).await.unwrap();
+    }
+    for (v, k) in [
+        ("openai", "sk-test-LEGACY1111"),
+        ("openrouter", "sk-or-v1-LEGACY2222"),
+    ] {
+        let (ct, n) = keyala_server::encrypt(&[7u8; 32], &keyala_server::legacy_key_aad("u", v), k);
+        sqlx::query("INSERT INTO api_keys (user_id,vendor,ciphertext,nonce,last4,created_at) VALUES ('u',?,?,?,?,'t')")
+            .bind(v).bind(ct).bind(n).bind(&k[k.len() - 4..]).execute(&s1.db).await.unwrap();
+    }
+    // a row that cannot be decrypted: the whole move is refused and nothing changes
+    sqlx::query("INSERT INTO api_keys (user_id,vendor,ciphertext,nonce,last4,created_at) VALUES ('u','anthropic',x'0102',x'000000000000000000000000','zzzz','t')").execute(&s1.db).await.unwrap();
+    drop(s1);
+    assert!(
+        build_state(mk()).await.is_err(),
+        "startup must refuse a half-readable key store"
+    );
+    let db = sqlx::SqlitePool::connect(&url).await.unwrap();
+    let n = |q: &'static str| {
+        let db = db.clone();
+        async move {
+            sqlx::query_scalar::<_, i64>(q)
+                .fetch_one(&db)
+                .await
+                .unwrap()
+        }
+    };
+    assert_eq!(
+        (
+            n("SELECT COUNT(*) FROM keys").await,
+            n("SELECT COUNT(*) FROM api_keys").await
+        ),
+        (0, 3)
+    );
+    assert_eq!(
+        n("SELECT COUNT(*) FROM grants WHERE key_id IS NOT NULL").await,
+        0
+    );
+    sqlx::query("DELETE FROM api_keys WHERE vendor='anthropic'")
+        .execute(&db)
+        .await
+        .unwrap();
+    db.close().await;
+    let s2 = build_state(mk()).await.unwrap();
+    assert_eq!(
+        sqlx::query_scalar::<_, i64>("SELECT COUNT(*) FROM api_keys")
+            .fetch_one(&s2.db)
+            .await
+            .unwrap(),
+        0
+    );
+    #[allow(clippy::type_complexity)]
+    let rows: Vec<(String, String, String, Vec<u8>, Vec<u8>)> =
+        sqlx::query_as("SELECT id, vendor, name, ciphertext, nonce FROM keys ORDER BY vendor")
+            .fetch_all(&s2.db)
+            .await
+            .unwrap();
+    assert_eq!(rows.len(), 2);
+    for (id, v, name, ct, nonce) in &rows {
+        assert!(id.starts_with("key_"));
+        assert!(name.starts_with(if v == "openai" {
+            "OpenAI ••••"
+        } else {
+            "OpenRouter ••••"
+        }));
+        let plain =
+            keyala_server::decrypt(&[7u8; 32], &keyala_server::key_aad("u", v, id), ct, nonce)
+                .expect("new AAD");
+        assert!(plain.ends_with(if v == "openai" { "1111" } else { "2222" }));
+        assert!(
+            keyala_server::decrypt(
+                &[7u8; 32],
+                &keyala_server::legacy_key_aad("u", v),
+                ct,
+                nonce
+            )
+            .is_none(),
+            "old AAD no longer opens it"
+        );
+    }
+    // grants follow their BILLING vendor: the routed one binds the OpenRouter key
+    let g: Vec<(String, Option<String>)> =
+        sqlx::query_as("SELECT id, key_id FROM grants ORDER BY id")
+            .fetch_all(&s2.db)
+            .await
+            .unwrap();
+    assert_eq!(g[0].1.as_deref(), Some(rows[0].0.as_str()));
+    assert_eq!(g[1].1.as_deref(), Some(rows[1].0.as_str()));
+    // restarting again changes nothing
+    drop(s2);
+    let s3 = build_state(mk()).await.unwrap();
+    assert_eq!(
+        sqlx::query_scalar::<_, i64>("SELECT COUNT(*) FROM keys")
+            .fetch_one(&s3.db)
+            .await
+            .unwrap(),
+        2
+    );
+}
+
+#[tokio::test]
+async fn coupon_calls_never_touch_personal_keys_even_with_none() {
+    // the sponsored path has its own tests (tests/coupon.rs); here: a connect to a normal vendor with no key stays no_key
+    let t = T::new().await;
+    let kid = t.user_get("/v1/me/keys").await[0]["id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    me_send(
+        &t,
+        reqwest::Method::DELETE,
+        &t.sess,
+        &format!("/v1/me/keys/{kid}"),
+        json!({}),
+    )
+    .await;
+    let app = json_of(
+        t.c.post(format!("{}/v1/apps", t.base))
+            .json(&json!({"name": "X"}))
+            .send()
+            .await
+            .unwrap(),
+    )
+    .await;
+    let code = json_of(
+        t.c.post(format!("{}/v1/connect", t.base))
+            .bearer_auth(app["app_secret"].as_str().unwrap())
+            .json(&json!({"vendor": "openai"}))
+            .send()
+            .await
+            .unwrap(),
+    )
+    .await["connect_code"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let r = t
+        .user_post(
+            &format!("/v1/me/connect/{code}/approve"),
+            json!({"key_id": kid}),
+        )
+        .await;
+    assert_eq!(r.status(), 404, "a removed key cannot fund a grant");
+}
+
+/// Statement tests need the pinned Typst binary: KEYALA_TYPST_BIN, or the one in .local/tools, or `typst` on PATH.
+/// Without any, they say so and pass (CI installs Typst 0.15.1 and runs them for real).
+fn typst_for_tests() -> bool {
+    static OK: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *OK.get_or_init(|| {
+        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../.local/tools");
+        let local = root.join("typst-aarch64-apple-darwin/typst");
+        if std::env::var("KEYALA_TYPST_BIN").is_err() && local.exists() {
+            std::env::set_var("KEYALA_TYPST_BIN", &local);
+        }
+        if std::env::var("KEYALA_FONT_DIR").is_err() && root.join("fonts").exists() {
+            std::env::set_var("KEYALA_FONT_DIR", root.join("fonts"));
+        }
+        let bin = std::env::var("KEYALA_TYPST_BIN").unwrap_or_else(|_| "typst".into());
+        let ok = std::process::Command::new(bin)
+            .arg("--version")
+            .output()
+            .is_ok_and(|o| o.status.success());
+        if !ok {
+            eprintln!("SKIPPED: no Typst binary (set KEYALA_TYPST_BIN)");
+        }
+        ok
+    })
+}
+
+fn sha_hex(b: &[u8]) -> String {
+    use sha2::{Digest, Sha256};
+    Sha256::digest(b)
+        .iter()
+        .map(|x| format!("{x:02x}"))
+        .collect()
+}
+
+async fn stm_body(t: &T, apps: &[&str], extra: Value) -> Value {
+    let today = chrono::Utc::now().date_naive();
+    let mut b = json!({"period": {"from": (today - chrono::Duration::days(2)).to_string(), "to": (today + chrono::Duration::days(1)).to_string()},
+        "scope": {"type": "all", "id": null}, "app_ids": apps, "formats": ["pdf", "csv"], "language": "en", "granularity": "key_app_model", "user_label": null});
+    for (k, v) in extra.as_object().unwrap() {
+        b[k] = v.clone();
+    }
+    let _ = t;
+    b
+}
+
+#[tokio::test]
+async fn statements_are_frozen_private_hashed_numbered_and_expire() {
+    if !typst_for_tests() {
+        return;
+    }
+    let t = T::new().await;
+    let kid = t.user_get("/v1/me/keys").await[0]["id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    me_send(
+        &t,
+        reqwest::Method::PATCH,
+        &t.sess,
+        &format!("/v1/me/keys/{kid}"),
+        json!({"name": "=HYPERLINK(\"x\")", "project": "Atlas"}),
+    )
+    .await;
+    let (tok_a, app_a, _) = trust_app(&t, "Visible App", "openai", None).await;
+    let (tok_b, app_b, _) = trust_app(&t, "Hidden Unselected App", "openai", None).await;
+    let ra = ask_once(&t, &tok_a, "a").await;
+    ask_once(&t, &tok_a, "KEYALA_MOCK_NOUSAGE").await;
+    ask_once(&t, &tok_b, "b").await;
+    let micro_a = (ra["actual_usd"].as_f64().unwrap() * 1e6).round() as i64;
+    let today = chrono::Utc::now().date_naive();
+    let (from, to) = (
+        (today - chrono::Duration::days(2)).to_string(),
+        (today + chrono::Duration::days(1)).to_string(),
+    );
+
+    // options: only apps with eligible calls in period + scope; totals preview
+    let o = t
+        .user_get(&format!("/v1/me/statements/options?from={from}&to={to}"))
+        .await;
+    let names: Vec<&str> = o["apps"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|a| a["name"].as_str().unwrap())
+        .collect();
+    assert_eq!(names, ["Hidden Unselected App", "Visible App"]);
+    assert_eq!(o["apps"][1]["requests"], 2);
+    assert_eq!(
+        (
+            o["apps"][1]["metered"].as_i64(),
+            o["apps"][1]["unmetered"].as_i64()
+        ),
+        (Some(1), Some(1))
+    );
+    assert_eq!(o["totals"]["requests"], 3);
+    let o = t
+        .user_get(&format!(
+            "/v1/me/statements/options?from={from}&to={to}&scope_type=app&scope_id={app_a}"
+        ))
+        .await;
+    assert_eq!(o["apps"].as_array().unwrap().len(), 1);
+    let o = t
+        .user_get(&format!(
+            "/v1/me/statements/options?from={from}&to={to}&scope_type=project&scope_id=Atlas"
+        ))
+        .await;
+    assert_eq!(o["scope"]["label"], "Atlas");
+    let other = dev_session(&t.c, &t.base, "other@b.co").await;
+    assert_eq!(
+        me_get(
+            &t,
+            &other,
+            &format!("/v1/me/statements/options?from={from}&to={to}&scope_type=key&scope_id={kid}")
+        )
+        .await
+        .status(),
+        404
+    );
+    assert_eq!(
+        me_get(
+            &t,
+            &other,
+            &format!("/v1/me/statements/options?from={from}&to={to}")
+        )
+        .await
+        .status(),
+        200
+    );
+    assert_eq!(
+        json_of(
+            me_get(
+                &t,
+                &other,
+                &format!("/v1/me/statements/options?from={from}&to={to}")
+            )
+            .await
+        )
+        .await["apps"]
+            .as_array()
+            .unwrap()
+            .len(),
+        0
+    );
+
+    // create: selected app only
+    let r = t
+        .user_post(
+            "/v1/me/statements",
+            stm_body(&t, &[&app_a], json!({"user_label": "Q4 =review"})).await,
+        )
+        .await;
+    assert_eq!(r.status(), 201);
+    let s1 = json_of(r).await;
+    let ym = chrono::Utc::now().format("%Y-%m").to_string();
+    assert_eq!(s1["number"], format!("KS-{ym}-0001"));
+    assert_eq!(
+        (
+            s1["totals"]["requests"].as_i64(),
+            s1["totals"]["metered"].as_i64(),
+            s1["totals"]["unmetered"].as_i64()
+        ),
+        (Some(2), Some(1), Some(1))
+    );
+    assert_eq!(
+        (
+            s1["totals"]["known_cost_micro"].as_i64(),
+            s1["totals"]["fee_micro"].as_i64()
+        ),
+        (Some(micro_a), Some(0))
+    );
+    assert_eq!(s1["provisional"], true);
+    assert_eq!(s1["apps"].as_array().unwrap().len(), 1);
+    assert_eq!(
+        s1["available_app_count"], 2,
+        "one of two eligible apps selected"
+    );
+    assert_eq!(s1["scope"]["type"], "all");
+    assert!(s1["price_version"]
+        .as_str()
+        .unwrap()
+        .starts_with("pricing-"));
+    let sid = s1["id"].as_str().unwrap().to_string();
+    let files = s1["files"].as_array().unwrap();
+    assert_eq!(files.len(), 2);
+    // downloads match the recorded hashes; CSV is canonical, guarded and private
+    let csv = t
+        .user_get_raw(&format!("/v1/me/statements/{sid}/files/csv"))
+        .await;
+    assert_eq!(csv.headers()["content-type"], "text/csv; charset=utf-8");
+    assert_eq!(csv.headers()["cache-control"], "no-store");
+    assert!(csv.headers()["content-disposition"]
+        .to_str()
+        .unwrap()
+        .starts_with("attachment; filename="));
+    let hdr_sha = csv.headers()["x-content-sha256"]
+        .to_str()
+        .unwrap()
+        .to_string();
+    let csv = csv.bytes().await.unwrap();
+    assert_eq!(hdr_sha, sha_hex(&csv));
+    assert_eq!(files[1]["sha256"], hdr_sha.as_str());
+    assert!(csv.starts_with(&[0xEF, 0xBB, 0xBF]));
+    let text = String::from_utf8(csv.to_vec()).unwrap();
+    assert!(text.ends_with("\r\n") && !text.replace("\r\n", "").contains('\n'));
+    let lines: Vec<&str> = text.trim_start_matches('\u{feff}').split("\r\n").collect();
+    assert_eq!(lines[0], "statement_no,period_start_utc,period_end_utc,provider,account_scope,project,key_id,key_name,key_last4,app_id,app,model,requests,metered_requests,unmetered_requests,uncertain_requests,input_tokens,output_tokens,cost_usd_calculated,price_table,source");
+    assert_eq!(lines.len(), 3, "header + one row + trailing empty");
+    assert!(
+        text.contains("'=HYPERLINK(\"\"x\"\")"),
+        "formula guard + RFC4180 quoting: {text}"
+    );
+    assert!(text.contains(&format!(
+        "{}.{:06}",
+        micro_a / 1_000_000,
+        micro_a % 1_000_000
+    )));
+    assert!(
+        !text.contains("Hidden Unselected") && !text.contains(&app_b),
+        "an unselected app never appears"
+    );
+    let pdf = t
+        .user_get_raw(&format!("/v1/me/statements/{sid}/files/pdf"))
+        .await;
+    assert_eq!(pdf.headers()["content-type"], "application/pdf");
+    let pdf_sha = pdf.headers()["x-content-sha256"]
+        .to_str()
+        .unwrap()
+        .to_string();
+    let pdf = pdf.bytes().await.unwrap();
+    assert!(
+        pdf.starts_with(b"%PDF")
+            && sha_hex(&pdf) == pdf_sha
+            && files[0]["sha256"] == pdf_sha.as_str()
+    );
+    assert_eq!(
+        t.user_get_raw(&format!("/v1/me/statements/{sid}/files/xls"))
+            .await
+            .status(),
+        404
+    );
+    // stored sealed: neither the pdf bytes nor the csv text are in the database in clear
+    let blob: Vec<u8> = sqlx::query_scalar(
+        "SELECT content FROM statement_files WHERE statement_id=? AND format='csv'",
+    )
+    .bind(&sid)
+    .fetch_one(&t.state.db)
+    .await
+    .unwrap();
+    assert!(!blob.windows(6).any(|w| w == b"HYPERL") && blob != csv.to_vec());
+    let snap: Vec<u8> = sqlx::query_scalar("SELECT snapshot FROM statements WHERE id=?")
+        .bind(&sid)
+        .fetch_one(&t.state.db)
+        .await
+        .unwrap();
+    assert!(!snap.windows(7).any(|w| w == b"Visible"));
+
+    // frozen: renaming and removing the key later changes nothing already generated
+    me_send(
+        &t,
+        reqwest::Method::PATCH,
+        &t.sess,
+        &format!("/v1/me/keys/{kid}"),
+        json!({"name": "Renamed"}),
+    )
+    .await;
+    me_send(
+        &t,
+        reqwest::Method::PUT,
+        &t.sess,
+        "/v1/me/keys/x",
+        json!({}),
+    )
+    .await;
+    let again = t
+        .user_get_raw(&format!("/v1/me/statements/{sid}/files/csv"))
+        .await
+        .bytes()
+        .await
+        .unwrap();
+    assert_eq!(again, csv);
+    assert_eq!(t.user_get(&format!("/v1/me/statements/{sid}")).await, s1);
+
+    // PDF-only: no csv entry or file, but numbering continues; zh-Hant and ja render
+    let r = t
+        .user_post(
+            "/v1/me/statements",
+            stm_body(
+                &t,
+                &[&app_a, &app_b],
+                json!({"formats": ["pdf"], "language": "zh-Hant", "granularity": "request"}),
+            )
+            .await,
+        )
+        .await;
+    assert_eq!(r.status(), 201);
+    let s2 = json_of(r).await;
+    assert_eq!(s2["number"], format!("KS-{ym}-0002"));
+    assert_eq!(s2["files"].as_array().unwrap().len(), 1);
+    assert_eq!(s2["totals"]["requests"], 3);
+    assert_eq!(
+        t.user_get_raw(&format!(
+            "/v1/me/statements/{}/files/csv",
+            s2["id"].as_str().unwrap()
+        ))
+        .await
+        .status(),
+        404
+    );
+    let r = t
+        .user_post(
+            "/v1/me/statements",
+            stm_body(
+                &t,
+                &[&app_a],
+                json!({"language": "ja", "granularity": "day", "formats": ["csv", "pdf"]}),
+            )
+            .await,
+        )
+        .await;
+    assert_eq!(r.status(), 201);
+    let s3 = json_of(r).await;
+    assert_eq!(s3["number"], format!("KS-{ym}-0003"));
+    assert_eq!(s3["formats"], json!(["csv", "pdf"]));
+    // the number of a deleted statement is never handed out again
+    assert_eq!(
+        me_send(
+            &t,
+            reqwest::Method::DELETE,
+            &t.sess,
+            &format!("/v1/me/statements/{}", s3["id"].as_str().unwrap()),
+            json!({})
+        )
+        .await
+        .status(),
+        204
+    );
+    assert_eq!(
+        t.user_get_raw(&format!("/v1/me/statements/{}", s3["id"].as_str().unwrap()))
+            .await
+            .status(),
+        404
+    );
+    assert_eq!(
+        me_send(
+            &t,
+            reqwest::Method::DELETE,
+            &t.sess,
+            &format!("/v1/me/statements/{}", s3["id"].as_str().unwrap()),
+            json!({})
+        )
+        .await
+        .status(),
+        404
+    );
+    let left: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM statement_files WHERE statement_id=?")
+        .bind(s3["id"].as_str().unwrap())
+        .fetch_one(&t.state.db)
+        .await
+        .unwrap();
+    assert_eq!(left, 0);
+    let s4 = json_of(
+        t.user_post(
+            "/v1/me/statements",
+            stm_body(&t, &[&app_a], json!({"formats": ["pdf"]})).await,
+        )
+        .await,
+    )
+    .await;
+    assert_eq!(s4["number"], format!("KS-{ym}-0004"));
+    // a finished period is not provisional
+    let d = (today - chrono::Duration::days(1)).to_string();
+    // an app whose calls are all outside the period is not eligible in it, even though it has history
+    let r = t
+        .user_post(
+            "/v1/me/statements",
+            stm_body(
+                &t,
+                &[&app_a],
+                json!({"period": {"from": from, "to": d}, "formats": ["pdf"]}),
+            )
+            .await,
+        )
+        .await;
+    assert_eq!(r.status(), 404, "app has no eligible call in this period");
+    sqlx::query("UPDATE requests SET created_at=?")
+        .bind(format!(
+            "{}T12:00:00.000Z",
+            today - chrono::Duration::days(2)
+        ))
+        .execute(&t.state.db)
+        .await
+        .unwrap();
+    let past = json_of(
+        t.user_post(
+            "/v1/me/statements",
+            stm_body(
+                &t,
+                &[&app_a],
+                json!({"period": {"from": from, "to": d}, "formats": ["pdf"]}),
+            )
+            .await,
+        )
+        .await,
+    )
+    .await;
+    assert_eq!(
+        (
+            past["provisional"].as_bool(),
+            past["totals"]["requests"].as_i64(),
+            past["available_app_count"].as_i64()
+        ),
+        (Some(false), Some(2), Some(2))
+    );
+
+    // listing: newest first, cursor pages, bad input
+    let p1 = t.user_get("/v1/me/statements?limit=2").await;
+    assert_eq!(p1["items"].as_array().unwrap().len(), 2);
+    assert_eq!(p1["items"][0]["number"], past["number"]);
+    let cur = p1["next_cursor"].as_str().unwrap();
+    let p2 = t
+        .user_get(&format!("/v1/me/statements?limit=2&cursor={cur}"))
+        .await;
+    assert_eq!(p2["items"].as_array().unwrap().len(), 2);
+    assert_ne!(p2["items"][0]["id"], p1["items"][1]["id"]);
+    assert!(p2["next_cursor"].is_null());
+    for q in ["limit=0", "limit=51", "cursor=@@@"] {
+        assert_eq!(
+            t.user_get_raw(&format!("/v1/me/statements?{q}"))
+                .await
+                .status(),
+            400,
+            "{q}"
+        );
+    }
+    // another account sees none of it
+    assert_eq!(
+        me_get(&t, &other, &format!("/v1/me/statements/{sid}"))
+            .await
+            .status(),
+        404
+    );
+    assert_eq!(
+        me_get(&t, &other, &format!("/v1/me/statements/{sid}/files/pdf"))
+            .await
+            .status(),
+        404
+    );
+    assert_eq!(
+        json_of(me_get(&t, &other, "/v1/me/statements").await).await["items"]
+            .as_array()
+            .unwrap()
+            .len(),
+        0
+    );
+    assert_eq!(
+        me_send(
+            &t,
+            reqwest::Method::DELETE,
+            &other,
+            &format!("/v1/me/statements/{sid}"),
+            json!({})
+        )
+        .await
+        .status(),
+        404
+    );
+
+    // refused input: nothing about other apps leaks, nothing is stored
+    let before: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM statements")
+        .fetch_one(&t.state.db)
+        .await
+        .unwrap();
+    for (why, b, st) in [
+        (
+            "foreign app",
+            stm_body(&t, &["app_notmine00000000000"], json!({})).await,
+            404,
+        ),
+        (
+            "foreign app of someone with data",
+            stm_body(&t, &[&app_a], json!({})).await,
+            404,
+        ),
+        ("empty apps", stm_body(&t, &[], json!({})).await, 400),
+        (
+            "duplicate apps",
+            stm_body(&t, &[&app_a, &app_a], json!({})).await,
+            400,
+        ),
+        (
+            "no pdf",
+            stm_body(&t, &[&app_a], json!({"formats": ["csv"]})).await,
+            400,
+        ),
+        (
+            "dup format",
+            stm_body(&t, &[&app_a], json!({"formats": ["pdf", "pdf"]})).await,
+            400,
+        ),
+        (
+            "bad language",
+            stm_body(&t, &[&app_a], json!({"language": "fr"})).await,
+            400,
+        ),
+        (
+            "bad granularity",
+            stm_body(&t, &[&app_a], json!({"granularity": "hour"})).await,
+            400,
+        ),
+        (
+            "unknown field",
+            stm_body(&t, &[&app_a], json!({"currency": "JPY"})).await,
+            400,
+        ),
+        (
+            "scope app not in apps",
+            stm_body(
+                &t,
+                &[&app_a],
+                json!({"scope": {"type": "app", "id": app_b}}),
+            )
+            .await,
+            400,
+        ),
+        (
+            "foreign key scope",
+            stm_body(
+                &t,
+                &[&app_a],
+                json!({"scope": {"type": "key", "id": "key_nope0000000000000000"}}),
+            )
+            .await,
+            404,
+        ),
+        (
+            "scope needs id",
+            stm_body(
+                &t,
+                &[&app_a],
+                json!({"scope": {"type": "vendor", "id": null}}),
+            )
+            .await,
+            400,
+        ),
+        (
+            "long label",
+            stm_body(&t, &[&app_a], json!({"user_label": "x".repeat(81)})).await,
+            400,
+        ),
+        (
+            "bad range",
+            stm_body(
+                &t,
+                &[&app_a],
+                json!({"period": {"from": to.clone(), "to": from.clone()}}),
+            )
+            .await,
+            400,
+        ),
+    ] {
+        if why == "foreign app of someone with data" {
+            // an app that exists but that this user never used
+            let o2 = trust_app_for(&t, &other, "Other's App").await;
+            let r = t
+                .user_post("/v1/me/statements", stm_body(&t, &[&o2], json!({})).await)
+                .await;
+            assert_eq!(r.status(), st, "{why}");
+            continue;
+        }
+        let r = t.user_post("/v1/me/statements", b).await;
+        assert_eq!(r.status(), st, "{why}");
+    }
+    let after: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM statements")
+        .fetch_one(&t.state.db)
+        .await
+        .unwrap();
+    assert_eq!(before, after);
+
+    // a removed key still labels history: the new statement says so
+    me_send(
+        &t,
+        reqwest::Method::DELETE,
+        &t.sess,
+        &format!("/v1/me/keys/{kid}"),
+        json!({}),
+    )
+    .await;
+    let s5 = json_of(
+        t.user_post(
+            "/v1/me/statements",
+            stm_body(&t, &[&app_a], json!({"scope": {"type": "key", "id": kid}})).await,
+        )
+        .await,
+    )
+    .await;
+    assert_eq!(s5["scope"]["label"], "Renamed (removed)");
+    let c5 = String::from_utf8(
+        t.user_get_raw(&format!(
+            "/v1/me/statements/{}/files/csv",
+            s5["id"].as_str().unwrap()
+        ))
+        .await
+        .bytes()
+        .await
+        .unwrap()
+        .to_vec(),
+    )
+    .unwrap();
+    assert!(c5.contains("Renamed (removed)"));
+
+    // 90-day expiry: expired reads as gone at once, and a restart's sweep removes the rows
+    sqlx::query("UPDATE statements SET expires_at='2000-01-01T00:00:00.000Z' WHERE id=?")
+        .bind(&sid)
+        .execute(&t.state.db)
+        .await
+        .unwrap();
+    assert_eq!(
+        t.user_get_raw(&format!("/v1/me/statements/{sid}"))
+            .await
+            .status(),
+        404
+    );
+    assert_eq!(
+        t.user_get_raw(&format!("/v1/me/statements/{sid}/files/pdf"))
+            .await
+            .status(),
+        404
+    );
+    assert!(!t.user_get("/v1/me/statements?limit=50").await["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|s| s["id"] == sid.as_str()));
+    let url = t.state.cfg.database_url.clone();
+    let s2s = build_state(Config {
+        database_url: url,
+        ..test_cfg()
+    })
+    .await
+    .unwrap();
+    let rows: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM statements WHERE id=?")
+        .bind(&sid)
+        .fetch_one(&s2s.db)
+        .await
+        .unwrap();
+    let frows: i64 =
+        sqlx::query_scalar("SELECT COUNT(*) FROM statement_files WHERE statement_id=?")
+            .bind(&sid)
+            .fetch_one(&s2s.db)
+            .await
+            .unwrap();
+    assert_eq!((rows, frows), (0, 0));
+    // expiry is 90 days after issue
+    let (c, e) = (
+        chrono::DateTime::parse_from_rfc3339(s1["created_at"].as_str().unwrap()).unwrap(),
+        chrono::DateTime::parse_from_rfc3339(s1["expires_at"].as_str().unwrap()).unwrap(),
+    );
+    assert_eq!((e - c).num_days(), 90);
+
+    // account deletion takes keys, labels, statements and counters with it
+    let r = t
+        .user_post(
+            "/v1/me/delete",
+            json!({"confirm": "DELETE", "email": "a@b.co"}),
+        )
+        .await;
+    assert_eq!(r.status(), 200);
+    for tab in ["statements", "statement_files", "statement_counters"] {
+        let n: i64 = sqlx::query_scalar(&format!("SELECT COUNT(*) FROM {tab}"))
+            .fetch_one(&s2s.db)
+            .await
+            .unwrap();
+        assert_eq!(n, 0, "{tab}");
+    }
+    // only the other account's own key is left: the deleted account's keys and removed-key labels are gone
+    let left: Vec<String> = sqlx::query_scalar("SELECT name FROM keys")
+        .fetch_all(&s2s.db)
+        .await
+        .unwrap();
+    assert_eq!(left, ["k"]);
+}
+
+async fn trust_app_for(t: &T, sess: &str, name: &str) -> String {
+    let k = json_of(
+        me_send(
+            t,
+            reqwest::Method::POST,
+            sess,
+            "/v1/me/keys",
+            json!({"vendor": "openai", "name": "k", "api_key": "sk-test-OTHERKEY01"}),
+        )
+        .await,
+    )
+    .await;
+    let _ = k;
+    let app = json_of(
+        t.c.post(format!("{}/v1/apps", t.base))
+            .json(&json!({"name": name}))
+            .send()
+            .await
+            .unwrap(),
+    )
+    .await;
+    let code = json_of(
+        t.c.post(format!("{}/v1/connect", t.base))
+            .bearer_auth(app["app_secret"].as_str().unwrap())
+            .json(&json!({"vendor": "openai"}))
+            .send()
+            .await
+            .unwrap(),
+    )
+    .await["connect_code"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let r = me_send(
+        t,
+        reqwest::Method::POST,
+        sess,
+        &format!("/v1/me/connect/{code}/approve"),
+        json!({}),
+    )
+    .await;
+    assert_eq!(r.status(), 200);
+    // a call by the other user, so the app has history, but not this user's
+    let p = json_of(
+        t.c.get(format!("{}/v1/connect/{code}", t.base))
+            .bearer_auth(app["app_secret"].as_str().unwrap())
+            .send()
+            .await
+            .unwrap(),
+    )
+    .await;
+    let tok = p["grant_token"].as_str().unwrap();
+    t.chat(tok, 0, msg()).await;
+    app["app_id"].as_str().unwrap().to_string()
+}
+
+#[tokio::test]
+async fn a_new_key_never_binds_old_unbound_grants_and_usage_filters_are_validated() {
+    let t = T::new().await;
+    // an old grant that never had a key (as left by the migration for a user without one)
+    let (tok, _app, gid) = trust_app(&t, "Legacy", "openai", None).await;
+    sqlx::query("UPDATE grants SET key_id=NULL WHERE id=?")
+        .bind(&gid)
+        .execute(&t.state.db)
+        .await
+        .unwrap();
+    let new = new_key(&t, "openai", "Fresh", "sk-test-FRESH0001").await;
+    let g = &t.user_get("/v1/me/grants").await[0];
+    assert!(
+        g["key_id"].is_null() && g["key"].is_null(),
+        "creating a key must not rebind it"
+    );
+    assert_eq!(new["grant_count"], 0);
+    let r = ask_once(&t, &tok, "x").await;
+    assert_eq!(
+        (
+            r["status"].as_str(),
+            r["response"]["error"]["type"].as_str()
+        ),
+        (Some("failed"), Some("no_key"))
+    );
+    // only an explicit rebind fixes it
+    let r = me_send(
+        &t,
+        reqwest::Method::PUT,
+        &t.sess,
+        &format!("/v1/me/grants/{gid}/key"),
+        json!({"key_id": new["id"]}),
+    )
+    .await;
+    assert_eq!(r.status(), 200);
+    assert_eq!(ask_once(&t, &tok, "y").await["status"], "completed");
+
+    // usage filters: project is 60 characters (not bytes), an unknown vendor is a 400
+    let today = chrono::Utc::now().date_naive();
+    let (f, to) = (
+        today - chrono::Duration::days(1),
+        today + chrono::Duration::days(1),
+    );
+    let project: String = "專案".repeat(17); // 34 characters, 102 bytes
+    let r = me_send(
+        &t,
+        reqwest::Method::PATCH,
+        &t.sess,
+        &format!("/v1/me/keys/{}", new["id"].as_str().unwrap()),
+        json!({"project": project}),
+    )
+    .await;
+    assert_eq!(r.status(), 200);
+    let enc: String = project.bytes().map(|b| format!("%{b:02X}")).collect();
+    let u = json_of(
+        me_get(
+            &t,
+            &t.sess,
+            &format!("/v1/me/usage?from={f}&to={to}&project={enc}"),
+        )
+        .await,
+    )
+    .await;
+    assert_eq!(u["totals"]["requests"], 1);
+    let too_long: String = "專"
+        .repeat(61)
+        .bytes()
+        .map(|b| format!("%{b:02X}"))
+        .collect();
+    assert_eq!(
+        me_get(
+            &t,
+            &t.sess,
+            &format!("/v1/me/usage?from={f}&to={to}&project={too_long}")
+        )
+        .await
+        .status(),
+        400
+    );
+    assert_eq!(
+        me_get(
+            &t,
+            &t.sess,
+            &format!("/v1/me/usage?from={f}&to={to}&vendor=elevenlabs")
+        )
+        .await
+        .status(),
+        400
+    );
+    assert_eq!(
+        me_get(
+            &t,
+            &t.sess,
+            &format!("/v1/me/usage?from={f}&to={to}&vendor=anthropic")
+        )
+        .await
+        .status(),
+        200
+    );
+}
+
+#[tokio::test]
+async fn statements_refuse_when_storage_is_low() {
+    let (base, c, state) = serve(Config {
+        min_free_mb: 1 << 40,
+        ..test_cfg()
+    })
+    .await;
+    let sess = dev_session(&c, &base, "a@b.co").await;
+    let t = T {
+        base,
+        c,
+        sess,
+        state,
+    };
+    let today = chrono::Utc::now().date_naive();
+    let body = json!({"period": {"from": (today - chrono::Duration::days(1)).to_string(), "to": today.to_string()},
+        "scope": {"type": "all", "id": null}, "app_ids": ["app_x"], "formats": ["pdf"], "language": "en", "granularity": "day"});
+    let r = t.user_post("/v1/me/statements", body).await;
+    assert_eq!(r.status(), 503);
+    assert_eq!(json_of(r).await["error"]["type"], "storage_low");
+    let n: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM statements")
+        .fetch_one(&t.state.db)
+        .await
+        .unwrap();
+    assert_eq!(n, 0);
+}
+
+// ---------- KEYALA-42: usage connections ----------
+
+async fn uc_post(t: &T, sess: &str, p: &str, b: Value) -> Response {
+    me_send(t, reqwest::Method::POST, sess, p, b).await
+}
+async fn uc_create(t: &T, key_id: &str) -> Value {
+    let r = uc_post(
+        t,
+        &t.sess,
+        "/v1/me/usage-connections",
+        json!({"key_id": key_id}),
+    )
+    .await;
+    assert!(r.status() == 201 || r.status() == 200);
+    json_of(r).await
+}
+async fn uc_sync(t: &T, id: &str) -> Response {
+    let r = uc_post(
+        t,
+        &t.sess,
+        &format!("/v1/me/usage-connections/{id}/sync"),
+        json!(null),
+    )
+    .await;
+    sqlx_exec(t, "UPDATE usage_connections SET last_sync_at=NULL").await; // skip the 60 s gap
+    r
+}
+async fn uc_err(r: Response, status: u16, ty: &str) {
+    assert_eq!(r.status(), status);
+    let v = json_of(r).await;
+    assert_eq!(v["error"]["type"], ty, "{v}");
+    // generic text only: nothing from the provider or the key
+    assert!(!v.to_string().contains("sk-"), "{v}");
+}
+async fn snapshots(t: &T) -> i64 {
+    sqlx::query_scalar("SELECT COUNT(*) FROM usage_snapshots")
+        .fetch_one(&t.state.db)
+        .await
+        .unwrap()
+}
+
+#[tokio::test]
+async fn usage_connections_connect_sync_list_disconnect() {
+    let t = T::new().await;
+    let or = new_key(&t, "openrouter", "Router", "sk-or-GOODKEY1111").await["id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let e1 = new_key(&t, "elevenlabs", "Voice A", "sk_eleven_AAAA1111").await["id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let e2 = new_key(&t, "elevenlabs", "Voice B", "sk_eleven_BBBB2222").await["id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let openai = key_id_of(&t.c, &t.base, &t.sess, "openai").await;
+
+    // auth, unsupported vendor, foreign key, unknown field
+    let r =
+        t.c.get(format!("{}/v1/me/usage-connections", t.base))
+            .send()
+            .await
+            .unwrap();
+    assert_eq!(r.status(), 401);
+    uc_err(
+        uc_post(
+            &t,
+            &t.sess,
+            "/v1/me/usage-connections",
+            json!({"key_id": openai}),
+        )
+        .await,
+        422,
+        "unsupported_vendor",
+    )
+    .await;
+    let b = user_b(&t).await;
+    uc_err(
+        uc_post(&t, &b, "/v1/me/usage-connections", json!({"key_id": or})).await,
+        404,
+        "not_found",
+    )
+    .await;
+    assert_eq!(
+        uc_post(
+            &t,
+            &t.sess,
+            "/v1/me/usage-connections",
+            json!({"key_id": or, "x": 1})
+        )
+        .await
+        .status(),
+        400
+    );
+
+    // create calls no provider, is idempotent, no-store
+    let r = uc_post(
+        &t,
+        &t.sess,
+        "/v1/me/usage-connections",
+        json!({"key_id": or}),
+    )
+    .await;
+    assert_eq!(
+        (
+            r.status().as_u16(),
+            r.headers()["cache-control"].to_str().unwrap()
+        ),
+        (201, "no-store")
+    );
+    let c = json_of(r).await;
+    let id = c["id"].as_str().unwrap().to_string();
+    assert!(id.starts_with("uc_"));
+    assert_eq!(
+        (
+            c["vendor"].as_str(),
+            c["scope"].as_str(),
+            c["key_name"].as_str(),
+            c["key_last4"].as_str()
+        ),
+        (
+            Some("openrouter"),
+            Some("key"),
+            Some("Router"),
+            Some("1111")
+        )
+    );
+    assert!(c["latest"].is_null());
+    assert_eq!(snapshots(&t).await, 0);
+    let again = uc_post(
+        &t,
+        &t.sess,
+        "/v1/me/usage-connections",
+        json!({"key_id": or}),
+    )
+    .await;
+    assert_eq!(again.status(), 200);
+    assert_eq!(json_of(again).await["id"], id);
+    // another user's session cannot sync or delete it
+    uc_err(
+        uc_post(
+            &t,
+            &b,
+            &format!("/v1/me/usage-connections/{id}/sync"),
+            json!(null),
+        )
+        .await,
+        404,
+        "not_found",
+    )
+    .await;
+    assert_eq!(
+        me_send(
+            &t,
+            reqwest::Method::DELETE,
+            &b,
+            &format!("/v1/me/usage-connections/{id}"),
+            json!(null)
+        )
+        .await
+        .status(),
+        404
+    );
+
+    // sync: second one inside 60 s is refused, list shows the stored snapshot without a provider call
+    let r = uc_post(
+        &t,
+        &t.sess,
+        &format!("/v1/me/usage-connections/{id}/sync"),
+        json!(null),
+    )
+    .await;
+    assert_eq!(r.status(), 200);
+    assert_eq!(r.headers()["cache-control"], "no-store");
+    let l = json_of(r).await["latest"].clone();
+    assert_eq!(
+        (
+            l["unit"].as_str(),
+            l["used"].as_f64(),
+            l["limit"].as_f64(),
+            l["remaining"].as_f64()
+        ),
+        (Some("usd"), Some(1.5), Some(10.0), Some(8.5))
+    );
+    assert_eq!(
+        (
+            l["source"].as_str(),
+            l["period_start"].is_null(),
+            l["period_end"].is_null(),
+            l["reset_at"].is_null()
+        ),
+        (Some("openrouter:key"), true, true, true)
+    );
+    chrono::DateTime::parse_from_rfc3339(l["synced_at"].as_str().unwrap()).unwrap();
+    uc_err(
+        uc_post(
+            &t,
+            &t.sess,
+            &format!("/v1/me/usage-connections/{id}/sync"),
+            json!(null),
+        )
+        .await,
+        429,
+        "rate_limited",
+    )
+    .await;
+    let list = json_of(t.user_get_raw("/v1/me/usage-connections").await).await;
+    assert_eq!(list[0]["latest"], l);
+
+    // ElevenLabs: account scope, never summed across keys
+    let (c1, c2) = (uc_create(&t, &e1).await, uc_create(&t, &e2).await);
+    let (s1, s2) = (
+        json_of(uc_sync(&t, c1["id"].as_str().unwrap()).await).await["latest"].clone(),
+        json_of(uc_sync(&t, c2["id"].as_str().unwrap()).await).await["latest"].clone(),
+    );
+    for s in [&s1, &s2] {
+        assert_eq!(
+            (
+                s["unit"].as_str(),
+                s["used"].as_f64(),
+                s["limit"].as_f64(),
+                s["remaining"].as_f64()
+            ),
+            (
+                Some("characters"),
+                Some(1200.0),
+                Some(10000.0),
+                Some(8800.0)
+            )
+        );
+        assert_eq!(
+            (s["source"].as_str(), s["period_end"].clone()),
+            (Some("elevenlabs:subscription"), s["reset_at"].clone())
+        );
+        assert!(s["reset_at"].is_string() && s["period_start"].is_null());
+    }
+    assert_eq!(
+        json_of(t.user_get_raw("/v1/me/usage-connections").await)
+            .await
+            .as_array()
+            .unwrap()
+            .len(),
+        3
+    );
+
+    // nothing readable at rest: sealed content, no raw provider JSON or labels
+    let blobs: Vec<Vec<u8>> = sqlx::query_scalar("SELECT content FROM usage_snapshots")
+        .fetch_all(&t.state.db)
+        .await
+        .unwrap();
+    assert_eq!(blobs.len(), 3);
+    for b in blobs {
+        let txt = String::from_utf8_lossy(&b).to_string();
+        for w in [
+            "openrouter",
+            "elevenlabs",
+            "usage",
+            "character",
+            "synced_at",
+        ] {
+            assert!(!txt.contains(w), "{w}");
+        }
+    }
+
+    // disconnect removes the snapshot, keeps the key
+    assert_eq!(
+        me_send(
+            &t,
+            reqwest::Method::DELETE,
+            &t.sess,
+            &format!("/v1/me/usage-connections/{id}"),
+            json!(null)
+        )
+        .await
+        .status(),
+        204
+    );
+    assert_eq!(snapshots(&t).await, 2);
+    assert_eq!(
+        me_send(
+            &t,
+            reqwest::Method::DELETE,
+            &t.sess,
+            &format!("/v1/me/usage-connections/{id}"),
+            json!(null)
+        )
+        .await
+        .status(),
+        404
+    );
+    assert!(json_of(t.user_get_raw("/v1/me/keys").await)
+        .await
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|k| k["id"] == or.as_str()));
+
+    // removing a key removes its connection and snapshot; replacing the secret clears the snapshot
+    let cid = c1["id"].as_str().unwrap();
+    let r = me_send(
+        &t,
+        reqwest::Method::PUT,
+        &t.sess,
+        &format!("/v1/me/keys/{e1}/secret"),
+        json!({"api_key": "sk_eleven_CCCC3333"}),
+    )
+    .await;
+    assert_eq!(r.status(), 200);
+    assert_eq!(snapshots(&t).await, 1);
+    let l = json_of(t.user_get_raw("/v1/me/usage-connections").await).await;
+    assert!(l
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|c| c["id"] == cid)
+        .unwrap()["latest"]
+        .is_null());
+    assert_eq!(
+        me_send(
+            &t,
+            reqwest::Method::DELETE,
+            &t.sess,
+            &format!("/v1/me/keys/{e2}"),
+            json!(null)
+        )
+        .await
+        .status(),
+        204
+    );
+    assert_eq!(snapshots(&t).await, 0);
+    assert_eq!(
+        json_of(t.user_get_raw("/v1/me/usage-connections").await)
+            .await
+            .as_array()
+            .unwrap()
+            .len(),
+        1
+    );
+
+    // account deletion takes connections and snapshots
+    uc_sync(&t, cid).await;
+    assert_eq!(snapshots(&t).await, 1);
+    let r = t
+        .user_post(
+            "/v1/me/delete",
+            json!({"confirm": "DELETE", "email": "a@b.co"}),
+        )
+        .await;
+    assert_eq!(r.status(), 200);
+    assert_eq!(snapshots(&t).await, 0);
+    let n: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM usage_connections")
+        .fetch_one(&t.state.db)
+        .await
+        .unwrap();
+    assert_eq!(n, 0);
+}
+
+#[tokio::test]
+async fn usage_connection_failures_keep_the_last_snapshot_and_unknown_is_never_zero() {
+    let t = T::new().await;
+    let k = new_key(&t, "openrouter", "R", "sk-or-GOODKEY1111").await["id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let id = uc_create(&t, &k).await["id"].as_str().unwrap().to_string();
+    assert_eq!(uc_sync(&t, &id).await.status(), 200);
+    // same key version, other provider behaviour: swap the stored secret directly
+    let swap = |secret: &'static str| {
+        let (db, u) = (t.state.db.clone(), t.state.cfg.master_key);
+        let (k, t2) = (k.clone(), json_of_sync_user(&t));
+        async move {
+            let (ct, n) = keyala_server::encrypt(
+                &u,
+                &keyala_server::key_aad(&t2.await, "openrouter", &k),
+                secret,
+            );
+            sqlx::query("UPDATE keys SET ciphertext=?, nonce=? WHERE id=?")
+                .bind(ct)
+                .bind(n)
+                .bind(&k)
+                .execute(&db)
+                .await
+                .unwrap();
+        }
+    };
+    for (secret, status, ty) in [
+        ("sk-or-KEYALA_MOCK_DOWN", 502, "provider_unavailable"),
+        ("sk-or-KEYALA_MOCK_MALFORMED", 502, "provider_unavailable"),
+        (
+            "sk-or-KEYALA_MOCK_INVALID",
+            422,
+            "provider_permission_required",
+        ),
+        ("sk-or-KEYALA_MOCK_MGMT", 422, "management_key_refused"),
+    ] {
+        swap(secret).await;
+        uc_err(uc_sync(&t, &id).await, status, ty).await;
+        let l = json_of(t.user_get_raw("/v1/me/usage-connections").await).await;
+        assert_eq!(l[0]["latest"]["used"], 1.5, "{ty}: previous snapshot kept");
+    }
+    // a failed sync still counts against the 60 s gap
+    sqlx_exec(&t, "UPDATE usage_connections SET last_sync_at=NULL").await;
+    swap("sk-or-KEYALA_MOCK_DOWN").await;
+    let id2 = id.clone();
+    let _ = uc_post(
+        &t,
+        &t.sess,
+        &format!("/v1/me/usage-connections/{id2}/sync"),
+        json!(null),
+    )
+    .await;
+    uc_err(
+        uc_post(
+            &t,
+            &t.sess,
+            &format!("/v1/me/usage-connections/{id}/sync"),
+            json!(null),
+        )
+        .await,
+        429,
+        "rate_limited",
+    )
+    .await;
+    // unknown stays null, zero stays zero, hostile numbers become unknown
+    for (secret, want) in [
+        ("sk-or-KEYALA_MOCK_NULLS", json!([null, null, null])),
+        ("sk-or-KEYALA_MOCK_ZERO", json!([0.0, 5.0, 5.0])),
+        ("sk-or-KEYALA_MOCK_BAD", json!([null, null, null])),
+    ] {
+        swap(secret).await;
+        let l = json_of(uc_sync(&t, &id).await).await["latest"].clone();
+        assert_eq!(
+            json!([l["used"], l["limit"], l["remaining"]]),
+            want,
+            "{secret}"
+        );
+    }
+}
+
+async fn json_of_sync_user(t: &T) -> String {
+    sqlx::query_scalar("SELECT user_id FROM sessions WHERE token_hash=?")
+        .bind(keyala_server::hash_token(&t.sess))
+        .fetch_one(&t.state.db)
+        .await
+        .unwrap()
+}
+
+#[tokio::test]
+async fn disconnect_or_rotation_during_a_sync_cannot_resurrect_a_snapshot() {
+    let t = T::new().await;
+    let k = new_key(&t, "openrouter", "R", "sk-or-KEYALA_MOCK_SLOW1").await["id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    for rotate in [false, true] {
+        let id = uc_create(&t, &k).await["id"].as_str().unwrap().to_string();
+        sqlx_exec(&t, "UPDATE usage_connections SET last_sync_at=NULL").await;
+        let (c, base, sess, id2) = (t.c.clone(), t.base.clone(), t.sess.clone(), id.clone());
+        let h = tokio::spawn(async move {
+            c.post(format!("{base}/v1/me/usage-connections/{id2}/sync"))
+                .bearer_auth(sess)
+                .send()
+                .await
+                .unwrap()
+                .status()
+                .as_u16()
+        });
+        tokio::time::sleep(Duration::from_millis(250)).await;
+        if rotate {
+            let r = me_send(
+                &t,
+                reqwest::Method::PUT,
+                &t.sess,
+                &format!("/v1/me/keys/{k}/secret"),
+                json!({"api_key": "sk-or-KEYALA_MOCK_SLOW2"}),
+            )
+            .await;
+            assert_eq!(r.status(), 200);
+        } else {
+            assert_eq!(
+                me_send(
+                    &t,
+                    reqwest::Method::DELETE,
+                    &t.sess,
+                    &format!("/v1/me/usage-connections/{id}"),
+                    json!(null)
+                )
+                .await
+                .status(),
+                204
+            );
+        }
+        assert_eq!(h.await.unwrap(), 404, "rotate={rotate}");
+        assert_eq!(snapshots(&t).await, 0, "rotate={rotate}");
+    }
+}
+
+#[tokio::test]
+async fn usage_connection_cap_retention_and_elevenlabs_is_usage_only() {
+    let t = T::new().await;
+    for i in 0..20 {
+        let k = new_key(
+            &t,
+            "openrouter",
+            &format!("R{i}"),
+            &format!("sk-or-KEY{i:04}xxxx"),
+        )
+        .await;
+        uc_create(&t, k["id"].as_str().unwrap()).await;
+    }
+    let e = new_key(&t, "elevenlabs", "V", "sk_eleven_AAAA1111").await["id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    uc_err(
+        uc_post(
+            &t,
+            &t.sess,
+            "/v1/me/usage-connections",
+            json!({"key_id": e}),
+        )
+        .await,
+        409,
+        "too_many_connections",
+    )
+    .await;
+    // an existing key stays idempotent at the cap
+    let first = json_of(t.user_get_raw("/v1/me/usage-connections").await).await[0]["key_id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    assert_eq!(
+        uc_post(
+            &t,
+            &t.sess,
+            "/v1/me/usage-connections",
+            json!({"key_id": first})
+        )
+        .await
+        .status(),
+        200
+    );
+
+    // retention: older than 396 days is not shown and the sweeper deletes it
+    let id = json_of(t.user_get_raw("/v1/me/usage-connections").await).await[0]["id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    assert_eq!(uc_sync(&t, &id).await.status(), 200);
+    let old = (chrono::Utc::now() - chrono::Duration::days(397))
+        .to_rfc3339_opts(chrono::SecondsFormat::Millis, true);
+    sqlx::query("UPDATE usage_snapshots SET synced_at=?")
+        .bind(&old)
+        .execute(&t.state.db)
+        .await
+        .unwrap();
+    assert!(json_of(t.user_get_raw("/v1/me/usage-connections").await).await[0]["latest"].is_null());
+    assert_eq!(
+        keyala_server::sweep_usage_snapshots(&t.state)
+            .await
+            .unwrap(),
+        1
+    );
+    assert_eq!(snapshots(&t).await, 0);
+
+    // ElevenLabs: storable key shape, but no proxy, connect, enroll or usage filter
+    let r = t
+        .user_post(
+            "/v1/me/keys",
+            json!({"vendor": "elevenlabs", "name": "x", "api_key": "sk-ant-api03-notmine"}),
+        )
+        .await;
+    assert_eq!(r.status(), 400);
+    let r = t.user_post("/v1/me/keys", json!({"vendor": "elevenlabs", "name": "x", "api_key": "sk_eleven_KEYALA_MOCK_INVALID"})).await;
+    assert_eq!(r.status(), 400);
+    assert_eq!(
+        t.c.post(format!("{}/v1/enroll", t.base))
+            .json(&json!({"vendor": "elevenlabs"}))
+            .send()
+            .await
+            .unwrap()
+            .status(),
+        400
+    );
+    assert_eq!(
+        t.user_get_raw("/v1/me/usage?from=2026-12-01&to=2026-12-02&vendor=elevenlabs")
+            .await
+            .status(),
+        400
+    );
+    assert_eq!(
+        t.user_get_raw("/v1/me/usage?from=2026-12-01&to=2026-12-02&vendor=openai")
+            .await
+            .status(),
+        200
+    );
+}
+
+#[tokio::test]
+async fn usage_connection_responses_are_all_no_store_and_429_has_retry_after() {
+    let t = T::new().await;
+    let k = new_key(&t, "openrouter", "R", "sk-or-GOODKEY1111").await["id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let id = uc_create(&t, &k).await["id"].as_str().unwrap().to_string();
+    let ns = |r: &Response| r.headers()["cache-control"].to_str().unwrap().to_string();
+    let sync = format!("/v1/me/usage-connections/{id}/sync");
+    let r = uc_post(&t, &t.sess, &sync, json!(null)).await;
+    assert_eq!((r.status().as_u16(), ns(&r).as_str()), (200, "no-store"));
+    let r = uc_post(&t, &t.sess, &sync, json!(null)).await;
+    assert_eq!((r.status().as_u16(), ns(&r).as_str()), (429, "no-store"));
+    let wait: i64 = r.headers()["retry-after"]
+        .to_str()
+        .unwrap()
+        .parse()
+        .unwrap();
+    assert!((1..=60).contains(&wait));
+    assert_eq!(json_of(r).await["error"]["type"], "rate_limited");
+    // errors: no session, bad body, unknown id, wrong method, delete 204
+    let r =
+        t.c.get(format!("{}/v1/me/usage-connections", t.base))
+            .send()
+            .await
+            .unwrap();
+    assert_eq!((r.status().as_u16(), ns(&r).as_str()), (401, "no-store"));
+    let r = uc_post(&t, &t.sess, "/v1/me/usage-connections", json!({"nope": 1})).await;
+    assert_eq!((r.status().as_u16(), ns(&r).as_str()), (400, "no-store"));
+    let r = uc_post(
+        &t,
+        &t.sess,
+        "/v1/me/usage-connections/uc_nope/sync",
+        json!(null),
+    )
+    .await;
+    assert_eq!((r.status().as_u16(), ns(&r).as_str()), (404, "no-store"));
+    let r = t
+        .user_get_raw(&format!("/v1/me/usage-connections/{id}"))
+        .await;
+    assert_eq!((r.status().as_u16(), ns(&r).as_str()), (405, "no-store"));
+    let r = me_send(
+        &t,
+        reqwest::Method::DELETE,
+        &t.sess,
+        &format!("/v1/me/usage-connections/{id}"),
+        json!(null),
+    )
+    .await;
+    assert_eq!((r.status().as_u16(), ns(&r).as_str()), (204, "no-store"));
+    let r = me_send(
+        &t,
+        reqwest::Method::DELETE,
+        &t.sess,
+        &format!("/v1/me/usage-connections/{id}"),
+        json!(null),
+    )
+    .await;
+    assert_eq!((r.status().as_u16(), ns(&r).as_str()), (404, "no-store"));
+}
+
+#[tokio::test]
+async fn usage_connection_create_racing_key_removal_never_leaves_a_dangling_connection() {
+    let t = T::new().await;
+    for i in 0..15 {
+        let k = new_key(&t, "openrouter", "R", &format!("sk-or-RACE{i:04}xxxx")).await["id"]
+            .as_str()
+            .unwrap()
+            .to_string();
+        let kp = format!("/v1/me/keys/{k}");
+        let (a, b) = tokio::join!(
+            uc_post(
+                &t,
+                &t.sess,
+                "/v1/me/usage-connections",
+                json!({"key_id": k})
+            ),
+            me_send(&t, reqwest::Method::DELETE, &t.sess, &kp, json!(null)),
+        );
+        assert!([201, 404].contains(&a.status().as_u16()), "{}", a.status());
+        assert_eq!(b.status().as_u16(), 204);
+        let dangling: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM usage_connections c WHERE NOT EXISTS (SELECT 1 FROM keys k WHERE k.id=c.key_id AND k.status='active')")
+            .fetch_one(&t.state.db).await.unwrap();
+        assert_eq!(dangling, 0, "round {i}");
+    }
+}
+
+#[tokio::test]
+async fn management_keys_are_refused_on_create_rotate_and_check_and_pause_stops_sync() {
+    let t = T::new().await;
+    let r = t
+        .user_post(
+            "/v1/me/keys",
+            json!({"vendor": "openrouter", "name": "m", "api_key": "sk-or-KEYALA_MOCK_MGMT1"}),
+        )
+        .await;
+    assert_eq!(r.status(), 400);
+    assert_eq!(json_of(r).await["error"]["type"], "invalid_key");
+    let k = new_key(&t, "openrouter", "R", "sk-or-GOODKEY1111").await["id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let r = me_send(
+        &t,
+        reqwest::Method::PUT,
+        &t.sess,
+        &format!("/v1/me/keys/{k}/secret"),
+        json!({"api_key": "sk-or-KEYALA_MOCK_MGMT1"}),
+    )
+    .await;
+    assert_eq!(r.status(), 400);
+    let v = json_of(t.user_get_raw("/v1/me/keys").await).await;
+    assert_eq!(
+        v.as_array()
+            .unwrap()
+            .iter()
+            .find(|x| x["id"] == k.as_str())
+            .unwrap()["last4"],
+        "1111"
+    );
+    // an existing key that turns out to be a management key is marked invalid by the re-check
+    let u = json_of_sync_user(&t).await;
+    let (ct, n) = keyala_server::encrypt(
+        &t.state.cfg.master_key,
+        &keyala_server::key_aad(&u, "openrouter", &k),
+        "sk-or-KEYALA_MOCK_MGMT2",
+    );
+    sqlx::query("UPDATE keys SET ciphertext=?, nonce=? WHERE id=?")
+        .bind(ct)
+        .bind(n)
+        .bind(&k)
+        .execute(&t.state.db)
+        .await
+        .unwrap();
+    let r = uc_post(&t, &t.sess, &format!("/v1/me/keys/{k}/check"), json!(null)).await;
+    assert_eq!(json_of(r).await["check"]["result"], "invalid");
+
+    // the operator pause switch stops new provider metadata calls too
+    let k2 = new_key(&t, "elevenlabs", "V", "sk_eleven_AAAA1111").await["id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let id = uc_create(&t, &k2).await["id"].as_str().unwrap().to_string();
+    let path = t
+        .state
+        .cfg
+        .database_url
+        .trim_start_matches("sqlite://")
+        .split('?')
+        .next()
+        .unwrap()
+        .to_string();
+    let flag = std::path::Path::new(&path)
+        .parent()
+        .unwrap()
+        .join("PAUSE_UPSTREAM");
+    std::fs::write(&flag, "").unwrap();
+    uc_err(
+        uc_post(
+            &t,
+            &t.sess,
+            &format!("/v1/me/usage-connections/{id}/sync"),
+            json!(null),
+        )
+        .await,
+        503,
+        "upstream_paused",
+    )
+    .await;
+    std::fs::remove_file(&flag).unwrap();
+    assert_eq!(
+        uc_post(
+            &t,
+            &t.sess,
+            &format!("/v1/me/usage-connections/{id}/sync"),
+            json!(null)
+        )
+        .await
+        .status(),
+        200,
+        "the refused sync did not use up the 60 s gap"
+    );
+}
+
+#[tokio::test]
+async fn inbox_summary_counts_only_this_owners_unexpired_pending_requests() {
+    let t = T::new().await;
+    let _tok = t.grant("openai", json!({"mode": "ask"})).await;
+    let me = json_of_sync_user(&t).await;
+    let other = {
+        let b = user_b(&t).await;
+        sqlx::query_scalar::<_, String>("SELECT user_id FROM sessions WHERE token_hash=?")
+            .bind(keyala_server::hash_token(&b))
+            .fetch_one(&t.state.db)
+            .await
+            .unwrap()
+    };
+    let grant: String = sqlx::query_scalar("SELECT id FROM grants WHERE user_id=? LIMIT 1")
+        .bind(&me)
+        .fetch_one(&t.state.db)
+        .await
+        .unwrap();
+    let r = t.user_get_raw("/v1/me/inbox-summary").await;
+    assert_eq!(
+        (
+            r.status().as_u16(),
+            r.headers()["cache-control"].to_str().unwrap()
+        ),
+        (200, "no-store")
+    );
+    let v = json_of(r).await;
+    assert_eq!(v["pending_count"], 0);
+    assert_eq!(v.as_object().unwrap().len(), 2);
+    chrono::DateTime::parse_from_rfc3339(v["as_of"].as_str().unwrap()).unwrap();
+
+    let future = keyala_server::after(3600);
+    let past = keyala_server::after(-3600);
+    let mut n = 0;
+    let mut add = |user: &str, status: &str, exp: &str, coupon: Option<&str>| {
+        n += 1;
+        let q = sqlx::query("INSERT INTO requests (id,grant_id,user_id,app_id,vendor,model,endpoint,status,estimated_micro,payload,created_at,expires_at,coupon_id) VALUES (?,?,?,'a','openai','m','/x',?,10,'p',?,?,?)")
+            .bind(format!("req_fake{n}")).bind(grant.clone()).bind(user.to_string()).bind(status.to_string())
+            .bind(keyala_server::now()).bind(exp.to_string()).bind(coupon.map(String::from));
+        q
+    };
+    // more than one 200-row page of pending, plus coupon-funded
+    // coupon-funded rows point at a coupon row this test does not need: FK checks off on this connection only
+    let mut tx = t.state.db.acquire().await.unwrap();
+    sqlx::query("PRAGMA foreign_keys=OFF")
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    for i in 0..205 {
+        let c = (i % 5 == 0).then_some("cp_none");
+        add(&me, "pending", &future, c)
+            .execute(&mut *tx)
+            .await
+            .unwrap();
+    }
+    for (u, st, exp) in [
+        (&me, "pending", &past),
+        (&me, "approved", &future),
+        (&me, "sending", &future),
+        (&me, "denied", &future),
+        (&me, "completed", &future),
+        (&me, "expired", &future),
+        (&other, "pending", &future),
+    ] {
+        add(u, st, exp, None).execute(&mut *tx).await.unwrap();
+    }
+    sqlx::query("PRAGMA foreign_keys=ON")
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    drop(tx);
+    let v = t.user_get("/v1/me/inbox-summary").await;
+    assert_eq!(v["pending_count"], 205);
+    let b = user_b(&t).await;
+    let r =
+        t.c.get(format!("{}/v1/me/inbox-summary", t.base))
+            .bearer_auth(&b)
+            .send()
+            .await
+            .unwrap();
+    assert_eq!(json_of(r).await["pending_count"], 1);
+    let r =
+        t.c.get(format!("{}/v1/me/inbox-summary", t.base))
+            .send()
+            .await
+            .unwrap();
+    assert_eq!(
+        (
+            r.status().as_u16(),
+            r.headers()["cache-control"].to_str().unwrap()
+        ),
+        (401, "no-store")
+    );
+}
+
+// ---------- Keyala For Agents (thin slice) ----------
+
+/// Pairs a local agent the way keyala-agent does: connect, the phone approves, the agent claims with connect_secret.
+async fn agent_pair(t: &T, vendor: &str) -> (String, String) {
+    let conn = json_of(
+        t.c.post(format!("{}/v1/agent/connect", t.base))
+            .json(&json!({"vendor": vendor, "client_label": "Claude Code (test)"}))
+            .send()
+            .await
+            .unwrap(),
+    )
+    .await;
+    let code = conn["connect_code"].as_str().unwrap();
+    let g = json_of(
+        t.user_post(&format!("/v1/me/connect/{code}/approve"), json!({}))
+            .await,
+    )
+    .await;
+    let p = json_of(
+        t.c.get(format!("{}/v1/connect/{code}", t.base))
+            .bearer_auth(conn["connect_secret"].as_str().unwrap())
+            .send()
+            .await
+            .unwrap(),
+    )
+    .await;
+    (
+        p["grant_token"].as_str().unwrap().to_string(),
+        g["id"].as_str().unwrap().to_string(),
+    )
+}
+
+async fn agent_call(t: &T, tok: &str, idem: Option<&str>, body: Value) -> Response {
+    let mut r =
+        t.c.post(format!("{}/v1/gemini/chat/completions", t.base))
+            .bearer_auth(tok)
+            .header("X-Keyala-Wait", "0");
+    if let Some(k) = idem {
+        r = r.header("Idempotency-Key", k);
+    }
+    r.json(&body).send().await.unwrap()
+}
+
+async fn error_type(r: Response) -> Value {
+    json_of(r).await["error"]["type"].clone()
+}
+
+fn gmsg() -> Value {
+    json!({"model": "gemini-3.6-flash", "messages": [{"role": "user", "content": "hi"}], "max_tokens": 100})
+}
+
+#[tokio::test]
+async fn agent_pairing_is_limited_and_really_expires() {
+    let t = T::new().await;
+    // a Gemini key may have any shape except another provider's
+    assert_eq!(
+        t.set_key("gemini", "sk-proj-not-gemini00").await.status(),
+        400
+    );
+    assert_eq!(
+        t.set_key("gemini", "AIzaTEST-gemini-KEY1234")
+            .await
+            .status(),
+        201
+    );
+    // apps may connect to Gemini too (vendors plan V1); agents only to OpenAI-shaped vendors, and must name themselves
+    let app = json_of(
+        t.c.post(format!("{}/v1/apps", t.base))
+            .json(&json!({"name": "Demo"}))
+            .send()
+            .await
+            .unwrap(),
+    )
+    .await;
+    let r =
+        t.c.post(format!("{}/v1/connect", t.base))
+            .bearer_auth(app["app_secret"].as_str().unwrap())
+            .json(&json!({"vendor": "gemini"}))
+            .send()
+            .await
+            .unwrap();
+    assert!(r.status().is_success(), "{}", r.status());
+    for b in [
+        json!({"vendor": "anthropic", "client_label": "x"}),
+        json!({"vendor": "gemini", "client_label": " "}),
+    ] {
+        let r =
+            t.c.post(format!("{}/v1/agent/connect", t.base))
+                .json(&b)
+                .send()
+                .await
+                .unwrap();
+        assert_eq!(r.status(), 400);
+    }
+
+    let conn = json_of(
+        t.c.post(format!("{}/v1/agent/connect", t.base))
+            .json(&json!({"vendor": "gemini", "client_label": "Claude Code (test)"}))
+            .send()
+            .await
+            .unwrap(),
+    )
+    .await;
+    let code = conn["connect_code"].as_str().unwrap().to_string();
+    assert_eq!(code.len(), 11, "agent codes are KY- plus 8 characters");
+    let cs = conn["connect_secret"].as_str().unwrap().to_string();
+    let page =
+        t.c.get(format!("{}/connect/{code}", t.base))
+            .send()
+            .await
+            .unwrap();
+    assert_eq!(page.status(), 200);
+    let prev = t.user_get(&format!("/v1/me/connect/{code}")).await;
+    assert_eq!(
+        [
+            &prev["kind"],
+            &prev["client_label"],
+            &prev["requires_ask"],
+            &prev["app"]["name"],
+            &prev["billing_vendor"]
+        ],
+        [
+            &json!("agent"),
+            &json!("Claude Code (test)"),
+            &json!(true),
+            &json!("Local agent"),
+            &json!("gemini")
+        ]
+    );
+    // an agent never gets `trust`
+    let r = t
+        .user_post(
+            &format!("/v1/me/connect/{code}/approve"),
+            json!({"policy": {"mode": "trust"}}),
+        )
+        .await;
+    assert_eq!(error_type(r).await, "trust_not_allowed");
+    let g = json_of(
+        t.user_post(
+            &format!("/v1/me/connect/{code}/approve"),
+            json!({"policy": {"mode": "ask"}}),
+        )
+        .await,
+    )
+    .await;
+    assert_eq!(
+        (&g["kind"], &g["policy"]["mode"]),
+        (&json!("agent"), &json!("ask"))
+    );
+    let exp = g["policy"]["expires_at"].as_str().unwrap().to_string();
+    assert!(
+        exp > keyala_server::after(23 * 3600) && exp <= keyala_server::after(24 * 3600),
+        "{exp}"
+    );
+    let gid = g["id"].as_str().unwrap().to_string();
+    let r =
+        t.c.patch(format!("{}/v1/me/grants/{gid}", t.base))
+            .bearer_auth(&t.sess)
+            .json(&json!({"policy": {"mode": "trust"}}))
+            .send()
+            .await
+            .unwrap();
+    assert_eq!(error_type(r).await, "trust_not_allowed");
+    let tok = json_of(
+        t.c.get(format!("{}/v1/connect/{code}", t.base))
+            .bearer_auth(&cs)
+            .send()
+            .await
+            .unwrap(),
+    )
+    .await["grant_token"]
+        .as_str()
+        .unwrap()
+        .to_string();
+
+    // what the adapter shows before saving the token: nothing secret
+    let info = json_of(
+        t.c.get(format!("{}/v1/agent/grant", t.base))
+            .bearer_auth(&tok)
+            .send()
+            .await
+            .unwrap(),
+    )
+    .await;
+    assert_eq!(
+        [
+            &info["vendor"],
+            &info["account"],
+            &info["key"]["last4"],
+            &info["key"]["key_version"],
+            &info["expires_at"]
+        ],
+        [
+            &json!("gemini"),
+            &json!("a***@b.co"),
+            &json!("1234"),
+            &json!(1),
+            &json!(exp)
+        ]
+    );
+    assert_eq!(
+        info["models"],
+        json!(["gemini-3.5-flash-lite", "gemini-3.6-flash"])
+    );
+    assert_eq!(info["limits"]["max_pending"], 3);
+
+    // every call needs an Idempotency-Key and waits for the phone
+    assert_eq!(
+        error_type(agent_call(&t, &tok, None, gmsg()).await).await,
+        "idempotency_key_required"
+    );
+    assert_eq!(agent_call(&t, &tok, Some("k1"), gmsg()).await.status(), 202);
+    let id = t.pending().await;
+    let r = t
+        .user_post(
+            &format!("/v1/me/requests/{id}/approve"),
+            json!({"policy": {"mode": "trust"}}),
+        )
+        .await;
+    assert_eq!(error_type(r).await, "trust_not_allowed");
+    // approved once; the call goes out with the bound key to Gemini's fixed URL
+    t.user_post(
+        &format!("/v1/me/requests/{id}/approve"),
+        json!({"policy": {"mode": "ask"}}),
+    )
+    .await;
+    let done = t.wait_status(&id, "completed").await;
+    assert_eq!(done["response"]["mock_key_last4"], "1234");
+    // a request says it came from an agent; no grant lookup needed
+    assert_eq!(
+        (&done["grant_kind"], &done["client_label"]),
+        (&json!("agent"), &json!("Claude Code (test)"))
+    );
+    // an agent keeps the key it paired with
+    let r = t
+        .user_put(
+            &format!("/v1/me/grants/{gid}/key"),
+            json!({"key_id": info["key"]["id"]}),
+        )
+        .await;
+    assert_eq!(r.status(), 409);
+    assert_eq!(error_type(r).await, "agent_grant_key");
+    assert_eq!(
+        done["response"]["mock_url"],
+        "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions"
+    );
+    let grants = t.user_get("/v1/me/grants").await;
+    let mine = grants
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|g| g["id"] == gid)
+        .unwrap();
+    assert_eq!(
+        mine["policy"]["expires_at"],
+        json!(exp),
+        "approval kept the expiry"
+    );
+
+    // a lost 202 is found by its key; a repeat returns the result and sends nothing
+    let f = json_of(
+        t.c.get(format!("{}/v1/agent/requests?idempotency_key=k1", t.base))
+            .bearer_auth(&tok)
+            .send()
+            .await
+            .unwrap(),
+    )
+    .await;
+    assert_eq!(
+        (&f["request_id"], &f["status"]),
+        (&json!(id), &json!("completed"))
+    );
+    let r =
+        t.c.get(format!("{}/v1/agent/requests?idempotency_key=nope", t.base))
+            .bearer_auth(&tok)
+            .send()
+            .await
+            .unwrap();
+    assert_eq!(r.status(), 404);
+    assert_eq!(agent_call(&t, &tok, Some("k1"), gmsg()).await.status(), 200);
+
+    // fixed limits: output cap, Gemini's own allowlist, input size
+    let mut big = gmsg();
+    big["max_tokens"] = 9000.into();
+    assert_eq!(
+        error_type(agent_call(&t, &tok, Some("k2"), big).await).await,
+        "max_tokens_too_large"
+    );
+    let mut opt = gmsg();
+    opt["max_completion_tokens"] = 10.into();
+    assert_eq!(
+        error_type(agent_call(&t, &tok, Some("k3"), opt).await).await,
+        "unsupported_option"
+    );
+    let mut long = gmsg();
+    long["messages"][0]["content"] = "x".repeat(33_000).into();
+    assert_eq!(
+        error_type(agent_call(&t, &tok, Some("k4"), long).await).await,
+        "input_too_large"
+    );
+    for k in ["p1", "p2", "p3"] {
+        assert_eq!(agent_call(&t, &tok, Some(k), gmsg()).await.status(), 202);
+    }
+    let r = agent_call(&t, &tok, Some("p4"), gmsg()).await;
+    assert_eq!(r.status(), 429);
+    assert_eq!(error_type(r).await, "too_many_pending");
+
+    // expiry is real for agents: nothing approved after it is sent, and the agent is told to pair again
+    sqlx::query("UPDATE grants SET expires_at=? WHERE id=?")
+        .bind(keyala_server::after(-1))
+        .bind(&gid)
+        .execute(&t.state.db)
+        .await
+        .unwrap();
+    let pid = t.pending().await;
+    t.user_post(&format!("/v1/me/requests/{pid}/approve"), json!({}))
+        .await;
+    t.wait_status(&pid, "denied").await;
+    assert_eq!(
+        error_type(agent_call(&t, &tok, Some("p5"), gmsg()).await).await,
+        "grant_expired"
+    );
+    let r =
+        t.c.delete(format!("{}/v1/me/grants/{gid}", t.base))
+            .bearer_auth(&t.sess)
+            .send()
+            .await
+            .unwrap();
+    assert_eq!(r.status(), 204);
+    let r =
+        t.c.get(format!("{}/v1/agent/grant", t.base))
+            .bearer_auth(&tok)
+            .send()
+            .await
+            .unwrap();
+    assert_eq!(error_type(r).await, "grant_revoked");
+}
+
+#[tokio::test]
+async fn connect_code_guessing_is_limited_per_account() {
+    let t = T::new().await;
+    let conn = json_of(
+        t.c.post(format!("{}/v1/agent/connect", t.base))
+            .json(&json!({"vendor": "openai", "client_label": "x"}))
+            .send()
+            .await
+            .unwrap(),
+    )
+    .await;
+    let code = conn["connect_code"].as_str().unwrap();
+    for i in 0..10 {
+        let r = t
+            .user_get_raw(&format!("/v1/me/connect/KY-GUESS{i:03}"))
+            .await;
+        assert_eq!(r.status(), 404);
+    }
+    // checked before the lookup: past the limit even the right code is refused
+    let r = t.user_get_raw(&format!("/v1/me/connect/{code}")).await;
+    assert_eq!(r.status(), 429);
+}
+
+#[tokio::test]
+async fn agent_grants_ignore_the_prices_verified_override() {
+    let (base, c, state) = serve(Config {
+        vendor_mock: false,
+        prices_verified: true,
+        ..test_cfg()
+    })
+    .await;
+    let sess = json_of(
+        c.post(format!("{base}/v1/auth/dev"))
+            .json(&json!({"email": "a@b.co"}))
+            .send()
+            .await
+            .unwrap(),
+    )
+    .await["session_token"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let t = T {
+        base,
+        c,
+        sess,
+        state,
+    };
+    // stored directly: adding a key outside mock mode would ask the real provider
+    let uid: String = sqlx::query_scalar("SELECT id FROM users WHERE email='a@b.co'")
+        .fetch_one(&t.state.db)
+        .await
+        .unwrap();
+    let (ct, n) = keyala_server::encrypt(
+        &[7u8; 32],
+        &keyala_server::key_aad(&uid, "gemini", "key_g"),
+        "AIzaTEST-gemini-KEY1234",
+    );
+    sqlx::query("INSERT INTO keys (id,user_id,vendor,name,last4,ciphertext,nonce,created_at,updated_at,secret_updated_at) VALUES ('key_g',?,'gemini','g','1234',?,?,'t','t','t')")
+        .bind(&uid).bind(ct).bind(n).execute(&t.state.db).await.unwrap();
+    let (tok, _) = agent_pair(&t, "gemini").await;
+    let r = agent_call(&t, &tok, Some("k"), gmsg()).await;
+    assert_eq!(error_type(r).await, "model_not_allowed"); // gated until G1
+}
+
+#[tokio::test]
+async fn agent_grants_take_count_and_budget_but_keep_their_end() {
+    let t = T::new().await;
+    assert_eq!(
+        t.set_key("gemini", "AIzaTEST-gemini-KEY1234")
+            .await
+            .status(),
+        201
+    );
+    let conn = json_of(
+        t.c.post(format!("{}/v1/agent/connect", t.base))
+            .json(&json!({"vendor": "gemini", "client_label": "c"}))
+            .send()
+            .await
+            .unwrap(),
+    )
+    .await;
+    let code = conn["connect_code"].as_str().unwrap().to_string();
+    let cs = conn["connect_secret"].as_str().unwrap().to_string();
+    // a pairing starts at ask, like a first app connection; the client's expiry is ignored
+    let r = t
+        .user_post(
+            &format!("/v1/me/connect/{code}/approve"),
+            json!({"policy": {"mode": "count", "remaining_count": 2}}),
+        )
+        .await;
+    assert_eq!(error_type(r).await, "policy_not_allowed_yet");
+    let g = json_of(
+        t.user_post(
+            &format!("/v1/me/connect/{code}/approve"),
+            json!({"policy": {"mode": "ask", "expires_at": "2099-01-01T00:00:00Z"}}),
+        )
+        .await,
+    )
+    .await;
+    let end = g["policy"]["expires_at"].as_str().unwrap().to_string();
+    assert!(end <= keyala_server::after(24 * 3600), "{end}");
+    let gid = g["id"].as_str().unwrap().to_string();
+    let tok = json_of(
+        t.c.get(format!("{}/v1/connect/{code}", t.base))
+            .bearer_auth(&cs)
+            .send()
+            .await
+            .unwrap(),
+    )
+    .await["grant_token"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    // approving the first call can allow more, as for an app
+    assert_eq!(agent_call(&t, &tok, Some("a0"), gmsg()).await.status(), 202);
+    let id = t.pending().await;
+    // "next 3 calls" counts this one, as for an app
+    t.user_post(
+        &format!("/v1/me/requests/{id}/approve"),
+        json!({"policy": {"mode": "count", "remaining_count": 3}}),
+    )
+    .await;
+    t.wait_status(&id, "completed").await;
+    for k in ["a1", "a2"] {
+        let r = agent_call(&t, &tok, Some(k), gmsg()).await;
+        let st = r.status();
+        let b = json_of(r).await;
+        if st == 202 {
+            t.wait_status(b["request_id"].as_str().unwrap(), "completed")
+                .await;
+        } else {
+            assert_eq!(st, 200, "{b}");
+        }
+    }
+    assert_eq!(agent_call(&t, &tok, Some("a3"), gmsg()).await.status(), 202);
+    let id = t.pending().await;
+    // a budget set while approving keeps the end; fixed per-call limits still apply
+    t.user_post(
+        &format!("/v1/me/requests/{id}/approve"),
+        json!({"policy": {"mode": "budget", "remaining_usd": 1.0}}),
+    )
+    .await;
+    t.wait_status(&id, "completed").await;
+    let r =
+        t.c.patch(format!("{}/v1/me/grants/{gid}", t.base))
+            .bearer_auth(&t.sess)
+            .json(&json!({"policy": {"mode": "budget", "remaining_usd": 2.0, "expires_at": "2099-01-01T00:00:00Z"}}))
+            .send()
+            .await
+            .unwrap();
+    let g = json_of(r).await;
+    assert_eq!(
+        (&g["policy"]["mode"], &g["policy"]["expires_at"]),
+        (&json!("budget"), &json!(end))
+    );
+    let mut long = gmsg();
+    long["messages"][0]["content"] = "x".repeat(33_000).into();
+    assert_eq!(
+        error_type(agent_call(&t, &tok, Some("a4"), long).await).await,
+        "input_too_large"
+    );
+}
+
+#[tokio::test]
+async fn agents_off_by_default_hide_every_agent_surface() {
+    let t = T::on(
+        serve(Config {
+            agents: false,
+            ..test_cfg()
+        })
+        .await,
+    )
+    .await;
+    for p in ["/v1/agent/connect"] {
+        let r =
+            t.c.post(format!("{}{p}", t.base))
+                .json(&json!({}))
+                .send()
+                .await
+                .unwrap();
+        assert_eq!(r.status(), 404, "{p}");
+    }
+    let providers = json_of(
+        t.c.get(format!("{}/v1/providers", t.base))
+            .send()
+            .await
+            .unwrap(),
+    )
+    .await;
+    // Gemini no longer hangs on the agents switch: apps can use it (vendors plan V1)
+    assert!(providers
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|p| p["id"] == "gemini"));
+    assert_eq!(
+        t.set_key("gemini", "AIzaTEST-gemini-KEY1234")
+            .await
+            .status(),
+        201
+    );
+    // an app request says so
+    let tok = t.grant("openai", json!({"mode": "ask"})).await;
+    let r =
+        t.c.post(format!("{}/v1/openai/chat/completions", t.base))
+            .bearer_auth(&tok)
+            .header("X-Keyala-Wait", "0")
+            .json(&msg())
+            .send()
+            .await
+            .unwrap();
+    assert_eq!(r.status(), 202);
+    let id = t.pending().await;
+    let req = t.user_get(&format!("/v1/me/requests/{id}")).await;
+    assert_eq!(
+        (&req["grant_kind"], &req["client_label"]),
+        (&json!("app"), &Value::Null)
+    );
+    // an agent grant left from before the switch was turned off is refused
+    sqlx::query("UPDATE grants SET kind='agent'")
+        .execute(&t.state.db)
+        .await
+        .unwrap();
+    let r =
+        t.c.post(format!("{}/v1/openai/chat/completions", t.base))
+            .bearer_auth(&tok)
+            .json(&msg())
+            .send()
+            .await
+            .unwrap();
+    assert_eq!(r.status(), 403);
+    assert_eq!(error_type(r).await, "agents_disabled");
+}
+
+/// a server on `url`'s database (a restart of the same disposable DB) with the agents switch set as given
+fn cfg_on(url: &str, agents: bool) -> Config {
+    Config {
+        database_url: url.to_string(),
+        agents,
+        ..test_cfg()
+    }
+}
+
+async fn chat_id(t: &T, tok: &str) -> String {
+    let r =
+        t.c.post(format!("{}/v1/openai/chat/completions", t.base))
+            .bearer_auth(tok)
+            .header("X-Keyala-Wait", "0")
+            .header("Idempotency-Key", keyala_server::rand_b64(8))
+            .json(&msg())
+            .send()
+            .await
+            .unwrap();
+    assert_eq!(r.status(), 202);
+    json_of(r).await["request_id"].as_str().unwrap().to_string()
+}
+
+#[tokio::test]
+async fn agents_off_after_restart_blocks_approving_and_sending_agent_requests() {
+    let url = test_cfg().database_url;
+    let t = T::on(serve(cfg_on(&url, true)).await).await;
+    let tok = t.grant("openai", json!({"mode": "ask"})).await;
+    let pending = chat_id(&t, &tok).await; // submitted with ask while on: 202 pending
+    let queued_id = chat_id(&t, &tok).await;
+    let gid = t.user_get("/v1/me/grants").await[0]["id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    // pause upstream (file beside the db) so this server's sweeper cannot send the synthetic approved request
+    let pause = std::path::PathBuf::from(
+        url.trim_start_matches("sqlite://")
+            .split('?')
+            .next()
+            .unwrap(),
+    )
+    .with_file_name("PAUSE_UPSTREAM");
+    std::fs::write(&pause, "").unwrap();
+    sqlx_exec(&t, "UPDATE grants SET kind='agent', mode='budget', remaining_micro=500000, expires_at=9999999999").await;
+    sqlx_exec(&t, &format!("UPDATE requests SET status='approved', reserved_micro=5000, policy_gen=(SELECT policy_gen FROM grants WHERE id='{gid}') WHERE id='{queued_id}'")).await;
+
+    // the original server's pool is closed so its background tasks cannot race the restarted server for the row
+    t.state.db.close().await;
+    std::fs::remove_file(&pause).unwrap();
+    // restart with the switch off: startup resume runs inside build_state and must deny + refund, not send
+    let (base, c, state) = serve(cfg_on(&url, false)).await;
+    let t2 = T {
+        base,
+        c,
+        sess: t.sess.clone(),
+        state,
+    };
+    t2.wait_status(&queued_id, "denied").await;
+    let rem = || async {
+        sqlx::query_scalar::<_, i64>("SELECT remaining_micro FROM grants WHERE id=?")
+            .bind(&gid)
+            .fetch_one(&t2.state.db)
+            .await
+            .unwrap()
+    };
+    assert_eq!(rem().await, 505_000);
+    // the shared send path (sweeper, direct) stays shut and never refunds twice
+    send_request(t2.state.clone(), queued_id.clone()).await;
+    assert_eq!(rem().await, 505_000);
+
+    // the phone cannot approve the pending one while off, and it stays pending
+    let r = t2
+        .user_post(&format!("/v1/me/requests/{pending}/approve"), json!({}))
+        .await;
+    assert_eq!(r.status(), 403);
+    assert_eq!(error_type(r).await, "agents_disabled");
+    assert_eq!(
+        t2.user_get(&format!("/v1/me/requests/{pending}")).await["status"],
+        "pending"
+    );
+}
+
+#[tokio::test]
+async fn agents_off_keeps_app_requests_working_and_agents_on_still_sends() {
+    // off: an ordinary app request approves and completes
+    let t = T::on(
+        serve(Config {
+            agents: false,
+            ..test_cfg()
+        })
+        .await,
+    )
+    .await;
+    let tok = t.grant("openai", json!({"mode": "ask"})).await;
+    let id = chat_id(&t, &tok).await;
+    t.user_post(&format!("/v1/me/requests/{id}/approve"), json!({}))
+        .await;
+    t.wait_status(&id, "completed").await;
+    // on: an agent-kind grant's approved request is still sent
+    let t = T::new().await;
+    let tok = t.grant("openai", json!({"mode": "ask"})).await;
+    sqlx_exec(&t, "UPDATE grants SET kind='agent', expires_at=9999999999").await;
+    let id = chat_id(&t, &tok).await;
+    t.user_post(&format!("/v1/me/requests/{id}/approve"), json!({}))
+        .await;
+    t.wait_status(&id, "completed").await;
+}
+
+async fn vendor_call(t: &T, vendor: &str, tok: &str, body: Value) -> Response {
+    t.c.post(format!("{}/v1/{vendor}/chat/completions", t.base))
+        .bearer_auth(tok)
+        .header("X-Keyala-Wait", "5")
+        .json(&body)
+        .send()
+        .await
+        .unwrap()
+}
+
+#[tokio::test]
+async fn apps_reach_gemini_and_xai_at_their_fixed_hosts() {
+    let t = T::new().await;
+    // xAI documents no key prefix: any shape but another provider's
+    assert_eq!(t.set_key("xai", "sk-proj-not-xai0000").await.status(), 400);
+    assert_eq!(t.set_key("xai", "xai-TESTKEY00001234").await.status(), 201);
+    assert_eq!(
+        t.set_key("gemini", "AIzaTEST-gemini-KEY1234")
+            .await
+            .status(),
+        201
+    );
+    for (vendor, model, url) in [
+        ("xai", "grok-4.7", "https://api.x.ai/v1/chat/completions"),
+        (
+            "gemini",
+            "gemini-3.6-flash",
+            "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions",
+        ),
+    ] {
+        let tok = t.grant(vendor, json!({"mode": "trust"})).await;
+        let body = json!({"model": model, "messages": [{"role": "user", "content": "hi"}], "max_tokens": 50});
+        let r = vendor_call(&t, vendor, &tok, body).await;
+        assert_eq!(r.status(), 200, "{vendor}");
+        let v = json_of(r).await;
+        assert_eq!(v["mock_url"], url);
+        assert_eq!(v["usage"]["completion_tokens"], 12, "OpenAI shape");
+    }
+}
+
+#[tokio::test]
+async fn xai_refuses_options_that_change_the_price() {
+    let t = T::new().await;
+    assert_eq!(t.set_key("xai", "xai-TESTKEY00001234").await.status(), 201);
+    let tok = t.grant("xai", json!({"mode": "trust"})).await;
+    let base = json!({"model": "grok-4.20-0309-non-reasoning", "messages": [{"role": "user", "content": "hi"}], "max_tokens": 50});
+    for (k, v) in [
+        ("search_parameters", json!({"mode": "on"})),
+        ("service_tier", json!("priority")),
+        ("max_completion_tokens", json!(50)),
+        ("response_format", json!({"type": "json_object"})),
+        ("tools", json!([])),
+        ("reasoning_effort", json!("high")),
+        ("n", json!(1)),
+    ] {
+        let mut b = base.clone();
+        b[k] = v;
+        let r = vendor_call(&t, "xai", &tok, b).await;
+        assert_eq!(r.status(), 400, "{k}");
+        assert_eq!(error_type(r).await, "unsupported_option", "{k}");
+    }
+    let mut b = base.clone();
+    b["messages"][0]["name"] = json!("x");
+    assert_eq!(
+        error_type(vendor_call(&t, "xai", &tok, b).await).await,
+        "unsupported_option"
+    );
+    let mut b = base.clone();
+    b["model"] = json!("grok-4.20-multi-agent-0309");
+    assert_eq!(
+        error_type(vendor_call(&t, "xai", &tok, b).await).await,
+        "model_not_allowed"
+    );
+}
+
+#[tokio::test]
+async fn gated_models_stay_closed_to_apps_despite_the_price_override() {
+    // not mock mode, and the operator asserts prices: a gated model is still refused for an app grant
+    // built by hand: T::on would store an OpenAI key, which outside mock mode asks the real provider
+    let (base, c, state) = serve(Config {
+        vendor_mock: false,
+        prices_verified: true,
+        ..test_cfg()
+    })
+    .await;
+    let sess = json_of(
+        c.post(format!("{base}/v1/auth/dev"))
+            .json(&json!({"email": "a@b.co"}))
+            .send()
+            .await
+            .unwrap(),
+    )
+    .await["session_token"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let t = T {
+        base,
+        c,
+        sess,
+        state,
+    };
+    let uid: String = sqlx::query_scalar("SELECT id FROM users WHERE email='a@b.co'")
+        .fetch_one(&t.state.db)
+        .await
+        .unwrap();
+    let (ct, n) = keyala_server::encrypt(
+        &[7u8; 32],
+        &keyala_server::key_aad(&uid, "xai", "key_x"),
+        "xai-TESTKEY00001234",
+    );
+    sqlx::query("INSERT INTO keys (id,user_id,vendor,name,last4,ciphertext,nonce,created_at,updated_at,secret_updated_at) VALUES ('key_x',?,'xai','x','1234',?,?,'t','t','t')")
+        .bind(&uid).bind(ct).bind(n).execute(&t.state.db).await.unwrap();
+    let tok = t.grant("xai", json!({"mode": "trust"})).await;
+    let body = json!({"model": "grok-4.7", "messages": [{"role": "user", "content": "hi"}], "max_tokens": 50});
+    assert_eq!(
+        error_type(vendor_call(&t, "xai", &tok, body).await).await,
+        "model_not_allowed"
+    );
 }

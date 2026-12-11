@@ -5,6 +5,11 @@ const T = { en: {
   scanHelp: 'Open Keyala on your phone, scan this code and approve the sign-in.',
   scanExpired: 'That code expired. Getting a new one…', scanDenied: 'Sign-in was denied on the phone.',
   email: 'Email', password: 'Password', signIn: 'Sign in', pwHelp: 'Set a web password in the Keyala app (Settings) first.',
+  pwForgot: 'Forgot password?', pwForgotHelp: 'We can email a reset link to the address on your account. You can also sign in with your phone, or set a new password in the Keyala app (Settings).',
+  pwSend: 'Email me a reset link', pwUseScan: 'Scan with your phone',
+  pwSent: 'If this account has a web password and an email address we can reach, a link is on its way from support@keyala.io. It works once, for 30 minutes.',
+  resetTitle: 'Choose a new web password', resetNew: 'New password (12 to 200 characters)', resetSave: 'Save password',
+  resetDone: 'Password changed. Sign in with the new one: every web session was signed out.',
   signOut: 'Sign out', tabAccount: 'My account', tabApps: 'My apps',
   phoneNote: 'Approving calls and adding or changing keys happen in the Keyala app on your iPhone. Here you can look and revoke.',
   accountTitle: 'Your keys and receipts', appsTitle: 'Apps you build', keysNote: 'Only the last four characters are ever shown. Keys are encrypted at rest.',
@@ -38,7 +43,7 @@ const T = { en: {
   plazaConsent: 'I build this app, and Keyala may show its name and homepage publicly.', plazaSubmit: 'Submit for review',
   plazaListedWarn: 'This app is in Plaza. Changing its name or homepage takes it off Plaza until it is reviewed again. Allowed origins can change freely.',
   saveLeave: 'Save and leave Plaza',
-  plazaId: 'Your Plaza reviewer ID (add to KEYALA_PLAZA_REVIEWERS)', plazaTitle: 'Plaza review', plazaNone: 'Nothing here.', approve: 'Approve', reject: 'Reject', takeDown: 'Take down', openSite: 'Open site ↗',
+  stableId: 'Your stable ID (for KEYALA_OPERATORS or KEYALA_PLAZA_REVIEWERS)', plazaTitle: 'Plaza review', plazaNone: 'Nothing here.', approve: 'Approve', reject: 'Reject', takeDown: 'Take down', openSite: 'Open site ↗',
   plazaTabs: { pending: 'Pending', approved: 'Listed', rejected: 'Rejected' }, reload: 'Reload',
   plazaStale: 'This app changed since you loaded the list. Nothing was decided. Reload to review the new name or homepage.',
   plazaCheckTitle: 'Before approving, check', plazaCheck: ['The site opens and really uses Keyala', 'The name is not misleading or impersonating someone (look at the bold domain)', 'Nothing harmful, adult or scammy on the homepage'],
@@ -162,26 +167,36 @@ function stopPoll() { if (poll) { clearTimeout(poll.t); poll.dead = true; poll =
 
 async function start(notice) {
   stopPoll();
+  if (location.hash.startsWith('#reset=')) return resetForm(location.hash.slice(7));
   const g = ++gen;
   if (token) { try { await api('GET', '/v1/me'); if (g !== gen) return; return account(); } catch (e) { if (g !== gen) return; setToken(null); } }
   signedOut('scan', notice);
 }
 
-function signedOut(tab, notice) {
+function signedOut(tab, notice, ok) {
   stopPoll();
   const body = h('div', { class: 'card' });
-  show(h('header', {}, h('h1', {}, L.title)), notice ? h('p', { class: 'err' }, notice) : null,
+  show(h('header', {}, h('h1', {}, L.title)), notice ? h('p', { class: ok ? 'muted' : 'err' }, notice) : null,
     tabs([['scan', L.tabScan], ['pw', L.tabPw]], tab, k => signedOut(k)), body);
   tab === 'scan' ? scanTab(body) : pwTab(body);
 }
 
 function pwTab(body) {
-  const err = h('div', { class: 'err' });
+  const err = h('div', { class: 'err' }), sent = h('p', { class: 'muted', role: 'status' });
   const em = h('input', { type: 'email', autocomplete: 'username', required: true });
   const pw = h('input', { type: 'password', autocomplete: 'current-password', required: true });
   const btn = h('button', { class: 'primary', type: 'submit' }, L.signIn);
   const f = h('form', {}, h('label', {}, L.email, em), h('label', {}, L.password, pw), h('p', {}, btn), err,
-    h('p', { class: 'muted' }, L.pwHelp));
+    h('p', { class: 'muted' }, L.pwHelp),
+    h('details', {}, h('summary', {}, L.pwForgot), h('p', { class: 'muted' }, L.pwForgotHelp),
+      h('p', {}, h('button', { type: 'button', onclick: forgot }, L.pwSend), ' ',
+        h('button', { type: 'button', onclick: () => signedOut('scan') }, L.pwUseScan)), sent));
+  async function forgot(ev) {
+    if (!em.reportValidity()) return;
+    ev.target.disabled = true; sent.textContent = ''; err.textContent = '';
+    try { await api('POST', '/v1/auth/password/forgot', { email: em.value }, null); sent.textContent = L.pwSent; }
+    catch (e) { err.textContent = e.message; ev.target.disabled = false; }
+  }
   f.addEventListener('submit', async ev => {
     ev.preventDefault(); btn.disabled = true; err.textContent = '';
     try {
@@ -191,6 +206,22 @@ function pwTab(body) {
     } catch (e) { err.textContent = e.message; btn.disabled = false; }
   });
   body.replaceChildren(f);
+}
+
+// emailed link: /console#reset=<token> (a fragment, so the token never reaches server logs or Referer)
+function resetForm(tok) {
+  const err = h('div', { class: 'err' });
+  const pw = h('input', { type: 'password', autocomplete: 'new-password', minlength: 12, maxlength: 200, required: true });
+  const btn = h('button', { class: 'primary', type: 'submit' }, L.resetSave);
+  const f = h('form', { class: 'card' }, h('label', {}, L.resetNew, pw), h('p', {}, btn), err);
+  f.addEventListener('submit', async ev => {
+    ev.preventDefault(); btn.disabled = true; err.textContent = '';
+    try {
+      await api('POST', '/v1/auth/password/reset', { token: tok, password: pw.value }, null);
+      history.replaceState(null, '', location.pathname); setToken(null); signedOut('pw', L.resetDone, true);
+    } catch (e) { err.textContent = e.message; btn.disabled = false; }
+  });
+  show(h('header', {}, h('h1', {}, L.resetTitle)), f);
 }
 
 async function scanTab(body) {
@@ -223,10 +254,46 @@ async function account() {
   try { who = await api('GET', '/v1/me'); } catch (e) { return; }
   if (g !== gen || !token) return;
   const body = h('div');
-  show(h('header', {}, h('h1', {}, view === 'account' ? L.accountTitle : L.appsTitle), h('span', { class: 'muted' }, who.email),
+  if (view === 'ops' && !who.operator) view = 'account';
+  show(h('header', {}, h('h1', {}, view === 'account' ? L.accountTitle : view === 'ops' ? 'Ops' : L.appsTitle), h('span', { class: 'muted' }, who.email),
     h('button', { onclick: async () => { clearCouponKey(); try { await api('POST', '/v1/me/logout'); } catch (e) {} setToken(null); start(); } }, L.signOut)),
-    tabs([['account', L.tabAccount], ['apps', L.tabApps]], view, k => { view = k; account(); }), body);
-  view === 'account' ? accountView(body) : appsView(body, who);
+    tabs([['account', L.tabAccount], ['apps', L.tabApps], ...(who.operator ? [['ops', 'Ops']] : [])], view, k => { view = k; account(); }), body);
+  view === 'account' ? accountView(body) : view === 'ops' ? opsView(body) : appsView(body, who);
+}
+
+// Operators only (who.operator, KEYALA_OPERATORS): aggregate numbers, English only. Refreshes every 30 s while shown.
+async function opsView(body) {
+  const g = gen, box = h('div');
+  body.append(box);
+  const mb = b => b == null ? '—' : b >= 2 ** 30 ? (b / 2 ** 30).toFixed(1) + ' GB' : (b / 2 ** 20).toFixed(1) + ' MB';
+  const card = (title, rows) => h('div', { class: 'card' }, h('h3', {}, title),
+    rows.map(([k, v]) => h('div', { class: 'row' }, h('span', { class: 'muted' }, k), h('b', {}, String(v)))));
+  const byStatus = o => Object.entries(o).map(([k, n]) => k + ' ' + n).join(' · ') || '0';
+  async function load() {
+    let v;
+    try { v = await api('GET', '/v1/ops/stats'); } catch (e) { if (g === gen) box.replaceChildren(h('div', { class: 'err' }, e.message)); return; }
+    if (g !== gen) return;
+    const s = v.storage, cols = ['day', 'users', 'new_users', 'active_users', 'requests', 'completed', 'denied', 'expired', 'failed', 'uncertain', 'db_bytes'];
+    box.replaceChildren(
+      h('p', { class: 'muted' }, 'Updated ' + when(v.at) + ' · refreshes every 30 s · online = made a call in the last 5 minutes'),
+      h('div', { class: 'cols2' },
+        card('Now', [['Online (5 min)', v.online_5m], ['Active 24 h', v.active['24h']], ['Active 7 days', v.active['7d']]]),
+        card('Users', [['Total', v.users.total], ['New 24 h', v.users.new_24h], ['New 7 days', v.users.new_7d],
+          ['With iOS device', v.users.with_ios_device], ['With Android device', v.users.with_android_device]]),
+        card('Storage', [['Database', mb(s.db_bytes)], ['WAL', mb(s.wal_bytes)], ['Free on disk', mb(s.free_bytes)],
+          ['Refuse calls under', s.min_free_mb + ' MB'], ['Backups', s.backups + ' · ' + mb(s.backup_bytes)]]),
+        card('Requests', [['24 h', byStatus(v.requests['24h'])], ['7 days', byStatus(v.requests['7d'])]]),
+        card('Things', [['Apps', v.apps], ['Active grants', v.grants_active], ['Saved keys', v.keys],
+          ['Open coupon batches', v.coupons.batches_open], ['Claimed coupons', v.coupons.claimed]]),
+        card('Service', [['Version', v.service.version], ['Paused', v.service.paused], ['Plaza', v.service.plaza]])),
+      h('h2', {}, 'Daily (UTC, last 30)'),
+      v.daily.length ? h('div', { class: 'card', style: 'overflow-x:auto' }, h('table', { style: 'border-collapse:collapse;width:100%;font-variant-numeric:tabular-nums' },
+        h('tr', {}, cols.map(c => h('th', { style: 'text-align:right;padding:4px 8px' }, c.replace('_', ' ')))),
+        v.daily.map(d => h('tr', {}, cols.map(c => h('td', { style: 'text-align:right;padding:4px 8px' }, c === 'db_bytes' ? mb(d[c]) : d[c]))))))
+        : h('p', { class: 'muted' }, 'No finished day recorded yet: the first row appears after 00:00 UTC.'));
+  }
+  await load();
+  const t = setInterval(() => { if (g !== gen) clearInterval(t); else load(); }, 30000);
 }
 
 async function accountView(body) {
@@ -237,7 +304,7 @@ async function accountView(body) {
   try {
     const keys = await api('GET', '/v1/me/keys');
     keysBox.replaceChildren(...(keys.length ? keys.map(k => h('div', { class: 'row' },
-      h('div', {}, h('b', {}, k.vendor), ' …', k.last4), h('div', { class: 'muted' }, L.added + ' ' + when(k.created_at)))) : [h('span', { class: 'muted' }, L.noKeys)]));
+      h('div', {}, h('b', {}, k.name || k.vendor), ' ', k.vendor, ' …', k.last4), h('div', { class: 'muted' }, L.added + ' ' + when(k.created_at)))) : [h('span', { class: 'muted' }, L.noKeys)]));
     const loadGrants = async () => {
       const gs = await api('GET', '/v1/me/grants');
       grantsBox.replaceChildren(...(gs.length ? gs.map(g => h('div', { class: 'row' },
@@ -361,8 +428,8 @@ async function appsView(body, who) {
   const tips = h('div', { class: 'card tip' }, h('h3', {}, L.tipsTitle), h('ul', {}, L.tips.map(t => h('li', {}, t))));
   body.append(err, notice, h('h2', {}, L.myApps), list, h('div', { class: 'cols' }, create, h('div', { class: 'stack' }, claim, tips)), rep);
   if (who && who.plaza_reviewer) plazaReview(body);
-  if (who && who.plaza_review_id) body.append(h('details', { class: 'card' }, h('summary', {}, L.plazaId), h('p', {}, h('code', {}, who.plaza_review_id), ' ',
-    h('button', { onclick: ev => { navigator.clipboard.writeText(who.plaza_review_id).then(() => { ev.target.textContent = L.copied; }); } }, L.copy))));
+  if (who && who.stable_id) body.append(h('details', { class: 'card' }, h('summary', {}, L.stableId), h('p', {}, h('code', {}, who.stable_id), ' ',
+    h('button', { onclick: ev => { navigator.clipboard.writeText(who.stable_id).then(() => { ev.target.textContent = L.copied; }); } }, L.copy))));
   async function plaza(a) {
     err.textContent = '';
     if (!a.plaza || a.plaza === 'rejected') {

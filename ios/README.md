@@ -8,11 +8,18 @@ The four tabs are **Inbox**, **Apps**, **Keys**, and **Settings**. Inbox has Wai
 
 The request review sheet puts the requester and estimated cost first, followed by readable messages and expandable exact JSON. “This call only” is the default access. Optional device verification uses Face ID, Touch ID or the device passcode before sending an approval. **Swipe to allow** starts off and requires accepting a warning in Settings. It only permits once-only approval of an already-loaded request with an estimate of $0.05 or less; other rows open review. Estimates are not guaranteed final charges. Full swipe is disabled.
 
-**Keys → Paste from your computer** shows the current server’s `/add-key` setup address with a system Share action. Open it on a computer, choose a provider, scan the setup QR with this phone, check the server/provider and explicitly approve the computer. Paste the key on the computer. The phone waits for submission, shows the candidate’s last four characters and any saved key it will replace, then requires a separate Save/Replace action. Closing a setup never confirms it; rescan the same unexpired QR to resume. Explicit cancellation discards an owned candidate. The phone never downloads the full key. If setup started while connecting an app, **Continue connecting app** returns to that pairing after saving; a newer pairing or server change supersedes the old one, and Continue rechecks that the pairing is still pending. Recovering a saved enrollment after a lost response reloads key metadata before offering Continue.
+**Keys → Paste from your computer** shows the current server’s `/add-key` setup address with a system Share action. Open it on a computer, choose a provider, scan the setup QR with this phone, check the server/provider and explicitly approve the computer. Paste the key on the computer. The phone waits for submission, shows the candidate’s last four characters, then requires a separate Save action to add a new key. Closing a setup never confirms it; rescan the same unexpired QR to resume. Explicit cancellation discards an owned candidate. The phone never downloads the full key. If setup started while connecting an app, **Continue connecting app** returns to that pairing after saving; a newer pairing or server change supersedes the old one, and Continue rechecks that the pairing is still pending. Recovering a saved enrollment after a lost response reloads key metadata before offering Continue.
 
 Pasting a key directly on this phone remains a fallback: provider-specific format hints, official console links and a system Paste button. Universal Clipboard can transfer a copied key from a Mac. Saving failure keeps the entered key available to retry; leaving the page, switching providers, or changing accounts clears the field. Keys are never encoded in QR codes.
 
-**Keys → Connect OpenRouter** opens the system authentication session with a suggested $10 limit that can be changed on the consent page. This uses the user's OpenRouter account and credits. The backend owns PKCE and stores the key; the phone matches the completion URL to its flow, then reads the owner-authenticated flow status and key metadata before reporting success. Closing the authentication window cancels a still-pending server flow. An exchange already underway keeps its recorded outcome and is never automatically retried. OpenAI and Anthropic retain computer import or direct paste. A live OpenRouter consent/exchange still requires verification with a real account; the full native loop has been checked against the backend's no-spend mock.
+**Keys → Connect OpenRouter** opens the system authentication session with a suggested $10 limit that can be changed on the consent page. This uses the user's OpenRouter account and credits. The backend owns PKCE and stores the key; the phone matches the completion URL to its flow, then reads the owner-authenticated flow status and key metadata before reporting success. Closing the authentication window cancels a still-pending server flow. An exchange already underway keeps its recorded outcome and is never automatically retried. OpenAI and Anthropic retain computer import or direct paste. A live OpenRouter consent/exchange still requires verification with a real account; the full native loop has been checked against the backend's no-spend mock. A successful authorization adds a new named key; it does not replace another key or change existing app bindings. Completion is confirmed by the saved key ID, never by matching its last four characters.
+
+**Keys** is a wallet overview of known costs from requests sent through Keyala. Provider cards lead to keys grouped by project. Each key has its own ID, name, purpose, check result and check time; you can replace its secret without changing its ID, recheck it, or remove it. Pairing chooses the key explicitly when a provider has several. Removing a key stops future sends bound to it; other keys are not selected automatically. The full secret remains write-only.
+
+**Usage** provides 7-day, 30-day and six-month UTC views, daily selection and a table. A missing cost remains unknown; estimates are not added to known costs. These figures are calculated from reported token usage and Keyala’s price table, not provider invoices. Provider usage connections and system widgets are deferred.
+
+**Usage statements** lets you choose the period, scope and apps, preview the selected totals, and generate a required PDF with optional CSV. Statements are available in English, Japanese and Traditional Chinese, and are kept for 90 days. The server freezes the rows and labels; the phone checks downloaded file hashes before preview, sharing or saving. Statements contain no prompts or responses and are not receipts or tax invoices.
+
 
 ## Signing and device services
 
@@ -250,7 +257,9 @@ Open `keyala://coupon/<code>`, open the selected server’s HTTPS `/coupon/<code
 link, or use the Inbox scanner. The code field also accepts a case-sensitive
 `KC-` code. If signed out, sign in to continue reviewing the same coupon. Confirm
 the sponsor, model allowance, credit and claim deadline, then tap **Claim coupon**.
-**Apps → Coupons** lists claimed credit, expiration and status.
+**Apps → Coupons** lists claimed credit, expiration and status. Active credit uses leaf-green cards; expired, exhausted and revoked coupons use muted cards. The claim ticket highlights the sponsor, value and app-only restriction. Tap **Flip to see how it works** for the three usage rules; **Back to coupon details** restores the provider, models and claim deadline. The brief first-entry hint and 3D flip are disabled with Reduce Motion, and both faces remain accessible to VoiceOver without reading hidden content.
+
+The interface uses the system serif for the amount and supports English, Traditional Chinese and Japanese, including Dynamic Type. Recipient coupon JSON currently exposes remaining credit without its original value, so claimed cards show the remaining amount without a percentage or progress bar.
 
 The app sends a separate connection request. Review the sponsor and choose
 **Claim coupon and connect** or **Connect with coupon**. Keyala displays the
@@ -269,3 +278,156 @@ swiftc -module-cache-path /private/tmp/keyala-swift-modules \
   ios/Tests/CouponIntegrationChecks.swift -o /private/tmp/keyala-coupon-checks
 KEYALA_VENDOR_MOCK=1 /private/tmp/keyala-coupon-checks http://127.0.0.1:8096
 ```
+
+### Coupon UI regression checks
+
+Use fictional coupons on a disposable mock backend, never a live provider key.
+For English, Traditional Chinese and Japanese, open an unclaimed coupon, flip to
+its three usage rules, flip back, and claim it. Reopen the same link: it must show
+claimed credit with no second claim action. Repeat flipping with Reduce Motion
+on; the contents must switch without rotation or the entry hint. In VoiceOver,
+check that only the visible face is read and that the flip button can be activated.
+Check the largest accessibility text sizes, light and dark appearance, long app
+names, active and unavailable cards, signed-out recovery, claim failure/retry,
+and the empty list. All content and actions must remain reachable by scrolling.
+
+## KEYALA-28 local integration
+
+Use an isolated loopback backend with `KEYALA_DEV_LOGIN=1`, `KEYALA_VENDOR_MOCK=1`, Typst 0.15.1 and Noto CJK fonts. No real provider keys or paid calls are needed. The check creates fictional accounts/apps/keys, exercises two keys of one provider, explicit grant binding, rotation, UTC aggregates and filtered frozen statements, then removes the test account.
+
+```sh
+swiftc -module-cache-path /private/tmp/keyala-swift-modules \
+  ios/Keyala/Models.swift ios/Keyala/Networking.swift \
+  ios/Tests/KeyManagementIntegrationChecks.swift -o /private/tmp/keyala-key-management-checks
+/private/tmp/keyala-key-management-checks http://127.0.0.1:8128
+```
+
+Run from the repository root. Simulator builds and these checks do not establish physical-device acceptance, signing or TestFlight availability.
+
+## Provider usage connections and widgets
+
+In **Settings → Provider usage connections**, select a saved OpenRouter or
+ElevenLabs key, confirm consent, then tap **Sync provider usage**. Check the
+provider scope, source, sync time and unknown values in Settings and on the
+separate card under **Keys**. Disconnect removes the imported reading from
+Keyala. The provider key stays in **Keys**.
+
+Run the API check against a disposable loopback backend started with
+`KEYALA_DEV_LOGIN=1` and `KEYALA_VENDOR_MOCK=1`. It uses fictional keys for both
+providers and deletes its disposable account.
+
+```sh
+swiftc -module-cache-path /private/tmp/keyala-swift-modules \
+  ios/Keyala/Models.swift ios/Keyala/Networking.swift \
+  ios/Tests/UsageConnectionsIntegrationChecks.swift -o /private/tmp/keyala-usage-connections
+/private/tmp/keyala-usage-connections http://127.0.0.1:8142
+```
+
+The medium **Keyala spending** and small **Keyala Inbox** widgets read a
+snapshot from the App Group `group.app.sorevan.masterkey`. The app updates it
+from the Keyala server while in the foreground and clears it on sign-out or
+server change. The widget extension reads the snapshot and opens the corresponding
+tab when tapped. Run the KEYALA-28 integration binary above with its loopback
+URL followed by `--widget-only` to exercise the pending count and daily usage
+without creating statements.
+
+```sh
+swiftc -module-cache-path /private/tmp/keyala-swift-modules \
+  ios/Keyala/Widgets/WidgetSnapshot.swift ios/Tests/WidgetSnapshotChecks.swift \
+  -o /private/tmp/keyala-widget-checks
+/private/tmp/keyala-widget-checks
+xcodebuild -project ios/Keyala/Keyala.xcodeproj -scheme Keyala \
+  -sdk iphonesimulator -configuration Debug CODE_SIGNING_ALLOWED=NO build
+```
+
+Before a physical-device build, the signing owner must register the App Group
+in the Apple developer account and enable it for both `app.sorevan.masterkey`
+and `app.sorevan.masterkey.widgets`, then refresh their provisioning profiles.
+On a signed build, add both widgets to the Home Screen, open the app to refresh,
+and verify the amounts, pending count, timestamps and tap destinations. Sign out
+and check that each widget shows its empty state on its next system refresh.
+
+## R6 compact screens
+
+Expanded Keys and Apps actions show text labels beside their icons. Add provider
+uses a local fallback catalog: Gemini (Google), Grok (X), and ElevenLabs can be
+added to the watchlist as Coming soon placeholders, without enrolling a key.
+Existing stored keys remain available. Settings identifies OpenAI and Anthropic
+by their marks and keeps OpenRouter in the routing text.
+
+Horizontal swipes move between the four main tabs, with no wraparound. Page
+navigation is disabled in pushed screens, sheets, provider editing and expanded
+action menus. Inbox segmented controls and rows with swipe actions retain their
+own gestures; vertical scrolling remains independent.
+
+Keys shows a 30-UTC-day total and a locally ordered provider watchlist. A successful
+empty report displays zero; unavailable or unknown amounts display a dash.
+The info button explains partial costs. Providers with stored keys cannot be
+hidden. Drag the reorder handle, or use the accessible move actions; long-press a
+row to reveal removal controls for providers without keys.
+
+The floating add button opens key setup or statement history. Key setup offers
+only supported methods. Apps uses compact rows and floating QR/Coupon actions;
+its detail screen still has the full permission card and Change key. Settings
+keeps explanations behind info buttons and preserves the swipe approval warning.
+Successful actions announce a short toast; warnings remain readable in context.
+
+The UI state checks do not contact a provider:
+
+```sh
+swiftc -module-cache-path /private/tmp/keyala-swift-modules \
+  ios/Keyala/Models.swift ios/Keyala/Networking.swift ios/Keyala/R6Models.swift \
+  ios/Tests/R6PresentationChecks.swift -o /private/tmp/keyala-r6-checks
+/private/tmp/keyala-r6-checks
+```
+
+On Apple silicon with a booted iOS simulator, the notice regression check exercises
+the real AppStore without starting a session or contacting a server:
+
+```sh
+xcrun --sdk iphonesimulator swiftc \
+  -sdk "$(xcrun --sdk iphonesimulator --show-sdk-path)" \
+  -target arm64-apple-ios17.0-simulator \
+  ios/Keyala/Models.swift ios/Keyala/Networking.swift ios/Keyala/R6Models.swift \
+  ios/Keyala/Widgets/WidgetSnapshot.swift ios/Keyala/AppStore.swift \
+  ios/Tests/R6NoticeChecks.swift -o /private/tmp/keyala-r6-notices
+xcrun simctl spawn booted /private/tmp/keyala-r6-notices
+```
+
+Provider removal is available from each Keys row's ellipsis menu, its accessibility
+action, and the minus control in edit mode. Every removal requires typing the
+displayed provider name (case-insensitive, surrounding whitespace ignored). The
+confirmation lists stored keys and warns that deleting them breaks bindings until
+apps receive another key; history and statements remain. Empty entries only leave
+the local watchlist.
+
+Stored keys are removed sequentially through the existing key-delete API. The
+confirmed key ids are fixed, new ids require review, and partial failures leave the
+provider visible with an explanation. A fresh read verifies no keys remain before
+hiding it. Account changes cancel the operation. Calls already sending may finish.
+
+Run the store safety checks with the simulator app's source dependencies:
+```sh
+xcrun --sdk iphonesimulator swiftc \
+  -sdk "$(xcrun --sdk iphonesimulator --show-sdk-path)" \
+  -target arm64-apple-ios17.0-simulator \
+  -module-cache-path /private/tmp/keyala-swift-ios-modules \
+  ios/Keyala/Models.swift ios/Keyala/Networking.swift ios/Keyala/R6Models.swift \
+  ios/Keyala/Widgets/WidgetSnapshot.swift ios/Keyala/AppStore.swift \
+  ios/Tests/ProviderRemovalChecks.swift -o /private/tmp/keyala-provider-removal
+xcrun simctl spawn booted /private/tmp/keyala-provider-removal
+```
+
+
+## Usage display (KEYALA-34)
+
+Keys and usage screens share a device-local **Money / Usage** preference (Money by
+default). Money keeps the existing USD calculation; Usage shows reported input +
+output tokens and changes totals, daily rows, tables and charts together. Both
+token fields are required for a total: missing is “—”, and a reported zero remains
+zero. Incomplete reporting is labelled; input/output counts remain available.
+Provider observations retain their original USD/character units and timestamps.
+There is no money-to-token or credit conversion. Approval budgets, statement
+PDF/CSV and Widget snapshots keep their existing units. Each key’s detail links
+to usage scoped to that key. The R6 presentation checks above cover unit selection,
+unknown/zero/large values, partial reporting and local preference persistence.

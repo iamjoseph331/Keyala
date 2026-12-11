@@ -19,6 +19,7 @@ import com.google.firebase.messaging.RemoteMessage
 import io.keyala.android.BuildConfig
 import io.keyala.android.MainActivity
 import io.keyala.android.R
+import io.keyala.android.clearOrphanedStatementDownloads
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.tasks.await
@@ -30,6 +31,7 @@ object PushTokens {
 class KeyalaApplication : Application() {
     override fun onCreate() {
         super.onCreate()
+        clearOrphanedStatementDownloads(this)
         getSystemService(NotificationManager::class.java).createNotificationChannel(
             NotificationChannel("keyala_requests", getString(R.string.notifications), NotificationManager.IMPORTANCE_HIGH))
         if (listOf(BuildConfig.FIREBASE_APP_ID, BuildConfig.FIREBASE_API_KEY,

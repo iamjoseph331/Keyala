@@ -932,7 +932,7 @@ fn plain_address(e: &str) -> bool {
 /// (`users.notify_email`, written by sign-in; NULL for accounts that have not signed in since, so they fail closed).
 /// Dev-login accounts have no verified address and only count under the mock transport. Placeholders (`.invalid`)
 /// and anything that is not one plain address are refused. The client can never choose a recipient.
-async fn recipient(s: &AppState, owner: Option<&str>) -> Option<String> {
+pub(crate) async fn recipient(s: &AppState, owner: Option<&str>) -> Option<String> {
     let (email, notify, federated): (String, Option<String>, bool) = sqlx::query_as(
         "SELECT email, notify_email, apple_sub IS NOT NULL OR google_sub IS NOT NULL FROM users WHERE id=?",
     )
@@ -1125,7 +1125,7 @@ fn compose(kind: &str, code: &str, app: &str) -> (String, String) {
 
 /// The only outbound mail call: a fixed URL, bearer key from the environment, the stored message and its
 /// Idempotency-Key (the outbox id). Errors carry no URL, key, address or text.
-async fn send_resend(s: &AppState, key: &str, body: &Value) -> Result<u16, String> {
+pub(crate) async fn send_resend(s: &AppState, key: &str, body: &Value) -> Result<u16, String> {
     let Some(token) = &s.cfg.resend_api_key else {
         return Err("email not configured".into());
     };
@@ -1217,6 +1217,10 @@ pub async fn issuer_create(
         "coupon batches created",
     )?;
     vendor_ok(&b.vendor)?;
+    // coupons stay on the original three providers even as apps gain more (vendors plan §1)
+    if !matches!(b.vendor.as_str(), "openai" | "anthropic" | "openrouter") {
+        return Err(bad("coupons are for openai, anthropic or openrouter"));
+    }
     let per = micro(b.per_coupon_usd, "per_coupon_usd")?;
     let total = micro(b.total_usd, "total_usd")?;
     if total < per {
@@ -1256,7 +1260,7 @@ pub async fn issuer_create(
         )));
     }
     // same shape and liveness check as personal keys (admin keys refused, rejected keys refused)
-    let (key, _checked) = crate::routes::check_key(&s, &b.vendor, &b.api_key).await?;
+    let (key, _checked) = crate::keys::check_key(&s, &b.vendor, &b.api_key).await?;
     let id = new_id("cpb");
     let (ct, nonce) = encrypt(&s.cfg.master_key, &batch_key_aad(&id, &b.vendor), &key);
     let row = NewRow {
@@ -1267,7 +1271,7 @@ pub async fn issuer_create(
         models: serde_json::to_string(&models).unwrap_or_default(),
         key_ct: ct,
         key_nonce: nonce,
-        key_last4: crate::routes::last4(&key),
+        key_last4: crate::keys::last4(&key),
         per,
         total,
         days,

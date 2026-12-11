@@ -24,14 +24,18 @@ fn on(s: &AppState) -> R<()> {
         .ok_or_else(|| not_found("page"))
 }
 
-/// The stable identity a reviewer allowlist entry names: `google:<sub>`, `apple:<sub>`, or
-/// `password:<operator username>`. Read from what sign-in verified (provider columns, the operator
-/// account), never from an email, so it survives a fresh database. Dev-login accounts have none.
-/// `None` while Plaza is off.
+/// The reviewer identity, `None` while Plaza is off.
 pub async fn review_id(s: &AppState, uid: &str) -> R<Option<String>> {
     if !s.cfg.plaza_enabled {
         return Ok(None);
     }
+    stable_id(s, uid).await
+}
+
+/// The stable identity an allowlist entry (reviewers, operators) names: `google:<sub>`, `apple:<sub>`, or
+/// `password:<operator username>`. Read from what sign-in verified (provider columns, the operator
+/// account), never from an email, so it survives a fresh database. Dev-login accounts have none.
+pub async fn stable_id(s: &AppState, uid: &str) -> R<Option<String>> {
     let (email, apple, google): (String, Option<String>, Option<String>) =
         sqlx::query_as("SELECT email, apple_sub, google_sub FROM users WHERE id=?")
             .bind(uid)
