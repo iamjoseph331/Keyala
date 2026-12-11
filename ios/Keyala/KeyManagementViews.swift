@@ -15,6 +15,7 @@ struct VaultView: View {
     @EnvironmentObject private var store: AppStore
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @AppStorage(UsageDisplayMode.storageKey) private var usageMode: UsageDisplayMode = .money
     @AppStorage("providerWatchlist.v1") private var savedWatchlist = Data()
     @State private var showAdd = false
     @State private var showUsage = false
@@ -23,6 +24,9 @@ struct VaultView: View {
     @State private var addingProvider: Provider?
     @State private var computerSetupContext: Int?
     @State private var showProviders = false
+    @State private var removal: ProviderRemoval?
+    @State private var comingSoonProvider: Provider?
+    @State private var addedComingSoonProvider: Provider?
     @State private var showStatements = false
     @State private var showUsageExplanation = false
     @State private var editing = false
@@ -35,30 +39,39 @@ struct VaultView: View {
     }
     private var keyVendors: [String] { store.keys.filter { $0.status == "active" }.map { $0.provider.rawValue } }
     private var providers: [Provider] { watchlist.visible(keyVendors: keyVendors).map(Provider.init(rawValue:)) }
-    private var addable: [ProviderDefinition] {
-        store.providers.filter { $0.capabilities.contains("key_check") && !providers.contains($0.provider) }
+    private var addable: [Provider] {
+        let ids = Provider.allCases.map(\.rawValue)
+            + store.providers.filter { $0.capabilities.contains("key_check") }.map(\.id)
+            + ComingSoonProvider.ids
+        var seen = Set<String>()
+        return ids.filter { seen.insert($0).inserted && !providers.contains(Provider(rawValue: $0)) }
+            .map(Provider.init(rawValue:))
     }
 
     var body: some View {
         List {
             Section {
                 R6PageTitle(title: "Keys")
+                UsageModePicker()
                 InfoBanner(areas: [.keys, .developer])
             }.listRowBackground(Color.clear).listRowSeparator(.hidden)
             Section {
                 HStack(spacing: 10) {
                     Button { showUsage = true } label: {
                         VStack(alignment: .leading, spacing: 7) {
-                            Text(R6UsageAmount(walletUsage?.totals).micro.map(usageUSD) ?? "—")
+                            Text(usageText(walletUsage?.totals, mode: usageMode, emptyMoneyAsZero: true))
                                 .font(.largeTitle.bold()).monospacedDigit()
                                 .lineLimit(1).minimumScaleFactor(0.5)
                             Text(periodCaption).font(.subheadline)
+                            if usageMode == .usage && usageMode.isPartial(walletUsage?.totals) {
+                                Text("Reported usage only").font(.caption)
+                            }
                         }.frame(maxWidth: .infinity, alignment: .leading).padding(.vertical, 8)
                     }.buttonStyle(.borderless).foregroundStyle(.white)
-                    if R6UsageAmount(walletUsage?.totals).partial {
+                    if usageMode.isPartial(walletUsage?.totals) {
                         Button { showUsageExplanation = true } label: {
                             Image(systemName: "info.circle").frame(width: 44, height: 44)
-                        }.foregroundStyle(.white).accessibilityLabel("About partial costs")
+                        }.foregroundStyle(.white).accessibilityLabel(Text(LocalizedStringKey(usageMode == .money ? "About partial costs" : "Reported usage only")))
                     }
                     if walletLoading { ProgressView().tint(.white).accessibilityLabel("Loading usage") }
                     Button { showUsage = true } label: {
@@ -94,7 +107,7 @@ struct VaultView: View {
                 Button { showProviders = true } label: {
                     Label("Add provider", systemImage: "plus").frame(maxWidth: .infinity, minHeight: 44)
                 }.listRowBackground(KeyalaStyle.muted.opacity(0.15))
-                    .disabled(addable.isEmpty || store.demoMode)
+                    .buttonStyle(.borderless)
             }
             .listRowSeparator(.hidden)
             .listRowBackground(KeyalaStyle.panel)
@@ -105,9 +118,10 @@ struct VaultView: View {
         .toolbar {
             if editing { ToolbarItem(placement: .topBarTrailing) { Button("Done") { editing = false; wiggle = false } } }
         }
+        .modifier(R6PageSwipe(tab: 2, enabled: !editing))
         .modifier(R6FloatingMenu(actions: editing ? [] : [
-            R6Action(id: "statements", title: "Usage statements", systemImage: "doc.text") { showStatements = true },
-            R6Action(id: "key", title: "Add a key", systemImage: "key.badge.plus") { showAdd = true }
+            R6Action(id: "statements", title: "Usage statements", systemImage: "receipt") { showStatements = true },
+            R6Action(id: "key", title: "Add a key", systemImage: "key.horizontal") { showAdd = true }
         ]))
         .navigationDestination(isPresented: $showUsage) { KeyUsageView() }
         .navigationDestination(item: $selectedProvider) { ProviderKeysView(provider: $0) }
@@ -118,19 +132,59 @@ struct VaultView: View {
             R6KeySetupView(initialProvider: provider) { computerSetupContext = store.contextGeneration }
         }
         .sheet(isPresented: $showStatements) { NavigationStack { StatementHistoryView().toolbar { ToolbarItem(placement: .cancellationAction) { Button("Done") { showStatements = false } } } } }
-        .confirmationDialog("Add provider", isPresented: $showProviders, titleVisibility: .visible) {
-            ForEach(addable) { definition in
-                Button(definition.name) {
-                    var value = watchlist; value.add(definition.id); save(value)
-                }
+        .sheet(item: $removal) { selection in
+            ProviderRemovalView(selection: selection) {
+                guard selection.generation == store.contextGeneration else { return }
+                var value = watchlist
+                value.hide(selection.provider.rawValue, keyVendors: keyVendors)
+                save(value)
+                store.showSuccess("Provider removed.")
             }
-            Button("Cancel", role: .cancel) {}
+        }
+        .sheet(isPresented: $showProviders, onDismiss: {
+            comingSoonProvider = addedComingSoonProvider
+            addedComingSoonProvider = nil
+        }) {
+            NavigationStack {
+                List {
+                    ForEach(addable) { provider in
+                        Button {
+                            var value = watchlist; value.add(provider.rawValue); save(value)
+                            if ComingSoonProvider.contains(provider) { addedComingSoonProvider = provider }
+                            showProviders = false
+                        } label: {
+                            HStack(spacing: 12) {
+                                ProviderMark(provider: provider)
+                                Text(provider.title)
+                                Spacer()
+                                if ComingSoonProvider.contains(provider) {
+                                    Text("Coming soon").font(.caption).foregroundStyle(KeyalaStyle.muted)
+                                }
+                            }.frame(minHeight: 44).contentShape(Rectangle())
+                                .accessibilityElement(children: .combine)
+                        }.buttonStyle(.plain)
+                    }
+                    if addable.isEmpty { Text("All providers are already in your list.") }
+                }
+                .localizedNavigationTitle("Add provider").navigationBarTitleDisplayMode(.inline)
+                .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Done") { showProviders = false } } }
+            }
+        }
+        .alert("Coming soon", isPresented: Binding(
+            get: { comingSoonProvider != nil },
+            set: { if !$0 { comingSoonProvider = nil } }
+        )) {
+            Button("OK", role: .cancel) { comingSoonProvider = nil }
+        } message: {
+            Text("\(comingSoonProvider?.title ?? "") support is coming soon.")
         }
         .alert("Keyala usage", isPresented: $showUsageExplanation) {
             Button("OK", role: .cancel) {}
-        } message: { Text("Only known costs calculated by Keyala are included. Some requests have unknown costs. This is not a provider bill.") }
+        } message: { Text(LocalizedStringKey(usageMode == .money ? "Only known costs calculated by Keyala are included. Some requests have unknown costs. This is not a provider bill." : "Only reported usage is included. Missing token counts are left blank.")) }
         .onChange(of: store.contextGeneration) { _, _ in
             computerSetupContext = nil
+            removal = nil
+            comingSoonProvider = nil; addedComingSoonProvider = nil; showProviders = false
             showAdd = false; addingProvider = nil; selectedProvider = nil; showUsage = false; showStatements = false; walletUsage = nil; editing = false
         }
         .task(id: store.pendingKeyProvider) {
@@ -148,26 +202,40 @@ struct VaultView: View {
             || store.grants.contains { grant in
                 (grant.billingVendor ?? grant.provider) == provider && grant.needsKey(in: store.keys)
             }
-        let amount: R6UsageAmount = {
-            guard canProxy, let report = walletUsage else { return R6UsageAmount(nil) }
-            if let group = report.groups.first(where: { $0.id == provider.rawValue || $0.vendor == provider.rawValue }) { return R6UsageAmount(group.totals) }
-            return R6UsageAmount(UsageStats())
+        let amount: UsageStats? = {
+            guard canProxy, let report = walletUsage else { return nil }
+            if let group = report.groups.first(where: { $0.id == provider.rawValue || $0.vendor == provider.rawValue }) { return group.totals }
+            return UsageStats()
         }()
         return HStack(spacing: 10) {
-            if editing && keys.isEmpty {
+            if editing {
                 Button {
-                    var value = watchlist; value.hide(provider.rawValue, keyVendors: keyVendors); save(value)
+                    beginRemoval(provider)
                 } label: { Image(systemName: "minus.circle.fill").foregroundStyle(.red).frame(width: 44, height: 44) }
                     .accessibilityLabel(Text("Remove \(provider.title)"))
             }
             if keys.isEmpty {
-                Button { if !editing { addingProvider = provider } } label: {
+                Button {
+                    if !editing {
+                        if ComingSoonProvider.contains(provider) { comingSoonProvider = provider }
+                        else { addingProvider = provider }
+                    }
+                } label: {
                     providerLabel(provider, name: definition?.name ?? provider.title, count: keys.count, amount: amount, attention: needsAttention)
                 }.buttonStyle(.plain)
             } else {
                 Button { if !editing { selectedProvider = provider } } label: {
                     providerLabel(provider, name: definition?.name ?? provider.title, count: keys.count, amount: amount, attention: needsAttention)
                 }.buttonStyle(.plain)
+            }
+            if !editing {
+                Menu {
+                    Button("Remove provider", systemImage: "trash", role: .destructive) { beginRemoval(provider) }
+                } label: {
+                    Image(systemName: "ellipsis").frame(width: 44, height: 44)
+                }
+                .buttonStyle(.borderless)
+                .accessibilityLabel(Text("Actions for \(provider.title)"))
             }
         }
         .rotationEffect(.degrees(editing && !reduceMotion ? (wiggle ? 0.55 : -0.55) : 0))
@@ -178,13 +246,17 @@ struct VaultView: View {
         .accessibilityAction(named: Text("Move up")) { move(provider, by: -1) }
         .accessibilityAction(named: Text("Move down")) { move(provider, by: 1) }
         .accessibilityActions {
-            if keys.isEmpty {
-                Button("Remove provider") { var value = watchlist; value.hide(provider.rawValue, keyVendors: keyVendors); save(value) }
-            }
+            Button("Remove provider", role: .destructive) { beginRemoval(provider) }
         }
     }
 
-    private func providerLabel(_ provider: Provider, name: String, count: Int, amount: R6UsageAmount, attention: Bool) -> some View {
+    private func beginRemoval(_ provider: Provider) {
+        removal = ProviderRemoval(provider: provider,
+                                  keys: store.keys.filter { $0.provider == provider && $0.status == "active" },
+                                  generation: store.contextGeneration)
+    }
+
+    private func providerLabel(_ provider: Provider, name: String, count: Int, amount: UsageStats?, attention: Bool) -> some View {
         let layout = dynamicTypeSize.isAccessibilitySize
             ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8))
             : AnyLayout(HStackLayout(spacing: 12))
@@ -196,14 +268,19 @@ struct VaultView: View {
                     }
                 VStack(alignment: .leading, spacing: 3) {
                     Text(name).font(.headline).foregroundStyle(KeyalaStyle.cream)
-                    Group { if count == 1 { Text("1 key") } else { Text("\(count) keys") } }
+                    Group {
+                        if count == 0 && ComingSoonProvider.contains(provider) { Text("Coming soon") }
+                        else if count == 1 { Text("1 key") }
+                        else { Text("\(count) keys") }
+                    }
                         .font(.caption).foregroundStyle(KeyalaStyle.muted)
                 }
             }
             if !dynamicTypeSize.isAccessibilitySize { Spacer(minLength: 4) }
-            Text(amount.micro.map(usageUSD) ?? "—").font(.subheadline.weight(.semibold)).monospacedDigit()
+            Text(usageText(amount, mode: usageMode, emptyMoneyAsZero: true)).font(.subheadline.weight(.semibold)).monospacedDigit()
                 .foregroundStyle(KeyalaStyle.cream).fixedSize(horizontal: false, vertical: true)
-        }.frame(minHeight: 44)
+        }.frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+            .contentShape(Rectangle())
             .accessibilityElement(children: .combine)
             .accessibilityValue(attention ? Text("Needs attention") : Text(""))
     }
@@ -242,6 +319,80 @@ struct VaultView: View {
     }
 }
 
+private struct ProviderRemovalView: View {
+    let selection: ProviderRemoval
+    let onRemoved: () -> Void
+    @EnvironmentObject private var store: AppStore
+    @Environment(\.dismiss) private var dismiss
+    @State private var confirmation = ""
+    @State private var removing = false
+    @State private var failure: String?
+    @State private var removalTask: Task<Void, Never>?
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section {
+                    Text("Remove \(selection.provider.title)?").font(.headline)
+                    if selection.keys.isEmpty {
+                        Text("This removes the provider from your Keys list. You can add it again later.")
+                    } else {
+                        Text("This removes \(selection.keys.count) stored keys from Keyala. Apps using these keys will need a new key. Calls already sending may finish.")
+                            .foregroundStyle(KeyalaStyle.warning)
+                        Text("Your provider account is unchanged. Usage history and statements are kept.")
+                    }
+                }
+                if !selection.keys.isEmpty {
+                    Section("Keys to remove") {
+                        ForEach(selection.keys) { key in Text(key.selectionTitle) }
+                    }
+                }
+                Section {
+                    Text("Type \(selection.provider.title) to confirm.")
+                    TextField("Provider name", text: $confirmation)
+                        .textInputAutocapitalization(.never).autocorrectionDisabled()
+                        .disabled(removing)
+                        .accessibilityIdentifier("provider-removal-name")
+                    if let failure { Text(failure).foregroundStyle(KeyalaStyle.warning) }
+                    Button(role: .destructive, action: remove) {
+                        HStack {
+                            Text("Remove provider")
+                            if removing { ProgressView() }
+                        }.frame(minHeight: 44)
+                    }.disabled(!selection.confirms(confirmation) || removing)
+                }
+            }
+            .localizedNavigationTitle("Remove provider").navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Cancel") { dismiss() }.disabled(removing)
+                }
+            }
+            .interactiveDismissDisabled(removing)
+            .onChange(of: store.contextGeneration) { _, _ in dismiss() }
+            .onDisappear { removalTask?.cancel() }
+        }
+    }
+
+    private func remove() {
+        guard selection.confirms(confirmation), !removing else { return }
+        removing = true; failure = nil
+        removalTask = Task { @MainActor in
+            do {
+                try await store.removeProviderKeys(selection)
+                guard !Task.isCancelled, selection.generation == store.contextGeneration else { return }
+                onRemoved()
+                dismiss()
+            } catch {
+                guard !Task.isCancelled, selection.generation == store.contextGeneration else { return }
+                confirmation = ""
+                failure = localized("Removal stopped. Some keys may already have been removed. Close this screen to review the remaining keys.") + "\n" + error.localizedDescription
+            }
+            removing = false
+        }
+    }
+}
+
 private struct R6KeySetupView: View {
     let initialProvider: Provider
     let onComputer: () -> Void
@@ -255,6 +406,7 @@ private struct R6KeySetupView: View {
         return values.isEmpty ? Provider.allCases : values
     }
     private var methods: [KeySetupMethod] {
+        guard !ComingSoonProvider.contains(provider) else { return [] }
         let caps = store.providers.first { $0.provider == provider }?.capabilities
             ?? (Provider.allCases.contains(provider) ? ["proxy", "key_check"] + (provider == .openRouter ? ["oauth"] : []) : [])
         return KeySetupMethod.available(provider: provider, capabilities: caps)
@@ -276,6 +428,10 @@ private struct R6KeySetupView: View {
                             }.accessibilityAddTraits(provider == item ? .isSelected : [])
                         }
                     }
+                }
+                if ComingSoonProvider.contains(provider) {
+                    Text("\(provider.title) support is coming soon.")
+                        .foregroundStyle(KeyalaStyle.muted)
                 }
                 LazyVGrid(columns: [GridItem(.adaptive(minimum: 100))], spacing: 12) {
                     ForEach(methods, id: \.rawValue) { method in
@@ -523,6 +679,13 @@ private struct KeyDetailsView: View {
                         if let used = key.lastUsedViaKeyalaAt { LabeledContent("Last used in Keyala", value: used.asDate) }
                         Text("The full key cannot be viewed or exported.").font(.footnote).foregroundStyle(KeyalaStyle.muted)
                     }
+                    if store.providers.first(where: { $0.provider == key.provider })?.capabilities.contains("proxy") != false {
+                        Section {
+                            NavigationLink { KeyUsageView(provider: key.provider, keyID: key.id) } label: {
+                                Label("Keyala usage", systemImage: "chart.xyaxis.line")
+                            }
+                        }
+                    }
                     Section("Provider check") {
                         switch key.check?.result {
                         case "valid": Text("Verified at last check")
@@ -633,8 +796,33 @@ private func usageUSD(_ value: Int64) -> String {
     (Decimal(value) / 1_000_000).formatted(.currency(code: "USD").precision(.fractionLength(2...6)).locale(AppLanguage.selected.locale))
 }
 
+private struct UsageModePicker: View {
+    @AppStorage(UsageDisplayMode.storageKey) private var mode: UsageDisplayMode = .money
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    var body: some View {
+        if dynamicTypeSize.isAccessibilitySize { picker }
+        else { picker.pickerStyle(.segmented) }
+    }
+    private var picker: some View {
+        Picker("Usage display", selection: $mode) {
+            ForEach(UsageDisplayMode.allCases, id: \.self) { value in
+                Text(LocalizedStringKey(value.title)).tag(value)
+            }
+        }.frame(minHeight: 44).modifier(R6SwipeReservedArea())
+    }
+}
+
+private func usageText(_ stats: UsageStats?, mode: UsageDisplayMode, emptyMoneyAsZero: Bool = false) -> String {
+    let amount = mode.amount(stats) ?? (mode == .money && emptyMoneyAsZero ? R6UsageAmount(stats).micro : nil)
+    guard let amount else { return "—" }
+    if mode == .money { return usageUSD(amount) }
+    return String(format: localized("%@ tokens"), amount.formatted())
+}
+
 private struct KeyUsageView: View {
     var provider: Provider? = nil
+    var keyID: String? = nil
+    @AppStorage(UsageDisplayMode.storageKey) private var usageMode: UsageDisplayMode = .money
     @EnvironmentObject private var store: AppStore
     @Environment(\.dismiss) private var dismiss
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
@@ -652,16 +840,17 @@ private struct KeyUsageView: View {
     var body: some View {
         List {
             Section {
+                UsageModePicker()
                 if dynamicTypeSize.isAccessibilitySize { periodPicker }
                 else { periodPicker.pickerStyle(.segmented) }
-                Text("Usage calculated by Keyala in UTC. Provider bills may differ. Missing costs are left blank.")
+                Text(LocalizedStringKey(usageMode == .money ? "Usage calculated by Keyala in UTC. Provider bills may differ. Missing costs are left blank." : "Only reported usage is included. Missing token counts are left blank."))
                     .font(.footnote).foregroundStyle(KeyalaStyle.muted)
             }
             if !store.usageConnections.isEmpty {
                 Section("Provider usage observations") {
                     Text("Readings from providers are separate from Keyala’s calculated usage. Account readings can repeat across keys.")
                         .font(.footnote).foregroundStyle(KeyalaStyle.muted)
-                    ForEach(store.usageConnections.filter { provider == nil || $0.vendor == provider }) { connection in
+                    ForEach(store.usageConnections.filter { (provider == nil || $0.vendor == provider) && (keyID == nil || $0.keyID == keyID) }) { connection in
                         UsageObservation(connection: connection)
                     }
                 }
@@ -673,17 +862,20 @@ private struct KeyUsageView: View {
                 }
             } else if let report {
                 Section {
-                    if let amount = report.totals.costMicro {
-                        LabeledContent("Calculated usage", value: usageUSD(amount)).font(.headline)
+                    LabeledContent(LocalizedStringKey(usageMode.label), value: usageText(report.totals, mode: usageMode)).font(.headline)
+                    if usageMode.isPartial(report.totals) {
+                        Text(LocalizedStringKey(usageMode == .usage ? "Reported usage only" : "About partial costs"))
+                            .font(.footnote).foregroundStyle(KeyalaStyle.muted)
                     }
                     Toggle("Show usage table", isOn: $showTable)
-                    if !showTable && report.groups.contains(where: { $0.totals.costMicro != nil }) { chart(report) }
+                    if !showTable {
+                        if report.groups.contains(where: { usageMode.amount($0.totals) != nil }) { chart(report) }
+                        else { Text("No reported values for this unit.").foregroundStyle(KeyalaStyle.muted) }
+                    }
                     dayControls
-                    if provider != nil && report.unattributed.requests > 0 {
+                    if provider != nil && keyID == nil && report.unattributed.requests > 0 {
                         LabeledContent("Requests without a key recorded", value: report.unattributed.requests.formatted())
-                        if let unattributed = report.unattributed.costMicro {
-                            LabeledContent("Usage without a key recorded", value: usageUSD(unattributed))
-                        }
+                        LabeledContent("Usage without a key recorded", value: usageText(report.unattributed, mode: usageMode))
                     }
                 }
                 if let selectedDay {
@@ -720,8 +912,10 @@ private struct KeyUsageView: View {
         let point = group.series.first { $0.date == day }?.stats
         return VStack(alignment: .leading, spacing: 6) {
             Text(group.label).font(.headline)
-            if let amount = point?.costMicro { LabeledContent("Calculated usage", value: usageUSD(amount)) }
-            else { Text("No cost recorded").foregroundStyle(KeyalaStyle.muted) }
+            LabeledContent(LocalizedStringKey(usageMode.label), value: usageText(point, mode: usageMode))
+            if usageMode.isPartial(point) && usageMode == .usage {
+                Text("Reported usage only").font(.footnote).foregroundStyle(KeyalaStyle.muted)
+            }
             if let point {
                 LabeledContent("Requests", value: point.requests.formatted())
                 if point.unmetered > 0 {
@@ -783,11 +977,11 @@ private struct KeyUsageView: View {
                     AreaMark(
                         x: .value("UTC day", sample.date),
                         yStart: .value("Lower usage", sample.lower),
-                        yEnd: .value("Calculated usage", sample.upper),
+                        yEnd: .value(localized(usageMode.unit), sample.upper),
                         series: .value("Series", sample.run)
                     )
                     .foregroundStyle(by: .value("Group", sample.series))
-                    PointMark(x: .value("UTC day", sample.date), y: .value("Calculated usage", sample.upper))
+                    PointMark(x: .value("UTC day", sample.date), y: .value(localized(usageMode.unit), sample.upper))
                         .foregroundStyle(by: .value("Group", sample.series))
                         .symbolSize(8)
                 }
@@ -795,6 +989,7 @@ private struct KeyUsageView: View {
                     RuleMark(x: .value("UTC day", date)).foregroundStyle(KeyalaStyle.muted)
                 }
             }
+            .chartYAxisLabel(localized(usageMode.unit))
             .chartXScale(domain: start...max(end, start.addingTimeInterval(86_400)))
             .chartXAxis {
                 AxisMarks(values: .automatic(desiredCount: 4)) {
@@ -830,13 +1025,13 @@ private struct KeyUsageView: View {
         var samples: [ChartSample] = []
         var layers = report.groups.prefix(5).map { group in
             Dictionary(group.series.compactMap { point in
-                point.stats.costMicro.map { (point.date, Double($0) / 1_000_000) }
+                usageMode.chartValue(point.stats).map { (point.date, $0) }
             }, uniquingKeysWith: { first, _ in first })
         }
         if report.groups.count > 5 {
             var other: [String: Double] = [:]
             for point in report.groups.dropFirst(5).flatMap(\.series) {
-                if let amount = point.stats.costMicro { other[point.date, default: 0] += Double(amount) / 1_000_000 }
+                if let amount = usageMode.chartValue(point.stats) { other[point.date, default: 0] += amount }
             }
             layers.append(other)
         }
@@ -864,7 +1059,7 @@ private struct KeyUsageView: View {
         selectedDate = nil
         selectedDay = nil
         do {
-            let loaded = try await store.usage(from: dates.from, to: dates.to, provider: provider, groupBy: provider == nil ? "vendor" : "key")
+            let loaded = try await store.usage(from: dates.from, to: dates.to, provider: provider, groupBy: provider == nil ? "vendor" : "key", keyID: keyID)
             guard !Task.isCancelled, generation == store.contextGeneration else { return }
             selectedDay = loaded.series.last?.date
             report = loaded
@@ -1531,6 +1726,8 @@ private struct UsageObservation: View {
                 LabeledContent(snapshot.unit == .usd ? "Remaining key spending limit" : "Remaining characters",
                                value: amount(snapshot.remaining, unit: snapshot.unit))
                 if let reset = snapshot.resetAt { LabeledContent("Next reset", value: reset.asDate) }
+                Text("Shown in the provider’s unit. No conversion rate is available.")
+                    .font(.footnote).foregroundStyle(KeyalaStyle.muted)
             } else {
                 Text("No provider reading yet.").font(.footnote).foregroundStyle(KeyalaStyle.muted)
             }

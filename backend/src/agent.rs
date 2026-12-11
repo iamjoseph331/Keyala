@@ -18,8 +18,6 @@ const SUBMIT_WINDOW: u64 = 600;
 const MAX_INPUT_BYTES: usize = 32 * 1024;
 /// Per-call estimate ceiling, micro-USD. Normal calls stay far below it; it stops a mispriced model or setting.
 const MAX_COST_MICRO: i64 = 500_000;
-/// OpenAI chat-completions shape only, so one adapter speaks to all of them. Never OpenRouter-routed.
-const VENDORS: [&str; 3] = ["gemini", "openai", "openrouter"];
 
 pub fn trust_not_allowed() -> ApiError {
     api(
@@ -63,8 +61,12 @@ pub async fn connect(
         600,
         "agent connect codes",
     )?;
-    if !VENDORS.contains(&b.vendor.as_str()) {
-        return Err(bad("vendor must be gemini, openai or openrouter"));
+    // OpenAI chat-completions shape only, so one adapter speaks to all of them. Never OpenRouter-routed.
+    if !crate::keys::provider(&b.vendor).is_some_and(|p| p.agent) {
+        return Err(bad(format!(
+            "vendor must be {}",
+            crate::keys::id_list(|p| p.agent)
+        )));
     }
     let label = b.client_label.trim();
     if label.is_empty() || label.chars().count() > 60 || label.chars().any(char::is_control) {

@@ -108,6 +108,7 @@ internal fun staleSnapshot(syncedAt: String, now: Instant = Instant.now()): Bool
                 "usd" -> Hint(t(Text.ProviderCumulative))
                 "characters" -> Hint(t(Text.ProviderSubscription))
             }
+            Hint(t(Text.ProviderTokenConversion))
             listOf(Text.ProviderUsed to "used", Text.ProviderLimit to "limit", Text.ProviderRemaining to "remaining").forEach { (label, key) ->
                 Field(label, snapshotAmount(latest, key, locale) ?: t(Text.UnknownCost))
             }

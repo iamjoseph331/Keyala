@@ -4942,7 +4942,9 @@ async fn web_session_is_limited_and_expires() {
         200
     );
     assert_eq!(
-        call(&t, M::GET, "/v1/me", Some(&web), None).await.status(),
+        call(&t, M::GET, "/v1/me", Some(web.as_str()), None)
+            .await
+            .status(),
         401
     );
     assert_eq!(
@@ -5071,6 +5073,30 @@ async fn web_password_set_login_and_operator_account_unchanged() {
             .status(),
         403
     );
+    // resetting the password signs out web sessions (password or phone sign-in), not app sessions
+    let phone_web = web_via_phone(&t).await;
+    assert_eq!(
+        call(
+            &t,
+            M::PUT,
+            "/v1/me/password",
+            Some(&t.sess),
+            Some(json!({"password": "another-long-password"}))
+        )
+        .await
+        .status(),
+        200
+    );
+    for tok in [web, phone_web.as_str()] {
+        assert_eq!(
+            call(&t, M::GET, "/v1/me", Some(tok), None).await.status(),
+            401
+        );
+    }
+    assert_eq!(t.user_get("/v1/me").await["has_password"], true);
+    assert_eq!(login("pw@b.co", "a-very-long-password").await.status(), 401);
+    let web = json_of(login("pw@b.co", "another-long-password").await).await;
+    let web = web["session_token"].as_str().unwrap().to_string();
     // operator account: app-scoped session exactly as before
     let op = json_of(login("qa-user", "pw-long-random").await).await;
     assert_eq!(op["user"]["email"], "qa-user@password.invalid");
@@ -5095,7 +5121,131 @@ async fn web_password_set_login_and_operator_account_unchanged() {
             .status(),
         200
     );
-    assert_eq!(login("pw@b.co", "a-very-long-password").await.status(), 401);
+    assert_eq!(
+        login("pw@b.co", "another-long-password").await.status(),
+        401
+    );
+    assert_eq!(
+        call(&t, M::GET, "/v1/me", Some(web.as_str()), None)
+            .await
+            .status(),
+        401
+    );
+}
+
+#[tokio::test]
+async fn web_password_email_reset_link() {
+    let (base, c, state) = serve(Config {
+        email_mock: true,
+        ..test_cfg()
+    })
+    .await;
+    let t = T {
+        sess: dev_session(&c, &base, "Rs@b.co").await,
+        base,
+        c,
+        state,
+    };
+    let post = |path: &'static str, body: Value| call(&t, M::POST, path, None, Some(body));
+    let sent = || t.state.mail_mock.lock().unwrap().sent.clone();
+    let wait_mail = |n: usize| async move {
+        for _ in 0..100 {
+            if sent().len() >= n {
+                return;
+            }
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+        panic!("no reset mail");
+    };
+    // no password yet, unknown account: same answer, no mail
+    for e in ["rs@b.co", "nobody@b.co"] {
+        let r = json_of(post("/v1/auth/password/forgot", json!({"email": e})).await).await;
+        assert_eq!(r["sent"], true);
+    }
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    assert!(sent().is_empty());
+    call(
+        &t,
+        M::PUT,
+        "/v1/me/password",
+        Some(&t.sess),
+        Some(json!({"password": "first-long-password"})),
+    )
+    .await;
+    let web = json_of(
+        post(
+            "/v1/auth/password",
+            json!({"username": "rs@b.co", "password": "first-long-password"}),
+        )
+        .await,
+    )
+    .await;
+    let web = web["session_token"].as_str().unwrap().to_string();
+    // a second request replaces the first link
+    for _ in 0..2 {
+        assert_eq!(
+            post("/v1/auth/password/forgot", json!({"email": " RS@b.co "}))
+                .await
+                .status(),
+            200
+        );
+    }
+    wait_mail(2).await;
+    let mails = sent();
+    for m in &mails {
+        assert_eq!(m.body["from"], "Keyala <support@keyala.io>");
+        assert_eq!(m.body["to"][0], "rs@b.co");
+    }
+    let (old, tok) = (link_of(&mails[0].body), link_of(&mails[1].body));
+    let reset = |tok: String, pw: &'static str| {
+        post(
+            "/v1/auth/password/reset",
+            json!({"token": tok, "password": pw}),
+        )
+    };
+    let r = reset(old, "second-long-password").await;
+    assert_eq!(r.status(), 400);
+    assert_eq!(json_of(r).await["error"]["type"], "invalid_reset_link");
+    assert_eq!(reset(tok.clone(), "short").await.status(), 400);
+    assert_eq!(
+        reset(tok.clone(), "second-long-password").await.status(),
+        200
+    );
+    // once only; old password and web session gone, app session and new password work
+    assert_eq!(reset(tok, "third-long-password").await.status(), 400);
+    assert_eq!(
+        call(&t, M::GET, "/v1/me", Some(&web), None).await.status(),
+        401
+    );
+    assert_eq!(t.user_get("/v1/me").await["has_password"], true);
+    let login = |pw: &'static str| {
+        post(
+            "/v1/auth/password",
+            json!({"username": "rs@b.co", "password": pw}),
+        )
+    };
+    assert_eq!(login("first-long-password").await.status(), 401);
+    assert_eq!(login("second-long-password").await.status(), 200);
+    // an expired link does nothing
+    post("/v1/auth/password/forgot", json!({"email": "rs@b.co"})).await;
+    wait_mail(3).await;
+    let tok = link_of(&sent()[2].body);
+    sqlx::query("UPDATE users SET reset_expires_at='2000-01-01T00:00:00.000Z'")
+        .execute(&t.state.db)
+        .await
+        .unwrap();
+    assert_eq!(reset(tok, "fourth-long-password").await.status(), 400);
+}
+
+fn link_of(b: &Value) -> String {
+    let text = b["text"].as_str().unwrap();
+    text.split("#reset=")
+        .nth(1)
+        .unwrap()
+        .split_whitespace()
+        .next()
+        .unwrap()
+        .to_string()
 }
 
 #[tokio::test]
@@ -7866,8 +8016,16 @@ async fn providers_registry_lists_exactly_the_five_vendors() {
         .collect();
     assert_eq!(
         ids,
-        ["openai", "anthropic", "openrouter", "elevenlabs", "gemini"]
+        [
+            "openai",
+            "anthropic",
+            "openrouter",
+            "elevenlabs",
+            "gemini",
+            "xai"
+        ]
     );
+    assert_eq!(v[5]["capabilities"], json!(["proxy", "key_check"]));
     assert_eq!(v[4]["capabilities"], json!(["proxy", "key_check"]));
     assert!(v[2]["capabilities"]
         .as_array()
@@ -10761,7 +10919,7 @@ async fn agent_pairing_is_limited_and_really_expires() {
             .status(),
         201
     );
-    // apps cannot connect to Gemini; agents only to OpenAI-shaped vendors, and must name themselves
+    // apps may connect to Gemini too (vendors plan V1); agents only to OpenAI-shaped vendors, and must name themselves
     let app = json_of(
         t.c.post(format!("{}/v1/apps", t.base))
             .json(&json!({"name": "Demo"}))
@@ -10777,7 +10935,7 @@ async fn agent_pairing_is_limited_and_really_expires() {
             .send()
             .await
             .unwrap();
-    assert_eq!(r.status(), 400);
+    assert!(r.status().is_success(), "{}", r.status());
     for b in [
         json!({"vendor": "anthropic", "client_label": "x"}),
         json!({"vendor": "gemini", "client_label": " "}),
@@ -11096,7 +11254,7 @@ async fn agent_grants_ignore_the_prices_verified_override() {
         .bind(&uid).bind(ct).bind(n).execute(&t.state.db).await.unwrap();
     let (tok, _) = agent_pair(&t, "gemini").await;
     let r = agent_call(&t, &tok, Some("k"), gmsg()).await;
-    assert_eq!(error_type(r).await, "model_not_priced");
+    assert_eq!(error_type(r).await, "model_not_allowed"); // gated until G1
 }
 
 #[tokio::test]
@@ -11208,7 +11366,7 @@ async fn agents_off_by_default_hide_every_agent_surface() {
         .await,
     )
     .await;
-    for p in ["/v1/agent/connect", "/v1/gemini/chat/completions"] {
+    for p in ["/v1/agent/connect"] {
         let r =
             t.c.post(format!("{}{p}", t.base))
                 .json(&json!({}))
@@ -11224,16 +11382,17 @@ async fn agents_off_by_default_hide_every_agent_surface() {
             .unwrap(),
     )
     .await;
+    // Gemini no longer hangs on the agents switch: apps can use it (vendors plan V1)
     assert!(providers
         .as_array()
         .unwrap()
         .iter()
-        .all(|p| p["id"] != "gemini"));
+        .any(|p| p["id"] == "gemini"));
     assert_eq!(
         t.set_key("gemini", "AIzaTEST-gemini-KEY1234")
             .await
             .status(),
-        400
+        201
     );
     // an app request says so
     let tok = t.grant("openai", json!({"mode": "ask"})).await;
@@ -11374,4 +11533,125 @@ async fn agents_off_keeps_app_requests_working_and_agents_on_still_sends() {
     t.user_post(&format!("/v1/me/requests/{id}/approve"), json!({}))
         .await;
     t.wait_status(&id, "completed").await;
+}
+
+async fn vendor_call(t: &T, vendor: &str, tok: &str, body: Value) -> Response {
+    t.c.post(format!("{}/v1/{vendor}/chat/completions", t.base))
+        .bearer_auth(tok)
+        .header("X-Keyala-Wait", "5")
+        .json(&body)
+        .send()
+        .await
+        .unwrap()
+}
+
+#[tokio::test]
+async fn apps_reach_gemini_and_xai_at_their_fixed_hosts() {
+    let t = T::new().await;
+    // xAI documents no key prefix: any shape but another provider's
+    assert_eq!(t.set_key("xai", "sk-proj-not-xai0000").await.status(), 400);
+    assert_eq!(t.set_key("xai", "xai-TESTKEY00001234").await.status(), 201);
+    assert_eq!(
+        t.set_key("gemini", "AIzaTEST-gemini-KEY1234")
+            .await
+            .status(),
+        201
+    );
+    for (vendor, model, url) in [
+        ("xai", "grok-4.7", "https://api.x.ai/v1/chat/completions"),
+        (
+            "gemini",
+            "gemini-3.6-flash",
+            "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions",
+        ),
+    ] {
+        let tok = t.grant(vendor, json!({"mode": "trust"})).await;
+        let body = json!({"model": model, "messages": [{"role": "user", "content": "hi"}], "max_tokens": 50});
+        let r = vendor_call(&t, vendor, &tok, body).await;
+        assert_eq!(r.status(), 200, "{vendor}");
+        let v = json_of(r).await;
+        assert_eq!(v["mock_url"], url);
+        assert_eq!(v["usage"]["completion_tokens"], 12, "OpenAI shape");
+    }
+}
+
+#[tokio::test]
+async fn xai_refuses_options_that_change_the_price() {
+    let t = T::new().await;
+    assert_eq!(t.set_key("xai", "xai-TESTKEY00001234").await.status(), 201);
+    let tok = t.grant("xai", json!({"mode": "trust"})).await;
+    let base = json!({"model": "grok-4.20-0309-non-reasoning", "messages": [{"role": "user", "content": "hi"}], "max_tokens": 50});
+    for (k, v) in [
+        ("search_parameters", json!({"mode": "on"})),
+        ("service_tier", json!("priority")),
+        ("max_completion_tokens", json!(50)),
+        ("response_format", json!({"type": "json_object"})),
+        ("tools", json!([])),
+        ("reasoning_effort", json!("high")),
+        ("n", json!(1)),
+    ] {
+        let mut b = base.clone();
+        b[k] = v;
+        let r = vendor_call(&t, "xai", &tok, b).await;
+        assert_eq!(r.status(), 400, "{k}");
+        assert_eq!(error_type(r).await, "unsupported_option", "{k}");
+    }
+    let mut b = base.clone();
+    b["messages"][0]["name"] = json!("x");
+    assert_eq!(
+        error_type(vendor_call(&t, "xai", &tok, b).await).await,
+        "unsupported_option"
+    );
+    let mut b = base.clone();
+    b["model"] = json!("grok-4.20-multi-agent-0309");
+    assert_eq!(
+        error_type(vendor_call(&t, "xai", &tok, b).await).await,
+        "model_not_allowed"
+    );
+}
+
+#[tokio::test]
+async fn gated_models_stay_closed_to_apps_despite_the_price_override() {
+    // not mock mode, and the operator asserts prices: a gated model is still refused for an app grant
+    // built by hand: T::on would store an OpenAI key, which outside mock mode asks the real provider
+    let (base, c, state) = serve(Config {
+        vendor_mock: false,
+        prices_verified: true,
+        ..test_cfg()
+    })
+    .await;
+    let sess = json_of(
+        c.post(format!("{base}/v1/auth/dev"))
+            .json(&json!({"email": "a@b.co"}))
+            .send()
+            .await
+            .unwrap(),
+    )
+    .await["session_token"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let t = T {
+        base,
+        c,
+        sess,
+        state,
+    };
+    let uid: String = sqlx::query_scalar("SELECT id FROM users WHERE email='a@b.co'")
+        .fetch_one(&t.state.db)
+        .await
+        .unwrap();
+    let (ct, n) = keyala_server::encrypt(
+        &[7u8; 32],
+        &keyala_server::key_aad(&uid, "xai", "key_x"),
+        "xai-TESTKEY00001234",
+    );
+    sqlx::query("INSERT INTO keys (id,user_id,vendor,name,last4,ciphertext,nonce,created_at,updated_at,secret_updated_at) VALUES ('key_x',?,'xai','x','1234',?,?,'t','t','t')")
+        .bind(&uid).bind(ct).bind(n).execute(&t.state.db).await.unwrap();
+    let tok = t.grant("xai", json!({"mode": "trust"})).await;
+    let body = json!({"model": "grok-4.7", "messages": [{"role": "user", "content": "hi"}], "max_tokens": 50});
+    assert_eq!(
+        error_type(vendor_call(&t, "xai", &tok, body).await).await,
+        "model_not_allowed"
+    );
 }

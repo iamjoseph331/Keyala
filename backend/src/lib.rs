@@ -476,7 +476,6 @@ pub fn router(state: AppState) -> Router {
     let mut developer = Router::new();
     if state.cfg.agents {
         developer = developer
-            .route("/v1/gemini/chat/completions", post(proxy::gemini))
             .route("/v1/agent/connect", post(agent::connect))
             .route("/v1/agent/grant", get(agent::grant_info))
             .route("/v1/agent/requests", get(agent::find_request));
@@ -488,6 +487,8 @@ pub fn router(state: AppState) -> Router {
         .route("/v1/anthropic/messages", post(proxy::anthropic))
         .route("/v1/anthropic/v1/messages", post(proxy::anthropic)) // official SDK: base_url + /v1/messages
         .route("/v1/openrouter/chat/completions", post(proxy::openrouter))
+        .route("/v1/gemini/chat/completions", post(proxy::gemini))
+        .route("/v1/xai/chat/completions", post(proxy::xai))
         .route("/v1/requests/{id}", get(proxy::poll_request))
         .route("/v1/apps", post(create_app))
         .route("/v1/app", get(get_app))
@@ -551,6 +552,8 @@ pub fn router(state: AppState) -> Router {
             axum::routing::delete(passkey::remove),
         )
         .route("/v1/auth/password", post(password_login))
+        .route("/v1/auth/password/forgot", post(console::password_forgot))
+        .route("/v1/auth/password/reset", post(console::password_reset))
         .route("/v1/me", get(console::me))
         .route(
             "/v1/me/password",

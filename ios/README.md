@@ -349,6 +349,17 @@ and check that each widget shows its empty state on its next system refresh.
 
 ## R6 compact screens
 
+Expanded Keys and Apps actions show text labels beside their icons. Add provider
+uses a local fallback catalog: Gemini (Google), Grok (X), and ElevenLabs can be
+added to the watchlist as Coming soon placeholders, without enrolling a key.
+Existing stored keys remain available. Settings identifies OpenAI and Anthropic
+by their marks and keeps OpenRouter in the routing text.
+
+Horizontal swipes move between the four main tabs, with no wraparound. Page
+navigation is disabled in pushed screens, sheets, provider editing and expanded
+action menus. Inbox segmented controls and rows with swipe actions retain their
+own gestures; vertical scrolling remains independent.
+
 Keys shows a 30-UTC-day total and a locally ordered provider watchlist. A successful
 empty report displays zero; unavailable or unknown amounts display a dash.
 The info button explains partial costs. Providers with stored keys cannot be
@@ -382,3 +393,41 @@ xcrun --sdk iphonesimulator swiftc \
   ios/Tests/R6NoticeChecks.swift -o /private/tmp/keyala-r6-notices
 xcrun simctl spawn booted /private/tmp/keyala-r6-notices
 ```
+
+Provider removal is available from each Keys row's ellipsis menu, its accessibility
+action, and the minus control in edit mode. Every removal requires typing the
+displayed provider name (case-insensitive, surrounding whitespace ignored). The
+confirmation lists stored keys and warns that deleting them breaks bindings until
+apps receive another key; history and statements remain. Empty entries only leave
+the local watchlist.
+
+Stored keys are removed sequentially through the existing key-delete API. The
+confirmed key ids are fixed, new ids require review, and partial failures leave the
+provider visible with an explanation. A fresh read verifies no keys remain before
+hiding it. Account changes cancel the operation. Calls already sending may finish.
+
+Run the store safety checks with the simulator app's source dependencies:
+```sh
+xcrun --sdk iphonesimulator swiftc \
+  -sdk "$(xcrun --sdk iphonesimulator --show-sdk-path)" \
+  -target arm64-apple-ios17.0-simulator \
+  -module-cache-path /private/tmp/keyala-swift-ios-modules \
+  ios/Keyala/Models.swift ios/Keyala/Networking.swift ios/Keyala/R6Models.swift \
+  ios/Keyala/Widgets/WidgetSnapshot.swift ios/Keyala/AppStore.swift \
+  ios/Tests/ProviderRemovalChecks.swift -o /private/tmp/keyala-provider-removal
+xcrun simctl spawn booted /private/tmp/keyala-provider-removal
+```
+
+
+## Usage display (KEYALA-34)
+
+Keys and usage screens share a device-local **Money / Usage** preference (Money by
+default). Money keeps the existing USD calculation; Usage shows reported input +
+output tokens and changes totals, daily rows, tables and charts together. Both
+token fields are required for a total: missing is “—”, and a reported zero remains
+zero. Incomplete reporting is labelled; input/output counts remain available.
+Provider observations retain their original USD/character units and timestamps.
+There is no money-to-token or credit conversion. Approval budgets, statement
+PDF/CSV and Widget snapshots keep their existing units. Each key’s detail links
+to usage scoped to that key. The R6 presentation checks above cover unit selection,
+unknown/zero/large values, partial reporting and local preference persistence.

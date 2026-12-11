@@ -5,6 +5,11 @@ const T = { en: {
   scanHelp: 'Open Keyala on your phone, scan this code and approve the sign-in.',
   scanExpired: 'That code expired. Getting a new one…', scanDenied: 'Sign-in was denied on the phone.',
   email: 'Email', password: 'Password', signIn: 'Sign in', pwHelp: 'Set a web password in the Keyala app (Settings) first.',
+  pwForgot: 'Forgot password?', pwForgotHelp: 'We can email a reset link to the address on your account. You can also sign in with your phone, or set a new password in the Keyala app (Settings).',
+  pwSend: 'Email me a reset link', pwUseScan: 'Scan with your phone',
+  pwSent: 'If this account has a web password and an email address we can reach, a link is on its way from support@keyala.io. It works once, for 30 minutes.',
+  resetTitle: 'Choose a new web password', resetNew: 'New password (12 to 200 characters)', resetSave: 'Save password',
+  resetDone: 'Password changed. Sign in with the new one: every web session was signed out.',
   signOut: 'Sign out', tabAccount: 'My account', tabApps: 'My apps',
   phoneNote: 'Approving calls and adding or changing keys happen in the Keyala app on your iPhone. Here you can look and revoke.',
   accountTitle: 'Your keys and receipts', appsTitle: 'Apps you build', keysNote: 'Only the last four characters are ever shown. Keys are encrypted at rest.',
@@ -162,26 +167,36 @@ function stopPoll() { if (poll) { clearTimeout(poll.t); poll.dead = true; poll =
 
 async function start(notice) {
   stopPoll();
+  if (location.hash.startsWith('#reset=')) return resetForm(location.hash.slice(7));
   const g = ++gen;
   if (token) { try { await api('GET', '/v1/me'); if (g !== gen) return; return account(); } catch (e) { if (g !== gen) return; setToken(null); } }
   signedOut('scan', notice);
 }
 
-function signedOut(tab, notice) {
+function signedOut(tab, notice, ok) {
   stopPoll();
   const body = h('div', { class: 'card' });
-  show(h('header', {}, h('h1', {}, L.title)), notice ? h('p', { class: 'err' }, notice) : null,
+  show(h('header', {}, h('h1', {}, L.title)), notice ? h('p', { class: ok ? 'muted' : 'err' }, notice) : null,
     tabs([['scan', L.tabScan], ['pw', L.tabPw]], tab, k => signedOut(k)), body);
   tab === 'scan' ? scanTab(body) : pwTab(body);
 }
 
 function pwTab(body) {
-  const err = h('div', { class: 'err' });
+  const err = h('div', { class: 'err' }), sent = h('p', { class: 'muted', role: 'status' });
   const em = h('input', { type: 'email', autocomplete: 'username', required: true });
   const pw = h('input', { type: 'password', autocomplete: 'current-password', required: true });
   const btn = h('button', { class: 'primary', type: 'submit' }, L.signIn);
   const f = h('form', {}, h('label', {}, L.email, em), h('label', {}, L.password, pw), h('p', {}, btn), err,
-    h('p', { class: 'muted' }, L.pwHelp));
+    h('p', { class: 'muted' }, L.pwHelp),
+    h('details', {}, h('summary', {}, L.pwForgot), h('p', { class: 'muted' }, L.pwForgotHelp),
+      h('p', {}, h('button', { type: 'button', onclick: forgot }, L.pwSend), ' ',
+        h('button', { type: 'button', onclick: () => signedOut('scan') }, L.pwUseScan)), sent));
+  async function forgot(ev) {
+    if (!em.reportValidity()) return;
+    ev.target.disabled = true; sent.textContent = ''; err.textContent = '';
+    try { await api('POST', '/v1/auth/password/forgot', { email: em.value }, null); sent.textContent = L.pwSent; }
+    catch (e) { err.textContent = e.message; ev.target.disabled = false; }
+  }
   f.addEventListener('submit', async ev => {
     ev.preventDefault(); btn.disabled = true; err.textContent = '';
     try {
@@ -191,6 +206,22 @@ function pwTab(body) {
     } catch (e) { err.textContent = e.message; btn.disabled = false; }
   });
   body.replaceChildren(f);
+}
+
+// emailed link: /console#reset=<token> (a fragment, so the token never reaches server logs or Referer)
+function resetForm(tok) {
+  const err = h('div', { class: 'err' });
+  const pw = h('input', { type: 'password', autocomplete: 'new-password', minlength: 12, maxlength: 200, required: true });
+  const btn = h('button', { class: 'primary', type: 'submit' }, L.resetSave);
+  const f = h('form', { class: 'card' }, h('label', {}, L.resetNew, pw), h('p', {}, btn), err);
+  f.addEventListener('submit', async ev => {
+    ev.preventDefault(); btn.disabled = true; err.textContent = '';
+    try {
+      await api('POST', '/v1/auth/password/reset', { token: tok, password: pw.value }, null);
+      history.replaceState(null, '', location.pathname); setToken(null); signedOut('pw', L.resetDone, true);
+    } catch (e) { err.textContent = e.message; btn.disabled = false; }
+  });
+  show(h('header', {}, h('h1', {}, L.resetTitle)), f);
 }
 
 async function scanTab(body) {

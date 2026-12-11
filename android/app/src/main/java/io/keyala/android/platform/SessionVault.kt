@@ -4,6 +4,7 @@ import android.content.Context
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import android.util.AtomicFile
+import androidx.core.content.edit
 import io.keyala.android.BuildConfig
 import io.keyala.android.StoredSession
 import kotlinx.serialization.encodeToString
@@ -27,6 +28,9 @@ class SessionVault(context: Context) {
     var requireDeviceAuth: Boolean
         get() = preferences.getBoolean("device_auth", false)
         set(value) { preferences.edit().putBoolean("device_auth", value).apply() }
+    var showWalletTokens: Boolean
+        get() = preferences.getBoolean("wallet_tokens", false)
+        set(value) { preferences.edit { putBoolean("wallet_tokens", value) } }
 
     private fun file(origin: String) = AtomicFile(File(directory,
         MessageDigest.getInstance("SHA-256").digest(origin.toByteArray()).joinToString("") { "%02x".format(it) }))

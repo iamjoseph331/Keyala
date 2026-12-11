@@ -3,6 +3,7 @@ package io.keyala.android
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -31,6 +32,7 @@ internal data class WalletScope(val type: String, val id: String? = null, val ve
     val connections by vm.usageConnections.collectAsStateWithLifecycle()
     val oauth by vm.oauth.collectAsStateWithLifecycle()
     val busy by vm.busy.collectAsStateWithLifecycle()
+    val metric by vm.walletMetric.collectAsStateWithLifecycle()
     var vendor by remember { mutableStateOf<String?>(null) }
     var project by remember { mutableStateOf<String?>(null) }
     var keyId by remember { mutableStateOf<String?>(null) }
@@ -64,6 +66,20 @@ internal data class WalletScope(val type: String, val id: String? = null, val ve
     if (statements) {
         StatementScreen(vm, scope)
         return
+    }
+    val usageOnly = providers.find { it.text("id") == vendor }?.let {
+        it.hasCapability("usage_connection") && !it.hasCapability("proxy")
+    } == true
+    if (!usageOnly) Receipt {
+        Text(t(Text.WalletDisplay), style = MaterialTheme.typography.titleSmall)
+        Row(Modifier.selectableGroup(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Box(Modifier.weight(1f)) {
+                Choice(t(Text.WalletMoney), metric == WalletMetric.Money) { vm.setWalletMetric(WalletMetric.Money) }
+            }
+            Box(Modifier.weight(1f)) {
+                Choice(t(Text.WalletTokens), metric == WalletMetric.Usage) { vm.setWalletMetric(WalletMetric.Usage) }
+            }
+        }
     }
     when {
         selected != null -> Receipt {
@@ -103,7 +119,7 @@ internal data class WalletScope(val type: String, val id: String? = null, val ve
         else -> {
             Hint(t(Text.KeyPrivacy))
             usageSummary?.let { summary -> Receipt {
-                Field(Text.KnownCost, summary.obj("totals").cost()?.let { money(JsonPrimitive(it)) } ?: t(Text.UnknownCost))
+                WalletMetricFields(metric, summary.obj("totals"))
                 Hint(t(Text.UsageSource))
             } }
             val attention = keys.filter {
@@ -124,7 +140,7 @@ internal data class WalletScope(val type: String, val id: String? = null, val ve
                     Field(Text.Keys, keys.count { it.text("vendor") == id }.toString())
                     usageSummary?.let { summary ->
                         val provider = summary["groups"]?.objects()?.find { it.text("id") == id }
-                        Field(Text.KnownCost, provider?.obj("totals")?.cost()?.let { money(JsonPrimitive(it)) } ?: t(Text.UnknownCost))
+                        WalletMetricFields(metric, provider?.obj("totals") ?: buildJsonObject {})
                     }
                     TextButton(onClick = { vendor = id }) { Text(t(Text.Review)) }
                 }
@@ -142,12 +158,9 @@ internal data class WalletScope(val type: String, val id: String? = null, val ve
             if (flow.text("status") in listOf("", "pending")) TextButton(onClick = vm::cancelOAuth) { Text(t(Text.Cancel)) }
         } }
     }
-    val usageOnly = providers.find { it.text("id") == vendor }?.let {
-        it.hasCapability("usage_connection") && !it.hasCapability("proxy")
-    } == true
     if (!usageOnly) {
         Action(Text.Statements) { statements = true }
-        UsagePanel(vm, scope, reload, refresh) { usageSummary = it }
+        UsagePanel(vm, scope, metric, reload, refresh) { usageSummary = it }
     }
     val snapshots = connections.filter { connection -> keys.any { it.text("id") == connection.text("key_id") } }.filter {
         when (scope.type) {

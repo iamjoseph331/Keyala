@@ -9,7 +9,7 @@ struct Provider: RawRepresentable, Codable, CaseIterable, Identifiable, Hashable
     static let gemini = Provider(rawValue: "gemini")
     static let allCases: [Provider] = [.openAI, .anthropic, .openRouter]
     var id: String { rawValue }
-    var title: String { ["openai": "OpenAI", "anthropic": "Anthropic", "openrouter": "OpenRouter", "elevenlabs": "ElevenLabs", "gemini": "Google Gemini"][rawValue] ?? rawValue }
+    var title: String { ["openai": "OpenAI", "anthropic": "Anthropic", "openrouter": "OpenRouter", "elevenlabs": "ElevenLabs", "gemini": "Gemini (Google)", "grok": "Grok (X)"][rawValue] ?? rawValue }
     var keyPlaceholder: String { ["openai": "sk-...", "anthropic": "sk-ant-...", "openrouter": "sk-or-v1-..."][rawValue] ?? "API key" }
     var keysURL: URL { URL(string: ["openai": "https://platform.openai.com/api-keys", "anthropic": "https://platform.claude.com/settings/keys", "openrouter": "https://openrouter.ai/settings/keys"][rawValue] ?? "https://keyala.io/docs/")! }
     init(from decoder: Decoder) throws { rawValue = try decoder.singleValueContainer().decode(String.self) }

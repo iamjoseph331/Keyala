@@ -28,6 +28,47 @@ import Foundation
         usage.costMicro = 12_300
         precondition(R6UsageAmount(usage).micro == 12_300)
 
+        // KEYALA-34: the displayed number and chart use the same reported values.
+        precondition(UsageDisplayMode.money.amount(nil) == nil)
+        precondition(UsageDisplayMode.usage.amount(nil) == nil)
+        precondition(UsageDisplayMode.usage.amount(UsageStats()) == nil)
+        usage.inputTokens = 100; usage.outputTokens = 50
+        precondition(UsageDisplayMode.usage.amount(usage) == 150)
+        precondition(UsageDisplayMode.usage.chartValue(usage) == 150)
+        precondition(UsageDisplayMode.money.chartValue(usage) == 0.0123)
+        precondition(UsageDisplayMode.usage.isPartial(usage))
+        usage.unmetered = 0; usage.uncertain = 0
+        precondition(!UsageDisplayMode.usage.isPartial(usage))
+        usage.outputTokens = nil
+        precondition(UsageDisplayMode.usage.amount(usage) == nil)
+        precondition(UsageDisplayMode.usage.chartValue(usage) == nil)
+        precondition(UsageDisplayMode.usage.isPartial(usage))
+        precondition(UsageDisplayMode.money.amount(usage) == 12_300)
+        usage.inputTokens = nil; usage.outputTokens = 50
+        precondition(UsageDisplayMode.usage.amount(usage) == nil)
+        usage.inputTokens = 0; usage.outputTokens = 0
+        precondition(UsageDisplayMode.usage.amount(usage) == 0)
+        precondition(UsageDisplayMode.usage.chartValue(usage) == 0)
+        usage.inputTokens = 9_000_000_000; usage.outputTokens = 1_000_000_000
+        precondition(UsageDisplayMode.usage.amount(usage) == 10_000_000_000)
+        usage.inputTokens = Int64.max; usage.outputTokens = 1
+        precondition(UsageDisplayMode.usage.amount(usage) == nil)
+        usage.inputTokens = -1; usage.outputTokens = 1
+        precondition(UsageDisplayMode.usage.amount(usage) == nil)
+        usage.inputTokens = 100; usage.outputTokens = 20; usage.uncertain = 1
+        precondition(UsageDisplayMode.usage.isPartial(usage))
+        let firstVendor = usage
+        usage.inputTokens = 40; usage.outputTokens = 10
+        let total = [firstVendor, usage].compactMap { UsageDisplayMode.usage.amount($0) }.reduce(0, +)
+        precondition(total == 170)
+        // Only a display preference persists; account data is never stored with it.
+        let suite = "KEYALA34-\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suite)!
+        defer { defaults.removePersistentDomain(forName: suite) }
+        defaults.set(UsageDisplayMode.usage.rawValue, forKey: UsageDisplayMode.storageKey)
+        precondition(UsageDisplayMode(rawValue: UserDefaults(suiteName: suite)!.string(forKey: UsageDisplayMode.storageKey)!) == .usage)
+        precondition(UsageDisplayMode.allCases == [.money, .usage])
+
         let caps = ["proxy", "key_check", "oauth"]
         precondition(KeySetupMethod.available(provider: .openRouter, capabilities: caps) == [.paste, .computer, .signIn])
         precondition(KeySetupMethod.available(provider: .openAI, capabilities: caps) == [.paste, .computer])
@@ -45,6 +86,25 @@ import Foundation
         precondition(grant.needsKey(in: [key]))
         grant.coupon = Coupon(id: "c", batchID: "b", app: .init(id: "a", name: "Demo", homepage: nil, iconURL: nil), vendor: .openAI, models: [], remainingUSD: 1, expiresAt: "", status: .active)
         precondition(!grant.needsKey(in: []))
+        for tab in 0...3 {
+            precondition(MainTabSwipe.destination(from: tab, horizontal: -120, vertical: 10) == (tab < 3 ? tab + 1 : nil))
+            precondition(MainTabSwipe.destination(from: tab, horizontal: 120, vertical: 10) == (tab > 0 ? tab - 1 : nil))
+        }
+        precondition(MainTabSwipe.destination(from: 1, horizontal: -80, vertical: 0) == nil)
+        precondition(MainTabSwipe.destination(from: 1, horizontal: -100, vertical: 100) == nil)
+        precondition(MainTabSwipe.destination(from: -1, horizontal: -120, vertical: 0) == nil)
+        precondition(ComingSoonProvider.ids == ["gemini", "grok", "elevenlabs"])
+        precondition(!ComingSoonProvider.contains(.openAI))
+        let removalKey = KeyRecord(id: "remove-key", provider: .openAI, label: "Fixture", lastFour: "fake")
+        let removal = ProviderRemoval(provider: .openAI, keys: [removalKey], generation: 0)
+        precondition(removal.confirms("OpenAI") && removal.confirms(" openai "))
+        precondition(!removal.confirms("") && !removal.confirms("Open") && !removal.confirms("Anthropic"))
+        precondition(!removal.containsUnexpectedKeys([removalKey]))
+        precondition(!removal.containsUnexpectedKeys([]))
+        let newKey = KeyRecord(id: "new-key", provider: .openAI, label: "Added later", lastFour: "fake")
+        precondition(removal.containsUnexpectedKeys([removalKey, newKey]))
+        let otherKey = KeyRecord(id: "other-key", provider: .anthropic, label: "Other", lastFour: "fake")
+        precondition(!removal.containsUnexpectedKeys([removalKey, otherKey]))
         print("R6 presentation checks passed")
     }
 }
