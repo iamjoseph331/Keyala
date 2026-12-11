@@ -44,6 +44,34 @@ struct R6UsageAmount: Equatable {
     }
 }
 
+// One local preference shared by Keys and every usage scope.
+enum UsageDisplayMode: String, CaseIterable {
+    case money, usage
+    static let storageKey = "usageDisplayMode.v1"
+    var title: String { self == .money ? "Money" : "Usage" }
+    var unit: String { self == .money ? "USD" : "Tokens" }
+    var label: String { self == .money ? "Calculated usage" : "Tokens" }
+
+    func amount(_ stats: UsageStats?) -> Int64? {
+        guard let stats else { return nil }
+        if self == .money { return stats.costMicro }
+        guard let input = stats.inputTokens, let output = stats.outputTokens,
+              input >= 0, output >= 0 else { return nil }
+        let sum = input.addingReportingOverflow(output)
+        return sum.overflow ? nil : sum.partialValue
+    }
+
+    func chartValue(_ stats: UsageStats) -> Double? {
+        amount(stats).map { Double($0) / (self == .money ? 1_000_000 : 1) }
+    }
+
+    func isPartial(_ stats: UsageStats?) -> Bool {
+        guard let stats else { return false }
+        return stats.unmetered > 0 || stats.uncertain > 0
+            || (self == .usage && stats.requests > 0 && amount(stats) == nil)
+    }
+}
+
 enum KeySetupMethod: String, CaseIterable {
     case paste, computer, signIn
     static func available(provider: Provider, capabilities: [String]) -> [Self] {

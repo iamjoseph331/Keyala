@@ -382,3 +382,17 @@ xcrun --sdk iphonesimulator swiftc \
   ios/Tests/R6NoticeChecks.swift -o /private/tmp/keyala-r6-notices
 xcrun simctl spawn booted /private/tmp/keyala-r6-notices
 ```
+
+
+## Usage display (KEYALA-34)
+
+Keys and usage screens share a device-local **Money / Usage** preference (Money by
+default). Money keeps the existing USD calculation; Usage shows reported input +
+output tokens and changes totals, daily rows, tables and charts together. Both
+token fields are required for a total: missing is “—”, and a reported zero remains
+zero. Incomplete reporting is labelled; input/output counts remain available.
+Provider observations retain their original USD/character units and timestamps.
+There is no money-to-token or credit conversion. Approval budgets, statement
+PDF/CSV and Widget snapshots keep their existing units. Each key’s detail links
+to usage scoped to that key. The R6 presentation checks above cover unit selection,
+unknown/zero/large values, partial reporting and local preference persistence.
