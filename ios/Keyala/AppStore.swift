@@ -948,6 +948,11 @@ import WidgetKit
         guard generation == contextGeneration else { throw CancellationError() }
     }
 
+    func hasWebPassword() async -> Bool? {
+        guard !demoMode, account != nil else { return nil }
+        return try? await client.hasWebPassword()
+    }
+
     func beginComputerKeySetup(returnTo code: String?) {
         keySetupReturnCode = code.flatMap { PairingLink.code(from: $0) }
         if let keySetupReturnCode { pendingConnectCode = keySetupReturnCode }
