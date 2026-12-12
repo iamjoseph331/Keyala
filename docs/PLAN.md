@@ -145,7 +145,7 @@ KeyLabel { "id", "name", "vendor", "last4", "removed": bool }   // survives remo
 | POST | `/v1/elevenlabs/text-to-speech/{voice_id}` | grant (app or agent) | ElevenLabs TTS body, answered with an audio summary; see § ElevenLabs TTS |
 | GET | `/v1/requests/{id}/audio` | grant (the one that made the call) | the audio bytes (`Content-Type` from the provider, `audio/*`). Does not delete. 410 `audio_expired` once acked or past 24 h; 404 for other grants |
 | POST | `/v1/requests/{id}/audio/ack` | grant (the one that made the call) | → `{request_id, deleted: bool}`; deletes the audio now. Repeats are harmless (`deleted: false`) |
-| POST | `/v1/xai/chat/completions` | grant (app or agent) | OpenAI-shaped body for vendor `xai`, sent to `https://api.x.ai/v1/chat/completions` (fixed URL, `Authorization: Bearer`). See § xAI Grok |
+| POST | `/v1/xai/responses` | grant (app or agent) | xAI Responses-API body for vendor `xai`, sent to `https://api.x.ai/v1/responses` (fixed URL, `Authorization: Bearer`, always `store:false`). See § xAI Grok. (`/v1/xai/chat/completions` was removed before xAI was released.) |
 | POST | `/v1/agent/connect` | none (20/10 min per IP) | `{vendor: openai\|openrouter\|gemini\|xai, client_label}` (label 1-60 characters, no control characters; unknown fields 400) → `{connect_code, connect_url, connect_qr_url, expires_at, connect_secret}` (10 min). `connect_code` is `KY-` + **8** characters. Claim the grant with `GET /v1/connect/{code}` and `connect_secret`, as browser apps do |
 | GET | `/v1/agent/grant` | agent grant | `{grant_id, vendor, client_label, account, key: {id, name, last4, key_version}\|null, models: [string], limits: {max_pending, calls_per_10_min, max_input_bytes, max_estimated_usd}, expires_at}`. `account` is the masked email (`a***@example.com`) so the person at the terminal can check the binding before the token is saved. Nothing secret. An app grant gets 403 `not_agent_grant` |
 | GET | `/v1/agent/requests?idempotency_key=` | agent grant | `{request_id, status}` of this grant's request with that key (a `202` that never arrived), else 404. A 404 only means "not found now": never resubmit on it |
@@ -469,19 +469,25 @@ Design: `docs/vendors-plan.md` §3 and `docs/keyala-for-agents.md` §6.
 
 ### xAI Grok (vendor `xai`, app and agent grants)
 Design: `docs/vendors-plan.md` §2.
-- Upstream `POST https://api.x.ai/v1/chat/completions` (Chat Completions, which xAI now calls legacy) with
+- Upstream `POST https://api.x.ai/v1/responses` (the Responses API; xAI calls Chat Completions deprecated) with
   `Authorization: Bearer`; key check `GET https://api.x.ai/v1/models`. Keys: 8-512 printable ASCII, not another
-  vendor's (`sk-`, `sk_`); xAI documents no prefix, so none is assumed. Keyala endpoint `POST /v1/xai/chat/completions`.
-- Same allowlists as Gemini: body keys `model, messages, max_tokens, temperature, top_p, stop, seed`; roles
-  `user, assistant, system`; message keys `role, content` (text only). Everything else is 400 `unsupported_option`,
-  notably `search_parameters` (paid search), `service_tier` (priority is 2x), `reasoning_effort`,
-  `max_completion_tokens`, `response_format`, `tools`, `n`.
-- Models (standard tier, checked 2026-12-11 at docs.grok.com/developers/pricing): `grok-4.7` ($2.00 / $6.00 per 1M)
-  and `grok-4.20-0309-non-reasoning` ($1.25 / $2.50). xAI bills every token of a 200K+ prompt at a higher rate
-  ($4 / $12 and $2.50 / $5); Keyala applies that rate from 100K (its one threshold), and bills cached input at the
-  full rate: both overestimate. Output cap 4096, default 1024.
-- Both are **gated** until gate GX confirms per model that `max_tokens` caps reasoning and that
-  `usage.completion_tokens` includes it: until then 400 `model_not_allowed`, except in mock mode.
+  vendor's (`sk-`, `sk_`); xAI documents no prefix, so none is assumed. Keyala endpoint `POST /v1/xai/responses`.
+- Body keys `model, input, instructions, max_output_tokens, temperature, top_p, store`. `input` is a non-empty
+  string or a non-empty array of `{role: user|assistant|system, content: string}` (text only; content parts are
+  400 `unsupported_content`). `store` may only be `false`; Keyala always forwards `store:false` (xAI otherwise keeps
+  responses 30 days). `max_output_tokens` is injected (default 1024, cap 4096) when missing. Everything else is
+  400 `unsupported_option`, notably `tools` (web/X search are billed per call), `search_parameters`, `service_tier`
+  (priority is 2x), `reasoning`, `previous_response_id`, `include`, `text`, `stream`, `max_tokens`, `messages`.
+- The answer is xAI's Response object as is (`output[]` items, `output[].content[].text` with type `output_text`,
+  `status` `completed` or `incomplete`). Cost = `usage.input_tokens` + (`usage.output_tokens` +
+  `usage.output_tokens_details.reasoning_tokens`) at the model's rates; stored `output_tokens` is the reported value.
+- Model (standard tier, checked 2026-12-12 at docs.grok.com/developers/pricing): `grok-4.20-0309-non-reasoning`
+  ($1.25 / $2.50 per 1M). xAI bills every token of a 200K+ prompt at a higher rate ($2.50 / $5); Keyala applies it
+  from 100K (its one threshold) and bills cached input at the full rate: both overestimate. Reasoning models
+  (`grok-4.7`) are 400 `model_not_allowed`: xAI's `max_output_tokens` does not cap reasoning tokens, so their cost
+  cannot be bounded.
+- The model is **gated** until gate GX confirms it on the Responses API with a real key: until then
+  400 `model_not_allowed`, except in mock mode.
 - Never OpenRouter-routed; coupons refuse `xai`.
 
 ### Route OpenAI / Anthropic apps through OpenRouter (optional, per account)
@@ -562,7 +568,7 @@ secret and submits calls through the ordinary proxy; the phone approves each one
   is 24 h after the pairing approval and no policy moves it. Unlike an app grant, where an expired policy only means "ask again", an agent grant really ends:
   proxy and `/v1/agent/*` answer 403 `grant_expired` (or 403 `grant_revoked` after a revoke), and a call
   approved after the expiry is not sent (`denied`, reservation refunded), checked in the statement that claims the send.
-- **Calls.** Vendors `openai`, `openrouter`, `gemini`, `xai` (OpenAI chat-completions shape). Fixed limits, checked before
+- **Calls.** Vendors `openai`, `openrouter`, `gemini` (OpenAI chat-completions shape) and `xai` (Responses API, § xAI Grok). Fixed limits, checked before
   anything is stored and also for auto-approved calls: `Idempotency-Key` required (400 `idempotency_key_required`), request JSON ≤ 32 KB after
   normalization (400 `input_too_large`), estimate ≤ US$0.50 (400 `cost_over_limit`), 20 calls per grant per 10 min
   (429 `rate_limited`, repeats included), at most 3 `pending` per grant (429 `too_many_pending`). An agent grant

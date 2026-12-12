@@ -3003,7 +3003,10 @@ async fn console_catalog_models_create_coupons_for_each_provider() {
 #[tokio::test]
 async fn coupons_stay_on_the_original_providers() {
     let e = env().await;
-    for (vendor, model) in [("gemini", "gemini-3.6-flash"), ("xai", "grok-4.7")] {
+    for (vendor, model) in [
+        ("gemini", "gemini-3.6-flash"),
+        ("xai", "grok-4.20-0309-non-reasoning"),
+    ] {
         let (s, _) = e
             .post(
                 &e.owner,

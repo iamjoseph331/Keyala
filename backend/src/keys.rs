@@ -151,8 +151,8 @@ pub const PROVIDERS: [Provider; 6] = [
         prefix: "",
         not: &["sk-", "sk_"],
         shape_msg: "This is not an xAI API key (it looks like another provider's key).",
-        upstream: Some("https://api.x.ai/v1/chat/completions"),
-        path: Some("/v1/xai/chat/completions"),
+        upstream: Some("https://api.x.ai/v1/responses"),
+        path: Some("/v1/xai/responses"),
     },
 ];
 

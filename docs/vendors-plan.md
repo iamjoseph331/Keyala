@@ -39,6 +39,13 @@ key 形狀規則、`app_ok`／`agent_ok`），被碰到的 match 改查表。不
   （`openai`、`anthropic`、`openrouter`）。
 
 ### 2. Grok：新 vendor `xai`
+
+> **2026-12-12 改版（Joseph 要求）**：改接 xAI Responses API。Keyala 端點 `POST /v1/xai/responses`、上游
+> `https://api.x.ai/v1/responses`，永遠送 `store:false`；白名單 `model, input, instructions, max_output_tokens,
+> temperature, top_p, store(false)`。xAI 文件寫明 `max_output_tokens` 不限制 reasoning tokens，而 `grok-4.7` 的
+> reasoning 關不掉，所以拿掉 `grok-4.7`（無法估上限即拒絕），只留 `grok-4.20-0309-non-reasoning`。計費把
+> `output_tokens_details.reasoning_tokens` 一併算成輸出。GX 改為驗證此模型在 Responses 上的用量與計費。
+> 以下為原始設計（Chat Completions），保留作紀錄。
 - OpenAI 相容：`POST https://api.x.ai/v1/chat/completions`，`Authorization: Bearer`；Keyala 端點
   `POST /v1/xai/chat/completions`，`openai_shape("xai") = true`。
 - **`pricing::validate` 要有自己的 `xai` 分支**：未知 vendor 現在會落到 `OPENAI_KEYS`（含 `response_format`、

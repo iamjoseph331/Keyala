@@ -11537,7 +11537,12 @@ async fn agents_off_keeps_app_requests_working_and_agents_on_still_sends() {
 }
 
 async fn vendor_call(t: &T, vendor: &str, tok: &str, body: Value) -> Response {
-    t.c.post(format!("{}/v1/{vendor}/chat/completions", t.base))
+    let path = if vendor == "xai" {
+        "responses"
+    } else {
+        "chat/completions"
+    };
+    t.c.post(format!("{}/v1/{vendor}/{path}", t.base))
         .bearer_auth(tok)
         .header("X-Keyala-Wait", "5")
         .json(&body)
@@ -11558,22 +11563,34 @@ async fn apps_reach_gemini_and_xai_at_their_fixed_hosts() {
             .status(),
         201
     );
-    for (vendor, model, url) in [
-        ("xai", "grok-4.7", "https://api.x.ai/v1/chat/completions"),
-        (
-            "gemini",
-            "gemini-3.6-flash",
-            "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions",
-        ),
-    ] {
-        let tok = t.grant(vendor, json!({"mode": "trust"})).await;
-        let body = json!({"model": model, "messages": [{"role": "user", "content": "hi"}], "max_tokens": 50});
-        let r = vendor_call(&t, vendor, &tok, body).await;
-        assert_eq!(r.status(), 200, "{vendor}");
-        let v = json_of(r).await;
-        assert_eq!(v["mock_url"], url);
-        assert_eq!(v["usage"]["completion_tokens"], 12, "OpenAI shape");
-    }
+    let tok = t.grant("gemini", json!({"mode": "trust"})).await;
+    let body = json!({"model": "gemini-3.6-flash", "messages": [{"role": "user", "content": "hi"}], "max_tokens": 50});
+    let v = json_of(vendor_call(&t, "gemini", &tok, body).await).await;
+    assert_eq!(
+        v["mock_url"],
+        "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions"
+    );
+    assert_eq!(v["usage"]["completion_tokens"], 12, "OpenAI shape");
+    // xAI over its Responses API; the old chat-completions path is gone
+    let tok = t.grant("xai", json!({"mode": "trust"})).await;
+    let body = json!({"model": "grok-4.20-0309-non-reasoning", "input": [{"role": "user", "content": "hi"}], "max_output_tokens": 50});
+    let r = vendor_call(&t, "xai", &tok, body).await;
+    assert_eq!(r.status(), 200);
+    let v = json_of(r).await;
+    assert_eq!(v["mock_url"], "https://api.x.ai/v1/responses");
+    assert_eq!(v["usage"]["output_tokens"], 12, "Responses shape");
+    let old =
+        t.c.post(format!("{}/v1/xai/chat/completions", t.base))
+            .bearer_auth(&tok)
+            .json(&json!({}))
+            .send()
+            .await
+            .unwrap();
+    assert!(
+        old.status() == 404 || old.status() == 405,
+        "{}",
+        old.status()
+    );
 }
 
 #[tokio::test]
@@ -11581,15 +11598,18 @@ async fn xai_refuses_options_that_change_the_price() {
     let t = T::new().await;
     assert_eq!(t.set_key("xai", "xai-TESTKEY00001234").await.status(), 201);
     let tok = t.grant("xai", json!({"mode": "trust"})).await;
-    let base = json!({"model": "grok-4.20-0309-non-reasoning", "messages": [{"role": "user", "content": "hi"}], "max_tokens": 50});
+    let base = json!({"model": "grok-4.20-0309-non-reasoning", "input": [{"role": "user", "content": "hi"}], "max_output_tokens": 50});
     for (k, v) in [
         ("search_parameters", json!({"mode": "on"})),
         ("service_tier", json!("priority")),
-        ("max_completion_tokens", json!(50)),
-        ("response_format", json!({"type": "json_object"})),
-        ("tools", json!([])),
-        ("reasoning_effort", json!("high")),
-        ("n", json!(1)),
+        ("max_tokens", json!(50)),
+        ("text", json!({"format": {"type": "json_object"}})),
+        ("tools", json!([{"type": "x_search"}])),
+        ("reasoning", json!({"effort": "high"})),
+        ("previous_response_id", json!("resp_1")),
+        ("store", json!(true)),
+        ("include", json!(["reasoning.encrypted_content"])),
+        ("messages", json!([])),
     ] {
         let mut b = base.clone();
         b[k] = v;
@@ -11598,13 +11618,13 @@ async fn xai_refuses_options_that_change_the_price() {
         assert_eq!(error_type(r).await, "unsupported_option", "{k}");
     }
     let mut b = base.clone();
-    b["messages"][0]["name"] = json!("x");
+    b["input"][0]["name"] = json!("x");
     assert_eq!(
         error_type(vendor_call(&t, "xai", &tok, b).await).await,
         "unsupported_option"
     );
     let mut b = base.clone();
-    b["model"] = json!("grok-4.20-multi-agent-0309");
+    b["model"] = json!("grok-4.7"); // reasoning tokens are not capped by max_output_tokens
     assert_eq!(
         error_type(vendor_call(&t, "xai", &tok, b).await).await,
         "model_not_allowed"
@@ -11650,7 +11670,8 @@ async fn gated_models_stay_closed_to_apps_despite_the_price_override() {
     sqlx::query("INSERT INTO keys (id,user_id,vendor,name,last4,ciphertext,nonce,created_at,updated_at,secret_updated_at) VALUES ('key_x',?,'xai','x','1234',?,?,'t','t','t')")
         .bind(&uid).bind(ct).bind(n).execute(&t.state.db).await.unwrap();
     let tok = t.grant("xai", json!({"mode": "trust"})).await;
-    let body = json!({"model": "grok-4.7", "messages": [{"role": "user", "content": "hi"}], "max_tokens": 50});
+    let body =
+        json!({"model": "grok-4.20-0309-non-reasoning", "input": "hi", "max_output_tokens": 50});
     assert_eq!(
         error_type(vendor_call(&t, "xai", &tok, body).await).await,
         "model_not_allowed"
