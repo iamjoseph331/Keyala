@@ -2162,6 +2162,7 @@ struct WebPasswordView: View {
     @State private var confirmation = ""
     @State private var busy = false
     @State private var remove = false
+    @State private var hasPassword: Bool?
     @State private var message: String?
     @State private var action: Task<Void, Never>?
     var body: some View {
@@ -2169,13 +2170,15 @@ struct WebPasswordView: View {
             Section {
                 Text("Sign in to the web console with your account email and a separate password. Your Apple Account password stays with Apple.")
                 LabeledContent("Username", value: store.account?.email ?? "")
-                Text("Use at least 12 characters. Scan the web sign-in QR instead if you prefer not to set a password.").font(.footnote)
+                Text("Use at least 8 characters. Scan the web sign-in QR instead if you prefer not to set a password.").font(.footnote)
             }
             Section("Web password") {
                 SecureField("New web password", text: $password).textContentType(.newPassword)
                 SecureField("Confirm web password", text: $confirmation).textContentType(.newPassword)
-                Button("Save web password") { update(password) }.disabled(busy || !(12...200).contains(password.unicodeScalars.count) || password != confirmation)
+                Button(hasPassword == true ? "Reset web password" : "Save web password") { update(password) }.disabled(busy || !(8...200).contains(password.unicodeScalars.count) || password != confirmation)
                 Button("Remove web password", role: .destructive) { remove = true }.disabled(busy)
+                if let problem { Text(problem).font(.footnote).foregroundStyle(.red) }
+                if hasPassword == true { Text("Resetting signs you out of every web session.").font(.footnote) }
                 if busy { ProgressView() }
                 if let message { Text(message).font(.footnote) }
             }.disabled(store.account == nil || store.demoMode)
@@ -2185,12 +2188,22 @@ struct WebPasswordView: View {
             } message: { Text("You can still sign in by scanning the web sign-in QR with Keyala.") }
             .onChange(of: store.contextGeneration) { _, _ in action?.cancel(); password = ""; confirmation = ""; message = nil }
             .onDisappear { action?.cancel(); password = ""; confirmation = "" }
+            .task(id: store.contextGeneration) { hasPassword = await store.hasWebPassword() }
+    }
+    /// What is wrong while typing; length counts Unicode scalars like the server, any character is allowed.
+    private var problem: LocalizedStringKey? {
+        let count = password.unicodeScalars.count
+        if password.isEmpty { return nil }
+        if count < 8 { return "Use at least 8 characters." }
+        if count > 200 { return "Use 200 characters or fewer." }
+        if !confirmation.isEmpty && confirmation != password { return "Passwords don’t match." }
+        return nil
     }
     private func update(_ value: String?) {
         busy = true; message = nil; password = ""; confirmation = ""
         action = Task {
             defer { busy = false }
-            do { try await store.setWebPassword(value); guard !Task.isCancelled else { return }; message = localized(value == nil ? "Web password removed." : "Web password saved.") }
+            do { try await store.setWebPassword(value); guard !Task.isCancelled else { return }; hasPassword = value != nil; message = localized(value == nil ? "Web password removed." : "Web password saved.") }
             catch { if !Task.isCancelled { message = error.localizedDescription } }
         }
     }

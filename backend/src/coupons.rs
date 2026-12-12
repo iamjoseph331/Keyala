@@ -175,6 +175,7 @@ fn preview_json(b: &Batch, coupon: Option<Value>) -> Value {
 
 /// Preview of a batch for connect screens (None when the code is unknown).
 pub(crate) async fn preview_for(s: &AppState, user: &str, batch_id: &str) -> R<Value> {
+    funding_matches(s, user, batch_id).await?;
     let b: Batch = sqlx::query_as(&format!("{BATCH_SELECT} WHERE b.id=?"))
         .bind(batch_id)
         .fetch_optional(&s.db)
@@ -212,6 +213,7 @@ pub async fn preview(
     let u = auth_level(&s, &h, READ).await?;
     rate_limit(&s, peer, &h, "couponpreview", 60, 600, "coupon lookups")?;
     let b = batch_by_code(&s.db, &code).await?;
+    funding_matches(&s, &u, &b.id).await?;
     let c = coupon_json(&s.db, "c.user_id=? AND c.batch_id=?", (&u, &b.id)).await?;
     Ok(Json(preview_json(&b, c)))
 }
@@ -245,26 +247,49 @@ pub async fn claim(
     Ok(Json(c))
 }
 
-/// A mock-transport account (the staging sample account, `users.transport`; not the global mock switch) can neither
-/// issue nor claim a coupon: its calls would be answered by the mock while the coupon balance they hold and settle is
-/// real, so it could fake the consumption of a live issuer's budget.
-pub(crate) async fn refuse_mock_tx(c: &mut SqliteConnection, user: &str) -> R<()> {
+/// A mock-transport account (the staging sample account, `users.transport`; not the global mock switch) cannot issue a
+/// coupon: a batch from it would hand live recipients a coupon whose key is fake and whose checks are mocked.
+async fn refuse_mock(s: &AppState, user: &str) -> R<()> {
     let t: Option<String> = sqlx::query_scalar("SELECT transport FROM users WHERE id=?")
         .bind(user)
-        .fetch_optional(&mut *c)
+        .fetch_optional(&s.db)
         .await?;
     if t.as_deref() == Some("mock") {
         return Err(api(
             403,
             "mock_account_restricted",
-            "the sample account cannot issue or claim coupons",
+            "the sample account cannot issue coupons",
         ));
     }
     Ok(())
 }
-async fn refuse_mock(s: &AppState, user: &str) -> R<()> {
+
+/// Fake and real money never meet: a batch's `funding` (fixed when it was created) must equal the account's transport.
+/// A sample account's calls are answered by the mock while the budget they hold and settle is the batch's, and a live
+/// account's calls would reach a provider with a sample batch's fake key. A live account is told the batch does not
+/// exist; the sample account is told why. Runs inside `claim_in_tx` after its guarded write, so a refusal rolls the
+/// reservation back with the transaction.
+async fn funding_matches_tx(c: &mut SqliteConnection, user: &str, batch: &str) -> R<()> {
+    let r: Option<(String, String)> = sqlx::query_as(
+        "SELECT u.transport, b.funding FROM users u, coupon_batches b WHERE u.id=?1 AND b.id=?2",
+    )
+    .bind(user)
+    .bind(batch)
+    .fetch_optional(&mut *c)
+    .await?;
+    match r {
+        Some((t, f)) if t == f => Ok(()),
+        Some((t, _)) if t == "mock" => Err(api(
+            403,
+            "mock_account_restricted",
+            "the sample account can only claim sample coupons",
+        )),
+        _ => Err(e_not_found()),
+    }
+}
+async fn funding_matches(s: &AppState, user: &str, batch: &str) -> R<()> {
     let mut c = s.db.acquire().await?;
-    refuse_mock_tx(&mut c, user).await
+    funding_matches_tx(&mut c, user, batch).await
 }
 
 /// Claims the batch for `user` or returns the coupon they already hold (same account never gets a second one,
@@ -290,7 +315,7 @@ pub(crate) async fn claim_in_tx(
     .rows_affected()
         == 1;
     // after the guarded write (it is the write lock); an error here rolls the reservation back with the transaction
-    refuse_mock_tx(&mut *tx, user).await?;
+    funding_matches_tx(&mut *tx, user, batch_id).await?;
     if !won {
         if let Some(id) =
             sqlx::query_scalar("SELECT id FROM coupons WHERE user_id=? AND batch_id=?")
@@ -373,17 +398,21 @@ pub(crate) async fn check_use(
     estimate: i64,
 ) -> R<()> {
     #[allow(clippy::type_complexity)]
-    let row: Option<(Option<String>, String, String, String, i64, String, Option<String>, Option<String>, Option<String>)> = sqlx::query_as(
-        "SELECT c.user_id, b.app_id, b.vendor, b.models, c.remaining_micro, c.expires_at, c.closed_at, b.revoked_at, b.stopped_at FROM coupons c JOIN coupon_batches b ON b.id=c.batch_id WHERE c.id=?",
+    let row: Option<(Option<String>, String, String, String, i64, String, Option<String>, Option<String>, Option<String>, bool)> = sqlx::query_as(
+        "SELECT c.user_id, b.app_id, b.vendor, b.models, c.remaining_micro, c.expires_at, c.closed_at, b.revoked_at, b.stopped_at, \
+         b.funding=(SELECT u.transport FROM users u WHERE u.id=?2) FROM coupons c JOIN coupon_batches b ON b.id=c.batch_id WHERE c.id=?1",
     )
     .bind(coupon_id)
+    .bind(user)
     .fetch_optional(&mut *tx)
     .await?;
-    let Some((owner, b_app, b_vendor, models, remaining, exp, closed, revoked, stopped)) = row
+    let Some((owner, b_app, b_vendor, models, remaining, exp, closed, revoked, stopped, funded)) =
+        row
     else {
         return Err(e_not_found());
     };
-    if owner.as_deref() != Some(user) || b_app != app || b_vendor != vendor {
+    // fake and real money never meet (see `funding_matches_tx`)
+    if owner.as_deref() != Some(user) || b_app != app || b_vendor != vendor || !funded {
         return Err(e_not_found());
     }
     if revoked.is_some() {

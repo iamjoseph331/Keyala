@@ -2497,11 +2497,13 @@ async fn replay_script_handles_a_backup_from_before_the_coupon_migration() {
             .map(|f| f.unwrap().path())
             .collect();
     files.sort();
-    for f in files
-        .iter()
-        .filter(|f| !f.file_name().unwrap().to_str().unwrap().starts_with("0018"))
-    {
-        sql.push_str(&std::fs::read_to_string(f).unwrap());
+    for f in files.iter() {
+        // a schema from before coupons: no migration that creates or alters the coupon tables (0018, 0028)
+        let m = std::fs::read_to_string(f).unwrap();
+        if m.contains("coupon_batches") {
+            continue;
+        }
+        sql.push_str(&m);
         sql.push('\n');
     }
     sql.push_str("INSERT INTO users (id,email,created_at) VALUES ('usr_gone','gone@x.co','t'),('usr_stay','stay@x.co','t');

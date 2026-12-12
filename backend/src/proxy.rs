@@ -631,7 +631,8 @@ async fn try_send(s: &AppState, id: &str) -> Result<(), sqlx::Error> {
         key_version=CASE WHEN requests.coupon_id IS NULL THEN (SELECT k.key_version FROM keys k WHERE k.id=(SELECT key_id FROM grants WHERE id=requests.grant_id) AND k.user_id=requests.user_id) END \
         WHERE id=?1 AND status='approved' AND EXISTS (SELECT 1 FROM grants WHERE id=requests.grant_id AND revoked_at IS NULL AND (kind<>'agent' OR (?3 AND expires_at>?2))) \
         AND (requests.coupon_id IS NULL OR EXISTS (SELECT 1 FROM coupons c JOIN coupon_batches b ON b.id=c.batch_id WHERE c.id=requests.coupon_id AND c.user_id=requests.user_id AND c.closed_at IS NULL AND c.expires_at>?2 \
-        AND b.revoked_at IS NULL AND b.stopped_at IS NULL AND b.app_id=requests.app_id AND b.vendor=requests.vendor))").bind(id).bind(now()).bind(s.cfg.agents).execute(&mut *tx).await?.rows_affected() == 1;
+        AND b.revoked_at IS NULL AND b.stopped_at IS NULL AND b.app_id=requests.app_id AND b.vendor=requests.vendor \
+        AND b.funding=(SELECT u.transport FROM users u WHERE u.id=requests.user_id)))").bind(id).bind(now()).bind(s.cfg.agents).execute(&mut *tx).await?.rows_affected() == 1;
     // (key id, ciphertext, nonce) of the frozen key; only an active key of the billed vendor, the user's own, has any
     let own_key: Option<(String, Vec<u8>, Vec<u8>)> = if won {
         sqlx::query_as("SELECT k.id, k.ciphertext, k.nonce FROM requests r JOIN keys k ON k.id=r.key_id AND k.user_id=r.user_id AND k.vendor=COALESCE(r.billing_vendor, r.vendor) \

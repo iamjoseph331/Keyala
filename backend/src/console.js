@@ -7,8 +7,9 @@ const T = { en: {
   email: 'Email', password: 'Password', signIn: 'Sign in', pwHelp: 'Set a web password in the Keyala app (Settings) first.',
   pwForgot: 'Forgot password?', pwForgotHelp: 'We can email a reset link to the address on your account. You can also sign in with your phone, or set a new password in the Keyala app (Settings).',
   pwSend: 'Email me a reset link', pwUseScan: 'Scan with your phone',
-  pwSent: 'If this account has a web password and an email address we can reach, a link is on its way from support@keyala.io. It works once, for 30 minutes.',
-  resetTitle: 'Choose a new web password', resetNew: 'New password (12 to 200 characters)', resetSave: 'Save password',
+  pwSent: 'Check your inbox. If this account has a web password, we sent a reset link from support@services.keyala.io. The link expires in 30 minutes and works only once.',
+  resetTitle: 'Choose a new web password', resetNew: 'New password (at least 8 characters)', resetConfirm: 'Confirm password', resetSave: 'Save password',
+  pwShort: 'Use at least 8 characters.', pwLong: 'Use 200 characters or fewer.', pwMismatch: 'Passwords don’t match.',
   resetDone: 'Password changed. Sign in with the new one: every web session was signed out.',
   signOut: 'Sign out', tabAccount: 'My account', tabApps: 'My apps',
   phoneNote: 'Approving calls and adding or changing keys happen in the Keyala app on your iPhone. Here you can look and revoke.',
@@ -208,14 +209,22 @@ function pwTab(body) {
   body.replaceChildren(f);
 }
 
+document.addEventListener('visibilitychange', () => { if (!document.hidden && token) api('GET', '/v1/me').catch(() => {}); });
+
 // emailed link: /console#reset=<token> (a fragment, so the token never reaches server logs or Referer)
 function resetForm(tok) {
   const err = h('div', { class: 'err' });
-  const pw = h('input', { type: 'password', autocomplete: 'new-password', minlength: 12, maxlength: 200, required: true });
+  const pw = h('input', { type: 'password', autocomplete: 'new-password', maxlength: 200, required: true });
+  const pw2 = h('input', { type: 'password', autocomplete: 'new-password', maxlength: 200, required: true });
   const btn = h('button', { class: 'primary', type: 'submit' }, L.resetSave);
-  const f = h('form', { class: 'card' }, h('label', {}, L.resetNew, pw), h('p', {}, btn), err);
+  const f = h('form', { class: 'card' }, h('label', {}, L.resetNew, pw), h('label', {}, L.resetConfirm, pw2), h('p', {}, btn), err);
+  // say what is wrong while typing (length counts characters, like the server); any character is allowed
+  const problem = () => { const n = [...pw.value].length; return n < 8 ? L.pwShort : n > 200 ? L.pwLong : pw2.value && pw.value !== pw2.value ? L.pwMismatch : ''; };
+  const check = () => { err.textContent = pw.value ? problem() : ''; };
+  pw.addEventListener('input', check); pw2.addEventListener('input', check);
   f.addEventListener('submit', async ev => {
-    ev.preventDefault(); btn.disabled = true; err.textContent = '';
+    ev.preventDefault(); err.textContent = problem() || (pw.value !== pw2.value ? L.pwMismatch : ''); if (err.textContent) return;
+    btn.disabled = true;
     try {
       await api('POST', '/v1/auth/password/reset', { token: tok, password: pw.value }, null);
       history.replaceState(null, '', location.pathname); setToken(null); signedOut('pw', L.resetDone, true);

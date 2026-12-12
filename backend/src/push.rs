@@ -110,16 +110,39 @@ pub async fn request_created(s: &AppState, id: &str) {
         return;
     }
     if let Ok(Some(r)) = request_row(s, id).await {
-        let title = format!("{} wants to use your {} key", r.app_name(), r.vendor);
-        let body = format!("{} - est. ${:.2}", r.model, usd(r.estimated_micro));
+        let text = request_text(
+            &r.grant_kind,
+            r.app_name(),
+            &r.vendor,
+            &r.model,
+            usd(r.estimated_micro),
+        );
         notify(
             s,
             &r.user_id,
             "KEYALA_REQUEST",
             ("request_id", r.id.clone()),
-            (title, body),
+            text,
         );
     }
+}
+
+/// APNs text for a new request when `detailed` is on. Agent requests stay generic even then: the lock screen must
+/// never show an agent's model, cost or target (docs/keyala-for-agents.md §15).
+fn request_text(
+    kind: &str,
+    app: &str,
+    vendor: &str,
+    model: &str,
+    est_usd: f64,
+) -> (String, String) {
+    if kind == "agent" {
+        return (GENERIC_TITLE.into(), GENERIC_BODY.into());
+    }
+    (
+        format!("{app} wants to use your {vendor} key"),
+        format!("{model} - est. ${est_usd:.2}"),
+    )
 }
 
 pub async fn spend_alert(s: &AppState, grant_id: &str) {
@@ -145,6 +168,15 @@ pub async fn spend_alert(s: &AppState, grant_id: &str) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn agent_request_text_is_generic() {
+        let agent = request_text("agent", "Claude Code", "gemini", "gemini-3.6-flash", 0.07);
+        assert_eq!(agent, (GENERIC_TITLE.to_string(), GENERIC_BODY.to_string()));
+        let app = request_text("app", "Story Studio", "openai", "gpt-5", 0.42);
+        assert_eq!(app.0, "Story Studio wants to use your openai key");
+        assert_eq!(app.1, "gpt-5 - est. $0.42");
+    }
 
     #[test]
     fn token_shapes() {

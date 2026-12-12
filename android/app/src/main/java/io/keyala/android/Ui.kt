@@ -37,6 +37,7 @@ private val sage = Color(0xFF507B66)
         val detail by vm.detail.collectAsStateWithLifecycle()
         val preview by vm.preview.collectAsStateWithLifecycle()
         val link by vm.link.collectAsStateWithLifecycle()
+        val couponState by vm.coupons.state.collectAsStateWithLifecycle()
         var tab by remember { mutableIntStateOf(0) }
         val widgetTab by vm.widgetTab.collectAsStateWithLifecycle()
         LaunchedEffect(widgetTab, session) {
@@ -56,15 +57,15 @@ private val sage = Color(0xFF507B66)
             Column(Modifier.padding(padding).fillMaxSize()) {
                 if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
                 Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(20.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) { OutlinedButton(onClick = scan) { androidx.compose.material3.Text(t(Text.Scan)) }; OutlinedButton(onClick = { codeDialog = true }) { androidx.compose.material3.Text(t(Text.EnterCode)) } }
                     if (session == null) {
                         val methods by vm.methods.collectAsStateWithLifecycle()
                         Headline(t(Text.Tagline)); Hint(t(Text.KeyPrivacy)); Hint(t(Text.ServerHint)); ServerLabel(vm)
-                        if (link != null) Hint(t(Text.LoginPending))
+                        if (link != null || couponState.code != null) Hint(t(Text.LoginPending))
                         if (methods.flag("google")) Action(Text.Google, !busy && BuildConfig.GOOGLE_WEB_CLIENT_ID.isNotBlank()) { vm.signIn("google") { json("id_token" to identity.google()) } }
                         if (methods.flag("passkeys")) Action(Text.Passkey, !busy) { vm.signIn("passkey") { api -> identity.passkey(api.call("POST", "/v1/auth/passkey/options").jsonObject) } }
                         TextButton(onClick = { passwordLogin = true }) { androidx.compose.material3.Text(t(Text.OperatorLogin)) }
                     } else {
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) { OutlinedButton(onClick = scan) { androidx.compose.material3.Text(t(Text.Scan)) }; OutlinedButton(onClick = { codeDialog = true }) { androidx.compose.material3.Text(t(Text.EnterCode)) } }
                         if (link != null && preview == null) { Hint(t(Text.LoginPending)); TextButton(onClick = vm::closeLink) { androidx.compose.material3.Text(t(Text.Cancel)) } }
                         when (tab) {
                             0 -> RequestList(vm)
@@ -76,6 +77,7 @@ private val sage = Color(0xFF507B66)
                 }
             }
         }
+        if (couponState.visible) CouponScreens(vm.coupons)
         if (serverDialog) InputDialog(Text.Server, Text.Server, server, Text.ServerHint, onDismiss = { serverDialog = false }) { vm.changeServer(it); serverDialog = false }
         if (codeDialog) InputDialog(Text.EnterCode, Text.EnterCode, "", null, onDismiss = { codeDialog = false }) { if (it.contains("://")) vm.receive(it) else vm.code(it); codeDialog = false }
         if (passwordLogin) PasswordLogin(vm) { passwordLogin = false }
@@ -86,7 +88,16 @@ private val sage = Color(0xFF507B66)
     }
 }
 @Composable private fun errorText(value: String): String {
-    return androidx.compose.ui.res.stringResource(when(value) {
+    val policyError = parseAgentPolicyError(value)
+    val code = policyError?.code ?: value
+    val localized = androidx.compose.ui.res.stringResource(when(code) {
+    "coupon_not_found" -> R.string.coupon_error_not_found
+    "coupon_revoked" -> R.string.coupon_error_revoked
+    "coupon_expired" -> R.string.coupon_error_expired
+    "coupon_exhausted" -> R.string.coupon_error_exhausted
+    "coupon_claim_limit" -> R.string.coupon_error_limit
+    "coupon_model_not_allowed", "coupon_policy_required" -> R.string.coupon_error_ineligible
+    "mock_account_restricted" -> R.string.coupon_error_restricted
     "trust_not_allowed" -> R.string.error_trust_not_allowed
     "policy_not_allowed_yet" -> R.string.error_policy_not_allowed_yet
     "no_credentials" -> R.string.error_no_credentials
@@ -112,6 +123,7 @@ private val sage = Color(0xFF507B66)
     "http_502", "http_503", "http_504" -> R.string.error_unavailable
     else -> R.string.error_generic
 })
+    return policyError?.let { "$localized\n\n${it.message}" } ?: localized
 }
 @Composable private fun ServerLabel(vm: KeyalaViewModel) { val server by vm.server.collectAsStateWithLifecycle(); androidx.compose.material3.Text(server, style = MaterialTheme.typography.labelMedium) }
 @Composable internal fun Headline(text: String) { androidx.compose.material3.Text(text, fontFamily = FontFamily.Serif, style = MaterialTheme.typography.headlineSmall) }
@@ -140,10 +152,12 @@ private val sage = Color(0xFF507B66)
     val keys by vm.keys.collectAsStateWithLifecycle()
     var rebind by remember { mutableStateOf<JsonObject?>(null) }
     var edit by remember { mutableStateOf<JsonObject?>(null) }; var revoke by remember { mutableStateOf<JsonObject?>(null) }
+    TextButton(onClick = vm.coupons::openList) { androidx.compose.material3.Text(androidx.compose.ui.res.stringResource(R.string.coupon_title)) }
     Headline(t(Text.ConnectedApps)); Empty(grants)
     grants.forEach { grant -> Receipt {
         if (grant.isAgent()) { AgentIdentity(grant); AgentConnectionEnd(grant) }
         else androidx.compose.material3.Text(grant.obj("app").text("name"), style = MaterialTheme.typography.titleMedium)
+        (grant["coupon"] as? JsonObject)?.let { CouponCreditCard(it) }
         Field(Text.Vendor, providerTitle(grant.text("vendor"))); Field(Text.Billing, providerTitle(grant.text("billing_vendor").ifBlank { grant.text("vendor") })); Field(Text.Policy, policyDescription(grant.obj("policy"))); Field(Text.Actual, money(grant["spent_usd"]))
         if (grant.text("key_id").isNotBlank()) {
             Field(Text.ApiKey, grant.obj("key").takeIf { it.isNotEmpty() }?.let { bound ->
@@ -158,7 +172,7 @@ private val sage = Color(0xFF507B66)
             vm.mutate("PUT", "/v1/me/grants/${grant.text("id")}/key", json("key_id" to id), verify) { rebind = null }
         }
     }
-    if (edit != null) PolicyDialog(Text.Edit, true, false, { edit = null }, allowsTrust = !edit!!.isAgent()) { policy -> vm.mutate("PATCH", "/v1/me/grants/${edit!!.text("id")}", buildJsonObject { put("policy", policy!!) }, verify); edit = null }
+    if (edit != null) PolicyDialog(Text.Edit, edit!!["coupon"] !is JsonObject, false, { edit = null }, allowsTrust = !edit!!.isAgent()) { policy -> vm.mutate("PATCH", "/v1/me/grants/${edit!!.text("id")}", buildJsonObject { put("policy", policy!!) }, verify); edit = null }
     if (revoke != null) ConfirmDialog(Text.Revoke, Text.ConfirmHint, { revoke = null }) { vm.mutate("DELETE", "/v1/me/grants/${revoke!!.text("id")}"); revoke = null }
 }
 @Composable private fun Settings(vm: KeyalaViewModel, identity: Identity, verify: suspend () -> Boolean, notifications: () -> Unit) {
@@ -175,9 +189,9 @@ private val sage = Color(0xFF507B66)
     Receipt { Row(Modifier.fillMaxWidth().semantics(mergeDescendants = true) {}, horizontalArrangement = Arrangement.SpaceBetween) { androidx.compose.material3.Text(t(Text.Route), Modifier.weight(1f)); Switch(checked = preferences.flag("openrouter_for_direct_apis"), onCheckedChange = { value -> vm.mutate("PATCH", "/v1/me/preferences", buildJsonObject { put("openrouter_for_direct_apis", value) }, verify) }) }; Hint(t(Text.RouteHint)); Hint(t(Text.NoKeyFallback)) }
     Receipt { Row(Modifier.fillMaxWidth().semantics(mergeDescendants = true) {}, horizontalArrangement = Arrangement.SpaceBetween) { androidx.compose.material3.Text(t(Text.DeviceAuth), Modifier.weight(1f)); Switch(deviceAuth, onCheckedChange = { value -> vm.action { if (identity.verifyDevice()) { vm.vault.requireDeviceAuth = value; deviceAuth = value } } }) }; Action(Text.Notifications, action = notifications); Hint(t(Text.NotificationHint)) }
     Receipt { Headline(t(Text.Passkeys)); passkeys.forEach { key -> Row { androidx.compose.material3.Text(key.text("name"), Modifier.weight(1f)); TextButton(onClick = { removePasskey = key.text("id") }) { androidx.compose.material3.Text(t(Text.Delete)) } } }; Action(Text.AddPasskey) { fresh = "passkey" } }
-    Receipt { Headline(t(Text.WebPassword)); Hint(t(Text.PasswordHint)); Action(Text.Save) { password = true }; if (me.flag("has_password")) TextButton(onClick = { confirm = Text.WebPassword }) { androidx.compose.material3.Text(t(Text.Delete)) } }
+    Receipt { Headline(t(Text.WebPassword)); Hint(t(Text.PasswordHint)); Action(if (me.flag("has_password")) Text.ResetPassword else Text.Save) { password = true }; if (me.flag("has_password")) Hint(t(Text.ResetHint)); if (me.flag("has_password")) TextButton(onClick = { confirm = Text.WebPassword }) { androidx.compose.material3.Text(t(Text.Delete)) } }
     Receipt { Action(Text.StopAll) { confirm = Text.StopAll }; Hint(t(Text.StopAllHint)); Action(Text.RevokeSessions) { confirm = Text.RevokeSessions }; Action(Text.Logout) { confirm = Text.Logout }; Action(Text.DeleteAccount) { fresh = "delete" } }
-    if (password) InputDialog(Text.WebPassword, Text.Password, "", Text.PasswordHint, secret = true, onDismiss = { password = false }) { value -> if (value.length in 12..200) { vm.mutate("PUT", "/v1/me/password", json("password" to value), verify); password = false } else vm.error.value = "invalid_password" }
+    if (password) PasswordDialog(onDismiss = { password = false }) { value -> vm.mutate("PUT", "/v1/me/password", json("password" to value), verify); password = false }
     if (fresh != null) FreshDialog(vm, identity, fresh == "delete", { fresh = null }) { proof ->
         if (fresh == "delete") vm.deleteAccount(proof) else vm.addPasskey(proof, identity::registerPasskey)
         fresh = null
@@ -234,13 +248,14 @@ private val sage = Color(0xFF507B66)
         request.text("output_tokens").takeIf(String::isNotBlank)?.let { Field(Text.OutputTokens, it) }
         request.text("upstream_model").takeIf { it.isNotEmpty() }?.let { Field(Text.RouteSummary, it) }
         Field(Text.Estimate, money(request["estimated_usd"])); Field(Text.Actual, money(request["actual_usd"]))
+        (request["coupon"] as? JsonObject)?.let { CouponCreditCard(it) }
         if (request.flag("purged")) Hint(t(Text.Purged)) else {
             Headline(t(Text.Payload)); JsonContent(request["payload"])
             Headline(t(Text.Response)); JsonContent(request["response"])
         }
-        if (request.text("status") == "pending") { Action(Text.Allow, ready && !busy) { approve = true }; Action(Text.Deny, ready && !busy) { vm.requestDecision(request.text("id"), revision, false, null, verify) } }
+        if (request.text("status") == "pending") { Action(Text.Allow, ready && !busy && (request["coupon"] !is JsonObject || request.obj("coupon").text("status") == "active")) { approve = true }; Action(Text.Deny, ready && !busy) { vm.requestDecision(request.text("id"), revision, false, null, verify) } }
     }
-    if (approve) PolicyDialog(Text.Allow, true, true, { approve = false }, allowsTrust = request.requestAllowsTrust()) { policy -> vm.requestDecision(request.text("id"), revision, true, policy, verify); approve = false }
+    if (approve) PolicyDialog(Text.Allow, request["coupon"] !is JsonObject, true, { approve = false }, allowsTrust = request.requestAllowsTrust()) { policy -> vm.requestDecision(request.text("id"), revision, true, policy, verify); approve = false }
 }
 @Composable private fun LinkDialog(vm: KeyalaViewModel, link: ReviewLink, preview: JsonObject, revision: Int, verify: suspend () -> Boolean) {
     var approve by remember { mutableStateOf(false) }
@@ -264,6 +279,10 @@ private val sage = Color(0xFF507B66)
                 } else {
                     val origin = preview.text("origin")
                     if (origin.isBlank()) Hint(t(Text.Unverified)) else Field(Text.Origin, origin)
+                }
+                if (sponsored) {
+                    androidx.compose.material3.Text(androidx.compose.ui.res.stringResource(R.string.coupon_phone_approval))
+                    androidx.compose.material3.Text(androidx.compose.ui.res.stringResource(R.string.coupon_stops_when_done))
                 }
                 if (preview.flag("requires_ask")) Hint(t(Text.FirstGrant))
                 Button(onClick = {
@@ -295,7 +314,7 @@ private val sage = Color(0xFF507B66)
         if (preview.isAgent()) vm.decideLink(link, revision, "approve", policy("ask", ""), verify, approvalBilling, id)
         else approve = true
     }
-    if (approve) PolicyDialog(Text.Allow, !preview.isAgent() && !preview.flag("requires_ask"), false, { approve = false }) { selected -> vm.decideLink(link, revision, "approve", selected!!, verify, approvalBilling, approvalKey); approve = false }
+    if (approve) PolicyDialog(Text.Allow, !sponsored && !preview.isAgent() && !preview.flag("requires_ask"), false, { approve = false }) { selected -> vm.decideLink(link, revision, "approve", selected!!, verify, approvalBilling, approvalKey); approve = false }
 }
 @Composable private fun JsonContent(value: JsonElement?) { SelectionContainer { androidx.compose.material3.Text(value?.let { wireJson.encodeToString(JsonElement.serializer(), it) } ?: "—", fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall) } }
 @Composable internal fun ReviewDialog(title: String, dismiss: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
@@ -308,6 +327,17 @@ private val sage = Color(0xFF507B66)
 @Composable private fun InputDialog(title: Text, label: Text, initial: String, hint: Text?, secret: Boolean = false, onDismiss: () -> Unit, save: (String) -> Unit) {
     var value by remember { mutableStateOf(initial) }
     AlertDialog(onDismissRequest = onDismiss, title = { androidx.compose.material3.Text(t(title)) }, text = { Column(verticalArrangement = Arrangement.spacedBy(12.dp)) { if (hint != null) Hint(t(hint)); if (secret) OutlinedTextField(value, { value = it }, label = { androidx.compose.material3.Text(t(label)) }, visualTransformation = PasswordVisualTransformation(), singleLine = true, modifier = Modifier.fillMaxWidth()) else OutlinedTextField(value, { value = it }, label = { androidx.compose.material3.Text(t(label)) }, singleLine = true, modifier = Modifier.fillMaxWidth()) } }, confirmButton = { TextButton(onClick = { save(value) }, enabled = value.isNotBlank()) { androidx.compose.material3.Text(t(Text.Save)) } }, dismissButton = { TextButton(onClick = onDismiss) { androidx.compose.material3.Text(t(Text.Cancel)) } })
+}
+/** Says what is wrong while typing; length counts code points like the server, any character is allowed. */
+@Composable private fun PasswordDialog(onDismiss: () -> Unit, save: (String) -> Unit) {
+    var value by remember { mutableStateOf("") }; var again by remember { mutableStateOf("") }
+    val count = value.codePointCount(0, value.length)
+    val problem = when { value.isEmpty() -> null; count < 8 -> Text.PasswordShort; count > 200 -> Text.PasswordLong; again.isNotEmpty() && again != value -> Text.PasswordMismatch; else -> null }
+    val field = @Composable { text: String, change: (String) -> Unit, label: Text -> OutlinedTextField(text, change, label = { androidx.compose.material3.Text(t(label)) }, visualTransformation = PasswordVisualTransformation(), singleLine = true, isError = problem != null, modifier = Modifier.fillMaxWidth()) }
+    AlertDialog(onDismissRequest = onDismiss, title = { androidx.compose.material3.Text(t(Text.WebPassword)) }, text = { Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Hint(t(Text.PasswordHint)); field(value, { value = it }, Text.Password); field(again, { again = it }, Text.PasswordConfirm)
+        if (problem != null) androidx.compose.material3.Text(t(problem), color = androidx.compose.material3.MaterialTheme.colorScheme.error)
+    } }, confirmButton = { TextButton(onClick = { save(value) }, enabled = problem == null && value.isNotEmpty() && again == value) { androidx.compose.material3.Text(t(Text.Save)) } }, dismissButton = { TextButton(onClick = onDismiss) { androidx.compose.material3.Text(t(Text.Cancel)) } })
 }
 @Composable internal fun ConfirmDialog(title: Text, hint: Text, dismiss: () -> Unit, confirm: () -> Unit) { AlertDialog(onDismissRequest = dismiss, title = { androidx.compose.material3.Text(t(title)) }, text = { Hint(t(hint)) }, confirmButton = { TextButton(onClick = confirm) { androidx.compose.material3.Text(t(Text.Confirm)) } }, dismissButton = { TextButton(onClick = dismiss) { androidx.compose.material3.Text(t(Text.Cancel)) } }) }
 @Composable private fun PolicyDialog(title: Text, wide: Boolean, once: Boolean, dismiss: () -> Unit, allowsTrust: Boolean = true, confirm: (JsonObject?) -> Unit) {

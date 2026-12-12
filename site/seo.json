@@ -63,6 +63,10 @@
     "agents": [
       "Keyala For Agents — Use APIs Without Receiving the API Key",
       "Let AI agents request API calls without receiving your provider key. Phone approvals, scoped grants and request tracking. KFA experimental preview."
+    ],
+    "account-deletion": [
+      "Delete your Keyala account",
+      "Request deletion of your Keyala account and associated data, in the app or by email."
     ]
   },
   "zh-Hant": {
@@ -129,6 +133,10 @@
     "agents": [
       "Keyala For Agents — Agent 使用 API，不必取得你的金鑰",
       "讓 AI agents 透過 Keyala 請求 API 呼叫，供應商金鑰留在伺服器。手機批准、授權範圍與請求追蹤。KFA 實驗預覽。"
+    ],
+    "account-deletion": [
+      "刪除你的 Keyala 帳號",
+      "在 App 內或透過 Email，要求刪除 Keyala 帳號與相關資料。"
     ]
   },
   "ja": {
@@ -195,6 +203,10 @@
     "agents": [
       "Keyala For Agents — APIキーを渡さずにエージェントとAPIを使う",
       "Keyalaを通してAIエージェントがAPIを利用。スマートフォンでの許可、範囲を限定したgrant、リクエスト追跡。KFA実験プレビュー。"
+    ],
+    "account-deletion": [
+      "Keyalaアカウントの削除",
+      "アプリまたはメールで、Keyalaアカウントと関連データの削除を依頼できます。"
     ]
   }
 }

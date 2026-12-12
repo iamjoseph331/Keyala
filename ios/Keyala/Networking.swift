@@ -191,6 +191,11 @@ final class APIClient {
         struct Body: Encodable { let password: String }
         let _: EmptyResponse = try await send("/v1/me/password", method: password == nil ? "DELETE" : "PUT", body: password.map { Body(password: $0) })
     }
+    func hasWebPassword() async throws -> Bool {
+        struct Me: Decodable { let hasPassword: Bool; enum CodingKeys: String, CodingKey { case hasPassword = "has_password" } }
+        let me: Me = try await send("/v1/me")
+        return me.hasPassword
+    }
     func requests(status: String? = nil, limit: Int = 100, beforeID: String? = nil) async throws -> [RequestRecord] {
         return try await send(Self.requestListPath(status: status, limit: limit, beforeID: beforeID), response: [RequestRecord].self)
     }

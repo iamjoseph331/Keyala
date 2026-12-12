@@ -258,7 +258,7 @@ either.
 - **Messages:** on `request.created` and on a daily spend alert, never prompt, response, model, cost or provider.
   Tapping opens the authenticated detail view; nothing is approved from the notification.
   - **APNs:** generic alert (title `Keyala`, body `Open Keyala to review a request`; app/vendor/model text only when the
-    operator sets `KEYALA_APNS_DETAILED=1`) plus category `KEYALA_REQUEST` + `request_id`, or `KEYALA_ALERT` + `grant_id`.
+    operator sets `KEYALA_APNS_DETAILED=1`, and never for agent requests, which stay generic even then) plus category `KEYALA_REQUEST` + `request_id`, or `KEYALA_ALERT` + `grant_id`.
   - **FCM:** DATA ONLY, high priority, TTL 600 s, no `notification` block (so the system never shows a queued push after
     logout). String `data` keys, exactly: `category` (`KEYALA_REQUEST` or `KEYALA_ALERT`), `session_tag`, and `request_id`
     or `grant_id`. `session_tag` = `base64url(SHA-256(session token))` of the session that registered the device (the same
@@ -344,12 +344,14 @@ preferences PATCH. An expired web token is `401 unauthorized`.
   and unexpired, first decision wins, otherwise `409 not_pending`.
 - `GET /login/{id}` (HTML, "Open in the Keyala app" -> `keyala://login/{id}`), `GET /login/{id}/qr.svg`.
 
-**Web password.** `PUT /v1/me/password {password}` (app session; 12..=200 chars else 400; stored as an argon2id hash on the
+**Web password.** `PUT /v1/me/password {password}` (app session; 8..=200 characters, any character, else 400; stored as an argon2id hash on the
 user; -> `{has_password:true}`), `DELETE /v1/me/password` (-> `{has_password:false}`). Both end every web-scoped session of the account (password or phone
 sign-in); app sessions stay (**behavior change**, KEYALA-33). Both also void any outstanding reset link.
+Every set, reset or removal also mails a notice ("Your Keyala web password was changed|removed") after the answer,
+from the same sender to the same verified address as the reset link below; no address or no mail transport: nothing.
 **Emailed reset (KEYALA-33).** `POST /v1/auth/password/forgot {email}` (no auth) always answers `{sent:true}`; 429
 `rate_limited` at 5 per hour per address. Only when the email matches an account (case-insensitive) that has a web
-password, at most 3 per hour per account (silently), a mail goes out after the answer: from `Keyala <support@keyala.io>`
+password, at most 3 per hour per account (silently), a mail goes out after the answer: from `Keyala <support@services.keyala.io>` (reply-to support@keyala.io)
 to the account's verified address under the coupon-mail rules (`users.notify_email` for Apple/Google, never `.invalid`, never
 an address the client chose; dev accounts only under `KEYALA_EMAIL_MOCK`), with `{public_url}/console#reset={token}`. Needs
 `KEYALA_RESEND_API_KEY` (or the mock); otherwise nothing is sent. A new link replaces the older one (hash only on the user,
@@ -582,15 +584,15 @@ secret and submits calls through the ordinary proxy; the phone approves each one
   plus output and that `usage.completion_tokens` includes thinking: until then a call is 400 `model_not_allowed`
   ("has not passed its release check") for app and agent grants alike, whatever `KEYALA_PRICES_VERIFIED` says;
   only mock mode serves them. App grants use the same rules (vendors plan V1).
-- **Not in this slice** (see the design): key-version binding (`409 key_changed`), push throttling and generic agent
-  push text, `sending_at` sweeper, streamed 1 MB response cap, `estimate_log`, `price_version` on requests, counters
+- **Not in this slice** (see the design): key-version binding (`409 key_changed`), push throttling, `sending_at`
+  sweeper, streamed 1 MB response cap, `estimate_log`, `price_version` on requests, counters
   and the other Logs Phase 1 fields, app UI for agent grants.
 - **Tests.** `backend/tests/flow.rs` (Keyala For Agents block), mock vendor only.
 
-### Staging sample account (`KEYALA_MOCK_LOGIN`, migration `0025_mock_transport.sql`)
-CONTRACT CHANGE (additive; inert unless configured). Staging runs on Render's free plan, so every restart wipes the
-testers' data. One account that is always there, with all its data regenerated at every start, lets a phone or tester
-see history, usage and key screens without a real key. It is a separate account, not a mode of any real one.
+### Staging sample account (`KEYALA_MOCK_LOGIN`, migrations `0025_mock_transport.sql`, `0028_mock_fixtures.sql`)
+CONTRACT CHANGE (additive; inert unless configured). One account that is always there lets a phone or tester see
+history, usage, key, coupon and Plaza screens without a real key. It is a separate account, not a mode of any real one.
+Staging now keeps its database on a persistent disk, so the account's data is created once and kept (below).
 - **Config.** `KEYALA_MOCK_LOGIN=username:sha256hex(password)` (same format and checks as `KEYALA_PASSWORD_LOGIN`; a
   different username). Accepted only when `KEYALA_PUBLIC_URL` is `https://staging.keyala.io` (no port) or a local
   address (`localhost`, `127.0.0.1`, `[::1]`). Anything else, production `https://app.keyala.io` included, makes the
@@ -610,29 +612,45 @@ see history, usage and key screens without a real key. It is a separate account,
   model is allowed because the call is mocked). The global `KEYALA_VENDOR_MOCK` still fakes everything; otherwise every
   other account keeps the real transport. The stored column, not the env var, decides: unsetting `KEYALA_MOCK_LOGIN`
   later closes the sign-in but leaves the account mock.
-- **Restrictions.** A `mock` account can neither issue nor claim a coupon: `POST /v1/me/coupons/{code}/claim`, a sponsored
-  connect approval and `POST /v1/me/apps/{id}/coupons` answer `403 mock_account_restricted` and change no balance. (Its
-  calls would be faked while the coupon balance they hold and settle is real.) It never receives email (its `.invalid`
-  address is never a recipient) and the seed sends no push.
-- **Sample data.** At every start, in one transaction, everything this account owns (requests, grants, keys, usage
-  connections and snapshots, statements, enrollments, OAuth flows) is deleted and rebuilt with fixed ids scoped to the
-  configured username (so a restart on a kept database and a fresh database give the same rows, and an account left by an
-  earlier username stays `mock` and untouched, its rows never colliding with the new ones). No other account is read
-  or written: three `[Mock]`
-  keys (OpenAI, OpenRouter, ElevenLabs, fake key text), three `[Mock]` apps with an `ask`, a `count` (5 left) and a
-  revoked grant (no app secret and no grant token exists), 36 history requests, the newest about a minute old and the
-  oldest about 28 days, with `completed` (some with usage unknown or reported as zero), `denied`, `failed`,
-  `uncertain` and `expired` statuses (costs from the server's own price table), plus ONE `pending` request on the `ask`
-  grant (`[Mock] Please approve this sample request`, open for an hour from the start) that the phone owner can approve
-  once; the account's mock transport completes it with a fake answer,
-  prompts and answers marked `[Mock]` and sealed like any request, and two usage connections (OpenRouter, ElevenLabs)
-  with a snapshot. No `approved` or `sending` request is written (the startup resume would send it), and the seed notifies no one. Changes a
-  tester makes to this account last until the next start.
+- **Restrictions.** A `mock` account cannot issue a coupon (`POST /v1/me/apps/{id}/coupons` answers `403
+  mock_account_restricted`). Coupon money never crosses transports. `coupon_batches.funding` is `live` (default: every batch
+  an app owner creates) or `mock` (a sample batch only the seed writes, with a fake key and a fake budget); it is fixed
+  when the row is created (trigger), so it does not depend on the issuer, who may delete the account. A claim (`POST
+  /v1/me/coupons/{code}/claim`, a sponsored connect approval), the coupon preview, `check_use` at call time and the claim
+  of a send all require `funding` to equal the claimant's `users.transport`. A live account asking about a `mock` batch
+  gets `404 coupon_not_found` (it does not exist for it); a `mock` account on a `live` batch gets `403
+  mock_account_restricted`. A refused claim rolls its reservation back, so no balance, ledger row or coupon changes. The
+  account never receives email (its `.invalid` address is never a recipient) and the seed sends no push.
+- **Sample data, versioned.** `users.mock_fixtures` is the version of the data an account holds. At start, an account
+  below `FIXTURE_VERSION` (2) gets what it lacks in ONE transaction with `INSERT OR IGNORE` and no delete, then the marker
+  is raised; at the current version a start does nothing. A new account gets everything; an account that holds the
+  original data (version 0, rebuilt on every start until now) gets v2 beside it, keeping every row, edit, key or request
+  added since (a row of the original set that was deleted is added back by that one upgrade). Later starts never reset it
+  and the account is never rebuilt: delete it (`POST /v1/me/delete`, confirmed with its login password) and sign in again
+  for a fresh copy. Nothing in an account is ever deleted by the seed, and no other account is read or written.
+  - v1 (ids carry the username): three `[Mock]` keys (OpenAI, OpenRouter, ElevenLabs, fake key text), three `[Mock]` apps
+    with an `ask`, a `count` (5 left) and a revoked grant (no app secret, no grant token), 36 history requests (newest
+    about a minute old, oldest about 28 days: `completed`, some with usage unknown or zero, `denied`, `failed`,
+    `uncertain`, `expired`; costs from the server's own price table), ONE `pending` `ask` request (`[Mock] Please approve
+    this sample request`, open for an hour from the first start, then `expired` for good), and two usage connections.
+  - v2 (ids carry a hash of the username and the account id, so a recreated account gets new ids and what the old one left
+    stays: orphaned batches, its unlisted apps, other accounts' coupons and grants): three `[Mock]` apps owned by the
+    account, approved for Plaza (`[Mock] Resume Tailor`, `[Mock] Flashcards`, `[Mock] Daily Reflection`; homepage
+    `https://keyala.io/examples/{resume-tailor|flashcards|daily-reflection}/?server=staging&app=<app id>`, registered
+    `allowed_origins` `https://keyala.io` and `https://iamjoseph331.github.io`, so a page can `POST /v1/connect` with
+    `app_id` from those origins and no secret). Note: the published examples read `app` only on localhost today, so off
+    localhost they connect their own app id until they honour it for `server=staging`. Four `funding = mock` batches of $0.25
+    coupons, codes `KC-` + 22 characters derived from the scope (shown to the account as issuer in
+    `GET /v1/me/apps/{id}/coupons`): `open` (unclaimed, claimable), `live` (claimed, active, two settled calls and one
+    pending coupon request to approve; approval holds, the mock answers, the estimate settles), `lapsed` (expired,
+    closed, balance returned) and `pulled` (batch revoked, key wiped). Batch totals obey total = free + coupon
+    remaining/held + spent, with matching ledger rows. Listings stay only while `KEYALA_PLAZA_ENABLED` is on (the public
+    list is 404 otherwise); production seeds nothing. No `approved` or `sending` request is written, and the seed
+    notifies no one.
 - **Fail closed.** `mock_transport` of an account that is not in the table is an error, never "live" (the global
   `KEYALA_VENDOR_MOCK` still answers true).
-- **Not covered.** The sample apps have no secret, so a new request from an app needs a real test app; push tokens a
-  tester registers from their own phone work as for any account; the sample account does not show a persistent-disk
-  staging (that is a hosting decision).
+- **Not covered.** The sample apps have no secret, so a new request from a server app needs a real test app (a browser page
+  connects by origin as above); push tokens a tester registers from their own phone work as for any account.
 - **Tests.** `backend/tests/mock_account.rs`: every outbound request of the server is sent to a local trap
   (`HTTPS_PROXY`) and counted, with an ordinary account on the same server as the control.
 
