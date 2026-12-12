@@ -515,7 +515,7 @@ pub fn router(state: AppState) -> Router {
         .route("/v1/anthropic/v1/messages", post(proxy::anthropic)) // official SDK: base_url + /v1/messages
         .route("/v1/openrouter/chat/completions", post(proxy::openrouter))
         .route("/v1/gemini/chat/completions", post(proxy::gemini))
-        .route("/v1/xai/chat/completions", post(proxy::xai))
+        .route("/v1/xai/responses", post(proxy::xai))
         .route(
             "/v1/elevenlabs/text-to-speech/{voice_id}",
             post(proxy::elevenlabs_tts),

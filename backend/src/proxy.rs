@@ -174,6 +174,9 @@ async fn proxy(
             }
             pricing::validate_tts(&mut payload, allow_unpriced)?
         }
+        None if pricing::responses_shape(vendor) => {
+            pricing::validate_responses(&mut payload, allow_unpriced)?
+        }
         None => pricing::validate(vendor, &mut payload, allow_unpriced)?,
     };
     if chk.model.gated && !mock {
@@ -921,7 +924,14 @@ fn mock(vendor: &str, payload: &str, key: &str, url: &str) -> Up {
         .into_iter()
         .rev()
         .collect();
-    let mut v = if pricing::openai_shape(vendor) {
+    let mut v = if pricing::responses_shape(vendor) {
+        json!({"id": "resp_mock", "object": "response", "created_at": 0, "model": model, "status": "completed",
+               "output": [{"type": "message", "role": "assistant", "status": "completed",
+                           "content": [{"type": "output_text", "text": text, "annotations": []}]}],
+               "store": false,
+               "usage": {"input_tokens": inp, "output_tokens": out, "output_tokens_details": {"reasoning_tokens": 0},
+                         "total_tokens": inp + out}})
+    } else if pricing::openai_shape(vendor) {
         json!({"id": "chatcmpl-mock", "object": "chat.completion", "created": 0, "model": model,
                "choices": [{"index": 0, "message": {"role": "assistant", "content": text}, "finish_reason": "stop"}],
                "usage": {"prompt_tokens": inp, "completion_tokens": out, "total_tokens": inp + out}})
