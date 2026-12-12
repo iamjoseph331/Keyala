@@ -57,7 +57,11 @@
     <string name="add_passkey">Add passkey</string>
     <string name="fresh_identity">Confirm your identity again to continue.</string>
     <string name="web_password">Web password</string>
-    <string name="password_hint">Set a password for web sign-in. Leave blank to keep the current password.</string>
+    <string name="password_hint">Set a password for web sign-in, at least 8 characters.</string>
+    <string name="password_confirm">Confirm password</string>
+    <string name="password_short">Use at least 8 characters.</string>
+    <string name="password_long">Use 200 characters or fewer.</string>
+    <string name="password_mismatch">Passwords don’t match.</string>
     <string name="reset_web_password">Reset web password</string>
     <string name="reset_web_password_hint">Resetting signs you out of every web session.</string>
     <string name="stop_all">Stop all app access</string>

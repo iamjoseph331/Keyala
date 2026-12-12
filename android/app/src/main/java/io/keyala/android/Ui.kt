@@ -191,7 +191,7 @@ private val sage = Color(0xFF507B66)
     Receipt { Headline(t(Text.Passkeys)); passkeys.forEach { key -> Row { androidx.compose.material3.Text(key.text("name"), Modifier.weight(1f)); TextButton(onClick = { removePasskey = key.text("id") }) { androidx.compose.material3.Text(t(Text.Delete)) } } }; Action(Text.AddPasskey) { fresh = "passkey" } }
     Receipt { Headline(t(Text.WebPassword)); Hint(t(Text.PasswordHint)); Action(if (me.flag("has_password")) Text.ResetPassword else Text.Save) { password = true }; if (me.flag("has_password")) Hint(t(Text.ResetHint)); if (me.flag("has_password")) TextButton(onClick = { confirm = Text.WebPassword }) { androidx.compose.material3.Text(t(Text.Delete)) } }
     Receipt { Action(Text.StopAll) { confirm = Text.StopAll }; Hint(t(Text.StopAllHint)); Action(Text.RevokeSessions) { confirm = Text.RevokeSessions }; Action(Text.Logout) { confirm = Text.Logout }; Action(Text.DeleteAccount) { fresh = "delete" } }
-    if (password) InputDialog(Text.WebPassword, Text.Password, "", Text.PasswordHint, secret = true, onDismiss = { password = false }) { value -> if (value.length in 12..200) { vm.mutate("PUT", "/v1/me/password", json("password" to value), verify); password = false } else vm.error.value = "invalid_password" }
+    if (password) PasswordDialog(onDismiss = { password = false }) { value -> vm.mutate("PUT", "/v1/me/password", json("password" to value), verify); password = false }
     if (fresh != null) FreshDialog(vm, identity, fresh == "delete", { fresh = null }) { proof ->
         if (fresh == "delete") vm.deleteAccount(proof) else vm.addPasskey(proof, identity::registerPasskey)
         fresh = null
@@ -327,6 +327,17 @@ private val sage = Color(0xFF507B66)
 @Composable private fun InputDialog(title: Text, label: Text, initial: String, hint: Text?, secret: Boolean = false, onDismiss: () -> Unit, save: (String) -> Unit) {
     var value by remember { mutableStateOf(initial) }
     AlertDialog(onDismissRequest = onDismiss, title = { androidx.compose.material3.Text(t(title)) }, text = { Column(verticalArrangement = Arrangement.spacedBy(12.dp)) { if (hint != null) Hint(t(hint)); if (secret) OutlinedTextField(value, { value = it }, label = { androidx.compose.material3.Text(t(label)) }, visualTransformation = PasswordVisualTransformation(), singleLine = true, modifier = Modifier.fillMaxWidth()) else OutlinedTextField(value, { value = it }, label = { androidx.compose.material3.Text(t(label)) }, singleLine = true, modifier = Modifier.fillMaxWidth()) } }, confirmButton = { TextButton(onClick = { save(value) }, enabled = value.isNotBlank()) { androidx.compose.material3.Text(t(Text.Save)) } }, dismissButton = { TextButton(onClick = onDismiss) { androidx.compose.material3.Text(t(Text.Cancel)) } })
+}
+/** Says what is wrong while typing; length counts code points like the server, any character is allowed. */
+@Composable private fun PasswordDialog(onDismiss: () -> Unit, save: (String) -> Unit) {
+    var value by remember { mutableStateOf("") }; var again by remember { mutableStateOf("") }
+    val count = value.codePointCount(0, value.length)
+    val problem = when { value.isEmpty() -> null; count < 8 -> Text.PasswordShort; count > 200 -> Text.PasswordLong; again.isNotEmpty() && again != value -> Text.PasswordMismatch; else -> null }
+    val field = @Composable { text: String, change: (String) -> Unit, label: Text -> OutlinedTextField(text, change, label = { androidx.compose.material3.Text(t(label)) }, visualTransformation = PasswordVisualTransformation(), singleLine = true, isError = problem != null, modifier = Modifier.fillMaxWidth()) }
+    AlertDialog(onDismissRequest = onDismiss, title = { androidx.compose.material3.Text(t(Text.WebPassword)) }, text = { Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Hint(t(Text.PasswordHint)); field(value, { value = it }, Text.Password); field(again, { again = it }, Text.PasswordConfirm)
+        if (problem != null) androidx.compose.material3.Text(t(problem), color = androidx.compose.material3.MaterialTheme.colorScheme.error)
+    } }, confirmButton = { TextButton(onClick = { save(value) }, enabled = problem == null && value.isNotEmpty() && again == value) { androidx.compose.material3.Text(t(Text.Save)) } }, dismissButton = { TextButton(onClick = onDismiss) { androidx.compose.material3.Text(t(Text.Cancel)) } })
 }
 @Composable internal fun ConfirmDialog(title: Text, hint: Text, dismiss: () -> Unit, confirm: () -> Unit) { AlertDialog(onDismissRequest = dismiss, title = { androidx.compose.material3.Text(t(title)) }, text = { Hint(t(hint)) }, confirmButton = { TextButton(onClick = confirm) { androidx.compose.material3.Text(t(Text.Confirm)) } }, dismissButton = { TextButton(onClick = dismiss) { androidx.compose.material3.Text(t(Text.Cancel)) } }) }
 @Composable private fun PolicyDialog(title: Text, wide: Boolean, once: Boolean, dismiss: () -> Unit, allowsTrust: Boolean = true, confirm: (JsonObject?) -> Unit) {

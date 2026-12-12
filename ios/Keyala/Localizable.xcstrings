@@ -11459,24 +11459,24 @@
         }
       }
     },
-    "Use 12 to 200 characters for your web password.": {
+    "Use 8 to 200 characters for your web password.": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Use 12 to 200 characters for your web password."
+            "value": "Use 8 to 200 characters for your web password."
           }
         },
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "網頁密碼請使用 12 至 200 個字元。"
+            "value": "網頁密碼請使用 8 至 200 個字元。"
           }
         },
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "ウェブ用パスワードは12〜200文字にしてください。"
+            "value": "ウェブ用パスワードは8〜200文字にしてください。"
           }
         }
       }
@@ -11525,24 +11525,24 @@
         }
       }
     },
-    "Use at least 12 characters. Scan the web sign-in QR instead if you prefer not to set a password.": {
+    "Use at least 8 characters. Scan the web sign-in QR instead if you prefer not to set a password.": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Use at least 12 characters. Scan the web sign-in QR instead if you prefer not to set a password."
+            "value": "Use at least 8 characters. Scan the web sign-in QR instead if you prefer not to set a password."
           }
         },
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "請使用至少 12 個字元。不想設定密碼，也可以掃描網頁登入 QR code。"
+            "value": "請使用至少 8 個字元。不想設定密碼，也可以掃描網頁登入 QR code。"
           }
         },
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "12文字以上にしてください。パスワードを設定したくない場合は、ウェブログイン用 QR コードを読み取れます。"
+            "value": "8文字以上にしてください。パスワードを設定したくない場合は、ウェブログイン用 QR コードを読み取れます。"
           }
         }
       }
@@ -11609,6 +11609,72 @@
           "stringUnit": {
             "state": "translated",
             "value": "ウェブ用パスワードを保存"
+          }
+        }
+      }
+    },
+    "Use at least 8 characters.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Use at least 8 characters."
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "請使用至少 8 個字元。"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "8文字以上にしてください。"
+          }
+        }
+      }
+    },
+    "Use 200 characters or fewer.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Use 200 characters or fewer."
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "請使用 200 個字元以內。"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "200文字以内にしてください。"
+          }
+        }
+      }
+    },
+    "Passwords don’t match.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Passwords don’t match."
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "兩次輸入的密碼不一致。"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "パスワードが一致しません。"
           }
         }
       }
