@@ -82,10 +82,20 @@ class CouponController(
         mutable.value = state.value.copy(selected = coupon, code = null, preview = null, loading = false, error = null, uncertain = false)
         refresh()
     }
-    fun back() = openList()
-    fun close() {
+    fun back() {
+        if (!state.value.signedIn) close(abandon = true)
+        else if (state.value.code != null || detailId != null) openList()
+        else close()
+    }
+    fun close(abandon: Boolean = false) {
         revision++; read?.cancel()
-        mutable.value = state.value.copy(visible = false, loading = false)
+        if (abandon) detailId = null
+        mutable.value = state.value.copy(visible = false, loading = false,
+            code = if (abandon) null else state.value.code,
+            preview = if (abandon) null else state.value.preview,
+            selected = if (abandon) null else state.value.selected,
+            error = if (abandon) null else state.value.error,
+            uncertain = if (abandon) false else state.value.uncertain)
     }
     fun refresh() {
         val auth = token ?: return

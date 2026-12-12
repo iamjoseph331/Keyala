@@ -427,7 +427,7 @@ Key：個人 Gemini · 末四碼 1234
 6. **錯誤處理**：`trust_not_allowed`、`policy_not_allowed_yet` 顯示伺服器訊息；正常 UI 不會觸發。
 7. **共通**：三語（en／ja／zh-Hant）、深淺色、大字級、VoiceOver／TalkBack；ContractTests 補 Agent preview／grant 解碼與 8 碼解析。
 
-不在 v1：推播文字泛化與合併（後端尚未做）、金額 ↔ token toggle、`key_changed` 狀態、估價 log 顯示。
+不在 v1：推播合併（後端尚未做；Agent 推播文字已一律泛化）、金額 ↔ token toggle、`key_changed` 狀態、估價 log 顯示。
 
 ## 16. 上線閘門
 

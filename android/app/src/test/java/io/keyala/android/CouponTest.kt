@@ -247,4 +247,45 @@ class CouponTest {
         }
     }
 
+    @Test fun abandoningSignedOutCouponDoesNotResumeAfterSignIn() = runBlocking {
+        val controller = CouponController(this)
+        val origin = "https://app.keyala.io"
+        controller.bind(origin, null)
+        controller.openCode(code)
+        controller.close(abandon = true)
+        controller.bind(origin, "fake-session", resumeSignIn = true)
+        assertFalse(controller.state.value.visible)
+        assertNull(controller.state.value.code)
+        assertNull(controller.state.value.preview)
+    }
+
+    @Test fun backReturnsFromPreviewAndDetailToListThenClosesWithoutRefetching() = runBlocking {
+        MockWebServer().use { server ->
+            server.enqueue(MockResponse().setBody(offer()))
+            repeat(3) { server.enqueue(MockResponse().setBody("[$coupon]")) }
+            server.start()
+            val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+            try {
+                val controller = CouponController(scope)
+                controller.bind(server.url("/").toString(), "fake-session")
+                controller.openCode(code)
+                waitFor { !controller.state.value.loading }
+                controller.back()
+                waitFor { !controller.state.value.loading }
+                assertTrue(controller.state.value.visible)
+                assertNull(controller.state.value.code)
+                assertNull(controller.state.value.selected)
+                controller.select(controller.state.value.coupons.single())
+                waitFor { !controller.state.value.loading }
+                controller.back()
+                waitFor { !controller.state.value.loading }
+                assertTrue(controller.state.value.visible)
+                assertNull(controller.state.value.selected)
+                controller.back()
+                assertFalse(controller.state.value.visible)
+                assertEquals(4, server.requestCount)
+            } finally { scope.cancel() }
+        }
+    }
+
 }
