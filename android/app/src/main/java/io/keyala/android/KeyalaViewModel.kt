@@ -73,7 +73,7 @@ class KeyalaViewModel(application: Application) : AndroidViewModel(application) 
                 if (epoch == generation && e !is GetCredentialCancellationException && e !is CreateCredentialCancellationException) {
                     if (e is IOException && e !is ApiException) connected.value = false
                     if (e is ApiException && e.status == 401 && e.code == "unauthorized" && session.value != null) clearSession()
-                    error.value = if (e is ApiException) e.code.takeIf { it in listOf("trust_not_allowed", "policy_not_allowed_yet", "reauth_failed", "invalid_key", "request_in_flight", "no_key", "route_changed", "invalid_password", "provider_unavailable", "provider_permission_required") } ?: "http_${e.status}" else if (e is NoCredentialException) "no_credentials" else if (e.message == "google_not_configured") "google_not_configured" else "network_error"
+                    error.value = if (e is ApiException) encodeAgentPolicyError(e.code, e.message) ?: e.code.takeIf { it in listOf("trust_not_allowed", "policy_not_allowed_yet", "reauth_failed", "invalid_key", "request_in_flight", "no_key", "route_changed", "invalid_password", "provider_unavailable", "provider_permission_required") } ?: "http_${e.status}" else if (e is NoCredentialException) "no_credentials" else if (e.message == "google_not_configured") "google_not_configured" else "network_error"
                 }
             }
         }
@@ -197,10 +197,14 @@ class KeyalaViewModel(application: Application) : AndroidViewModel(application) 
     fun requestDecision(id: String, revision: Int, approve: Boolean, policy: JsonObject?, verify: suspend () -> Boolean) = action {
         if (!connected.value) { error.value = "network_error"; return@action }
         if (!requestSelection.matches(id, revision)) return@action
-        if (approve && !verify()) return@action
-        currentCoroutineContext().ensureActive()
-        if (!connected.value || !requestSelection.matches(id, revision)) return@action
-        if (approve && policy?.text("mode") == "trust" && detail.value?.requestAllowsTrust() != true) { error.value = "trust_not_allowed"; return@action }
+        val currentRequest = requestDecisionRequestAfterVerification(
+            id = id,
+            approve = approve,
+            verify = verify,
+            stillCurrent = { connected.value && requestSelection.matches(id, revision) },
+            latestRequest = { detail.value },
+        ) ?: return@action
+        if (approve && policy?.text("mode") == "trust" && !currentRequest.requestAllowsTrust()) { error.value = "trust_not_allowed"; return@action }
         val body = buildJsonObject { if (policy != null) put("policy", policy) }
         val result = api.call("POST", "/v1/me/requests/${id}/${if (approve) "approve" else "deny"}", body).jsonObject
         if (requestSelection.matches(id, revision)) detail.value = result

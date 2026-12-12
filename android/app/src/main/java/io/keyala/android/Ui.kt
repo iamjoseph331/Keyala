@@ -86,7 +86,9 @@ private val sage = Color(0xFF507B66)
     }
 }
 @Composable private fun errorText(value: String): String {
-    return androidx.compose.ui.res.stringResource(when(value) {
+    val policyError = parseAgentPolicyError(value)
+    val code = policyError?.code ?: value
+    val localized = androidx.compose.ui.res.stringResource(when(code) {
     "trust_not_allowed" -> R.string.error_trust_not_allowed
     "policy_not_allowed_yet" -> R.string.error_policy_not_allowed_yet
     "no_credentials" -> R.string.error_no_credentials
@@ -112,6 +114,7 @@ private val sage = Color(0xFF507B66)
     "http_502", "http_503", "http_504" -> R.string.error_unavailable
     else -> R.string.error_generic
 })
+    return policyError?.let { "$localized\n\n${it.message}" } ?: localized
 }
 @Composable private fun ServerLabel(vm: KeyalaViewModel) { val server by vm.server.collectAsStateWithLifecycle(); androidx.compose.material3.Text(server, style = MaterialTheme.typography.labelMedium) }
 @Composable internal fun Headline(text: String) { androidx.compose.material3.Text(text, fontFamily = FontFamily.Serif, style = MaterialTheme.typography.headlineSmall) }
