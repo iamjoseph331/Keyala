@@ -57,7 +57,11 @@
     <string name="add_passkey">新增通行密鑰</string>
     <string name="fresh_identity">請再次驗證身分以繼續。</string>
     <string name="web_password">網頁登入密碼</string>
-    <string name="password_hint">設定網頁登入密碼。留白可保留目前密碼。</string>
+    <string name="password_hint">設定網頁登入密碼，至少 8 個字元。</string>
+    <string name="password_confirm">確認密碼</string>
+    <string name="password_short">請使用至少 8 個字元。</string>
+    <string name="password_long">請使用 200 個字元以內。</string>
+    <string name="password_mismatch">兩次輸入的密碼不一致。</string>
     <string name="reset_web_password">重設網頁登入密碼</string>
     <string name="reset_web_password_hint">重設後會登出所有網頁登入。</string>
     <string name="stop_all">停止所有應用程式存取</string>
