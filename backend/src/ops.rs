@@ -576,6 +576,14 @@ pub(crate) async fn verify_fresh_identity(s: &AppState, u: &str, b: &FreshIdenti
         if !ct_eq(Sha256::digest(pw.as_bytes()).as_slice(), hash) {
             return Err(reauth_failed());
         }
+    } else if let Some((_, hash)) =
+        crate::mockseed::enabled(&s.cfg).filter(|(n, _)| email == format!("{n}@mock.invalid"))
+    {
+        // the staging sample account re-confirms with its login password (it has no Apple or Google identity)
+        let pw = b.password.as_deref().ok_or_else(reauth_failed)?;
+        if !ct_eq(Sha256::digest(pw.as_bytes()).as_slice(), hash) {
+            return Err(reauth_failed());
+        }
     } else if !(s.cfg.dev_login
         && b.email
             .as_deref()

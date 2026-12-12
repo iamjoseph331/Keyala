@@ -22,7 +22,7 @@
     <string name="history">歷史紀錄</string>
     <string name="empty">目前沒有資料。</string>
     <string name="scan_qr">掃描 QR 碼</string>
-    <string name="enter_code">輸入連線代碼</string>
+    <string name="enter_code">輸入代碼（KY-… 或 KC-…）</string>
     <string name="review">檢查</string>
     <string name="payload">完整提示詞</string>
     <string name="response">回應</string>

@@ -18,7 +18,7 @@
             <intent-filter android:autoVerify="true">
                 <action android:name="android.intent.action.VIEW" /><category android:name="android.intent.category.DEFAULT" /><category android:name="android.intent.category.BROWSABLE" />
                 <data android:scheme="https" android:host="${appLinkHost}" />
-                <data android:pathPrefix="/connect/" /><data android:pathPrefix="/enroll/" /><data android:pathPrefix="/login/" />
+                <data android:pathPrefix="/connect/" /><data android:pathPrefix="/enroll/" /><data android:pathPrefix="/login/" /><data android:pathPrefix="/coupon/" />
             </intent-filter>
         </activity>
         <receiver android:name=".SpendingWidget" android:exported="false" android:label="@string/widget_spending_title">

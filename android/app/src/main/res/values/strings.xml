@@ -22,7 +22,7 @@
     <string name="history">History</string>
     <string name="empty">Nothing here yet.</string>
     <string name="scan_qr">Scan QR code</string>
-    <string name="enter_code">Enter connection code</string>
+    <string name="enter_code">Enter code (KY-… or KC-…)</string>
     <string name="review">Review</string>
     <string name="payload">Full prompt</string>
     <string name="response">Response</string>

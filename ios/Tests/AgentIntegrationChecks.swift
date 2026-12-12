@@ -31,6 +31,14 @@ import Foundation
         precondition(PairingLink.code(from: "keyala://connect/" + code) == code)
         let preview = try await api.connectPreview(code: code)
         precondition(preview.isAgent && preview.clientLabel == "Fixture computer" && preview.keyProvider == .gemini)
+        for policy in [Policy(mode: "count", remainingCount: 2), Policy(mode: "budget", remainingUSD: 1), Policy(mode: "trust", alertUSDPerDay: 1)] {
+            do {
+                try await api.connectDecision(code: code, approve: true, policy: policy, billingVendor: .gemini, keyID: key.id)
+                fatalError("Agent pairing accepted a policy other than Ask")
+            } catch APIError.http(let status, let message) {
+                precondition(status == 400 && !message.isEmpty)
+            }
+        }
         try await api.connectDecision(code: code, approve: true, policy: .once, billingVendor: .gemini, keyID: key.id)
         let paired = try await wire(base, "/v1/connect/" + code, token: pair["connect_secret"] as? String)
         let grantToken = paired["grant_token"] as! String
@@ -68,7 +76,18 @@ import Foundation
         precondition(after.maxRequests == 1 && after.expiresAt == end && after.keyID == key.id)
         let budget = try await api.updatePolicy(id: grantID, policy: Policy(mode: "budget", remainingUSD: 1))
         precondition(budget.budgetMicrousd == 1_000_000 && budget.expiresAt == end)
+        _ = try await api.updatePolicy(id: grantID, policy: .once)
+        let waiting = try await wire(base, "/v1/gemini/chat/completions", token: grantToken,
+            body: ["model": "gemini-3.6-flash", "max_tokens": 16,
+                   "messages": [["role": "user", "content": "Fictional revoked request"]]])
+        let waitingID = waiting["request_id"] as! String
         try await api.revoke(id: grantID)
+        let revoked = try await api.request(id: waitingID)
+        precondition(revoked.status == "denied" && revoked.response == nil)
+        do {
+            _ = try await api.decide(id: waitingID, approve: true, policy: .once)
+            fatalError("A stale approval succeeded after revocation")
+        } catch APIError.http(let status, _) { precondition(status == 409) }
     }
 
     private static func wire(_ base: String, _ path: String, token: String? = nil, body: [String: Any]? = nil) async throws -> [String: Any] {

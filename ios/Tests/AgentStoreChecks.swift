@@ -18,6 +18,30 @@ import Foundation
         store.errorMessage = ""
         await store.decide(request, approve: true, policy: Policy(mode: "trust"), reviewed: true)
         precondition(store.errorMessage.isEmpty && store.requests[0].status == "pending")
+        // A dialog may still hold an older app-shaped snapshot. Authority comes from
+        // the latest request in the store, even before grants have been loaded.
+        var staleApp = request
+        staleApp.grantKind = "app"
+        for kind: String? in ["agent", "unknown", "", nil] {
+            var latest = request
+            latest.grantKind = kind
+            store.requests = [latest]
+            await store.decide(staleApp, approve: true, policy: Policy(mode: "trust"), reviewed: true)
+            precondition(store.errorMessage.isEmpty && store.requests[0].status == "pending")
+            await store.decide(staleApp, approve: true, reviewed: false)
+            precondition(store.errorMessage.contains("review it before approving"))
+            store.errorMessage = ""
+        }
+        for status in ["expired", "denied", "completed", "failed", "uncertain", "sending"] {
+            var latest = request
+            latest.status = status
+            store.requests = [latest]
+            await store.decide(request, approve: true, reviewed: true)
+            precondition(store.errorMessage.isEmpty && store.requests[0].status == status)
+        }
+        store.requests = []
+        await store.decide(request, approve: true, reviewed: true)
+        precondition(store.errorMessage.isEmpty && store.requests.isEmpty)
         let grant = try JSONDecoder().decode(GrantRecord.self, from: Data(#"{"id":"fixture-grant","kind":"agent","app":{"id":"fixture","name":"Local agent"},"vendor":"openai","policy":{"mode":"ask","expires_at":"2099-01-01T00:00:00Z"}}"#.utf8))
         store.grants = [grant]
         let updated = await store.update(grant, policy: Policy(mode: "trust"))
