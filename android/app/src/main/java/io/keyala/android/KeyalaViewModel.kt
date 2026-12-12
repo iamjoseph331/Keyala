@@ -40,6 +40,8 @@ class KeyalaViewModel(application: Application) : AndroidViewModel(application) 
     val detail = MutableStateFlow<JsonObject?>(null)
     val link = MutableStateFlow<ReviewLink?>(null)
     val preview = MutableStateFlow<JsonObject?>(null)
+    val pendingAgentConnectCode = MutableStateFlow<String?>(null)
+    val connectedAgentLabel = MutableStateFlow<String?>(null)
     val oauth = MutableStateFlow<JsonObject?>(null)
     val error = MutableStateFlow<String?>(null)
     val busy = MutableStateFlow(false)
@@ -92,7 +94,7 @@ class KeyalaViewModel(application: Application) : AndroidViewModel(application) 
         generation++; jobs.cancel(); jobs = SupervisorJob(); live = null; refreshing = false
         clearStatementCache(getApplication())
         requests.value = emptyList(); history.value = emptyList(); grants.value = emptyList(); keys.value = emptyList(); providers.value = emptyList(); passkeys.value = emptyList()
-        requestSelection.select(null); linkSelection.select(null); detail.value = null; preview.value = null; me.value = buildJsonObject {}; preferences.value = buildJsonObject {}; oauth.value = null; flowId = null; busy.value = false; error.value = null
+        requestSelection.select(null); linkSelection.select(null); detail.value = null; preview.value = null; pendingAgentConnectCode.value = null; connectedAgentLabel.value = null; me.value = buildJsonObject {}; preferences.value = buildJsonObject {}; oauth.value = null; flowId = null; busy.value = false; error.value = null
     }
     fun changeServer(raw: String) {
         val origin = runCatching { canonicalOrigin(raw, BuildConfig.DEBUG) }.getOrElse { error.value = "invalid_server"; return }
@@ -177,6 +179,17 @@ class KeyalaViewModel(application: Application) : AndroidViewModel(application) 
         couponCode(raw, server.value)?.let { coupons.openCode(it); return }
         if (raw.startsWith("keyala://oauth/openrouter")) { refresh(); return }
         val parsed = reviewLink(raw, server.value) ?: run { error.value = "invalid_link"; return }
+        if (parsed.kind == "connect") { pendingAgentConnectCode.value = parsed.id; return }
+        openReviewLink(parsed)
+    }
+    fun clearPendingAgentConnectCode() { pendingAgentConnectCode.value = null }
+    fun reviewConnectCode(raw: String) {
+        val code = pairingCode(raw) ?: run { error.value = "invalid_link"; return }
+        pendingAgentConnectCode.value = null
+        val parsed = reviewLink("keyala://connect/$code", server.value) ?: run { error.value = "invalid_link"; return }
+        openReviewLink(parsed)
+    }
+    private fun openReviewLink(parsed: ReviewLink) {
         linkSelection.select(parsed); link.value = parsed; preview.value = null; loadLink()
     }
     fun code(value: String) {
@@ -200,6 +213,7 @@ class KeyalaViewModel(application: Application) : AndroidViewModel(application) 
         val body = if (selected.kind == "connect" && decision == "approve") buildJsonObject { put("policy", policy); keyId?.let { put("key_id", it) }; put("billing_vendor", billingVendor ?: shown.text("billing_vendor").ifBlank { shown.text("vendor") }) } else buildJsonObject {}
         val result = api.call("POST", "${linkPath(selected)}/$decision", body)
         if (linkSelection.matches(selected, revision)) {
+            if (selected.kind == "connect" && decision == "approve" && shown.isAgent()) connectedAgentLabel.value = shown.text("client_label")
             if (selected.kind == "enroll" && decision == "claim") preview.value = result.jsonObject else closeLink()
         }
         refresh()
@@ -218,6 +232,22 @@ class KeyalaViewModel(application: Application) : AndroidViewModel(application) 
         val body = buildJsonObject { if (policy != null) put("policy", policy) }
         val result = api.call("POST", "/v1/me/requests/${id}/${if (approve) "approve" else "deny"}", body).jsonObject
         if (requestSelection.matches(id, revision)) detail.value = result
+        refresh()
+    }
+    fun updateAgentPolicy(id: String, policy: JsonObject, verify: suspend () -> Boolean, stillSelected: () -> Boolean, done: () -> Unit) = action {
+        if (!connected.value) { error.value = "network_error"; return@action }
+        val sessionEpoch = generation
+        val latest = revalidateAgentGrantAfterAuth(
+            id = id,
+            verify = verify,
+            stillSelected = { generation == sessionEpoch && connected.value && stillSelected() },
+            loadLatest = { api.call("GET", "/v1/me/grants").objects().firstOrNull { it.text("id") == id } },
+        ) ?: run { refresh(); return@action }
+        currentCoroutineContext().ensureActive()
+        if (generation != sessionEpoch || !connected.value || !stillSelected() || !agentGrantActive(latest, java.time.Instant.now())) return@action
+        api.call("PATCH", "/v1/me/grants/$id", buildJsonObject { put("policy", policy) })
+        currentCoroutineContext().ensureActive()
+        if (generation == sessionEpoch && stillSelected()) done()
         refresh()
     }
     fun mutate(method: String, path: String, body: JsonObject? = null, verify: suspend () -> Boolean = { true }, done: (JsonElement) -> Unit = {}) = action {
