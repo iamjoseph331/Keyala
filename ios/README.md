@@ -431,3 +431,13 @@ There is no money-to-token or credit conversion. Approval budgets, statement
 PDF/CSV and Widget snapshots keep their existing units. Each key’s detail links
 to usage scoped to that key. The R6 presentation checks above cover unit selection,
 unknown/zero/large values, partial reporting and local preference persistence.
+
+## Privacy manifest
+
+`Keyala/PrivacyInfo.xcprivacy` is an app resource declaring the required-reason
+UserDefaults API with `CA92.1`: the app reads and writes its own settings such as
+language, appearance, selected server and approval preferences. The widget shares
+a bounded JSON file through App Groups and does not use UserDefaults in current
+source. This API declaration does not replace the App Store privacy-label data
+inventory. Re-audit both targets and inspect the Organizer privacy report whenever
+APIs or dependencies change.

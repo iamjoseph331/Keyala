@@ -261,10 +261,23 @@ async function account() {
   view === 'account' ? accountView(body) : view === 'ops' ? opsView(body) : appsView(body, who);
 }
 
-// Operators only (who.operator, KEYALA_OPERATORS): aggregate numbers, English only. Refreshes every 30 s while shown.
+// Operators only (who.operator): aggregate numbers and the admin list, English only. Refreshes every 30 s while shown.
 async function opsView(body) {
-  const g = gen, box = h('div');
-  body.append(box);
+  const g = gen, box = h('div'), admins = h('div');
+  body.append(box, h('h2', {}, 'Admins'), admins);
+  // who can see this tab: KEYALA_OPERATORS (server, fixed here) plus additions made below
+  const showAdmins = list => admins.replaceChildren(h('div', { class: 'card' }, list.map(o => h('div', { class: 'row' },
+      h('div', {}, h('code', {}, o.stable_id), ' ', h('span', { class: 'chip' }, o.source === 'env' ? 'KEYALA_OPERATORS' : 'added ' + when(o.added_at))),
+      o.source === 'env' ? h('span') : h('button', { class: 'danger', onclick: async () => {
+        if (!confirm('Remove ' + o.stable_id + ' from admins?')) return;
+        try { showAdmins(await api('POST', '/v1/ops/operators/remove', { id: o.stable_id })); } catch (e) { err.textContent = e.message; }
+      } }, 'Remove')))),
+    h('form', { class: 'row', onsubmit: async e => {
+      e.preventDefault(); err.textContent = '';
+      try { showAdmins(await api('POST', '/v1/ops/operators', { id: input.value })); input.value = ''; } catch (x) { err.textContent = x.message; }
+    } }, input, h('button', {}, 'Add admin')), err);
+  const input = h('input', { placeholder: 'Account email, or stable ID (google:… / apple:…)', style: 'flex:1', required: true }), err = h('div', { class: 'err' });
+  api('GET', '/v1/ops/operators').then(l => { if (g === gen) showAdmins(l); }, e => { if (g === gen) admins.replaceChildren(h('div', { class: 'err' }, e.message)); });
   const mb = b => b == null ? '—' : b >= 2 ** 30 ? (b / 2 ** 30).toFixed(1) + ' GB' : (b / 2 ** 20).toFixed(1) + ' MB';
   const card = (title, rows) => h('div', { class: 'card' }, h('h3', {}, title),
     rows.map(([k, v]) => h('div', { class: 'row' }, h('span', { class: 'muted' }, k), h('b', {}, String(v)))));

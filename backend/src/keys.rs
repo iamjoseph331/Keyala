@@ -45,7 +45,7 @@ pub struct Provider {
     pub path: Option<&'static str>,
 }
 
-/// Only `proxy` vendors may carry calls; ElevenLabs is storable and usage-only (see `storable_ok`).
+/// Only `proxy` vendors may carry calls; ElevenLabs carries text-to-speech calls only.
 /// Order is the order of `GET /v1/providers`.
 pub const PROVIDERS: [Provider; 6] = [
     Provider {
@@ -106,17 +106,18 @@ pub const PROVIDERS: [Provider; 6] = [
         id: "elevenlabs",
         name: "ElevenLabs",
         hint: "sk_…",
-        caps: &["key_check", "usage_connection"],
+        caps: &["proxy", "key_check", "usage_connection"],
         console: "https://elevenlabs.io/app/settings/api-keys",
-        app: false,
-        agent: false,
+        app: true,
+        agent: true,
         key_check: "https://api.elevenlabs.io/v1/user/subscription",
         auth: Auth::XiApiKey,
         prefix: "",
         not: &["sk-"], // OpenAI/Anthropic/OpenRouter keys use a hyphen; ElevenLabs sk_
         shape_msg: "This is not an ElevenLabs API key. It starts with sk_.",
-        upstream: None,
-        path: None,
+        // text-to-speech only; the voice id (checked by `pricing::voice_ok`) is appended to both (`proxy::tts_url`)
+        upstream: Some("https://api.elevenlabs.io/v1/text-to-speech"),
+        path: Some("/v1/elevenlabs/text-to-speech"),
     },
     Provider {
         id: "gemini",
@@ -150,8 +151,8 @@ pub const PROVIDERS: [Provider; 6] = [
         prefix: "",
         not: &["sk-", "sk_"],
         shape_msg: "This is not an xAI API key (it looks like another provider's key).",
-        upstream: Some("https://api.x.ai/v1/chat/completions"),
-        path: Some("/v1/xai/chat/completions"),
+        upstream: Some("https://api.x.ai/v1/responses"),
+        path: Some("/v1/xai/responses"),
     },
 ];
 
@@ -755,9 +756,12 @@ mod tests {
     fn provider_table_keeps_old_rules() {
         assert_eq!(
             id_list(|p| p.app),
-            "openai, anthropic, openrouter, gemini or xai"
+            "openai, anthropic, openrouter, elevenlabs, gemini or xai"
         );
-        assert_eq!(id_list(|p| p.agent), "openai, openrouter, gemini or xai");
+        assert_eq!(
+            id_list(|p| p.agent),
+            "openai, openrouter, elevenlabs, gemini or xai"
+        );
         let ok = |v: &str, k: &str| {
             let p = provider(v).unwrap();
             k.starts_with(p.prefix) && !p.not.iter().any(|n| k.starts_with(n))
@@ -770,7 +774,7 @@ mod tests {
         assert!(ok("elevenlabs", "sk_abc") && !ok("elevenlabs", "sk-abc"));
         assert!(ok("gemini", "AIzaabc") && !ok("gemini", "sk_abc") && !ok("gemini", "sk-abc"));
         assert!(ok("xai", "xai-abc") && !ok("xai", "sk-proj-abc") && !ok("xai", "sk_abc"));
-        // every proxy-capable row has a fixed upstream and a Keyala path; ElevenLabs has neither yet
+        // every proxy-capable row has a fixed upstream and a Keyala path
         for p in &PROVIDERS {
             assert_eq!(p.caps.contains(&"proxy"), p.upstream.is_some(), "{}", p.id);
             assert_eq!(p.upstream.is_some(), p.path.is_some(), "{}", p.id);

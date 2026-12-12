@@ -223,6 +223,7 @@ pub async fn seed(s: &AppState) -> Result<(), sqlx::Error> {
     let mut tx = s.db.begin().await?;
     // reset: everything this account owns, whoever created it. Every statement is bound to this one user id.
     for q in [
+        "DELETE FROM request_audio WHERE user_id=?1",
         "DELETE FROM requests WHERE user_id=?1",
         "DELETE FROM usage_snapshots WHERE user_id=?1",
         "DELETE FROM usage_connections WHERE user_id=?1",
