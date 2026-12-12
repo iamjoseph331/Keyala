@@ -58,6 +58,8 @@
     <string name="fresh_identity">続けるには、もう一度本人確認をしてください。</string>
     <string name="web_password">ウェブログイン用パスワード</string>
     <string name="password_hint">ウェブログイン用のパスワードを設定します。空欄にすると現在のパスワードを維持します。</string>
+    <string name="reset_web_password">ウェブログイン用パスワードを再設定</string>
+    <string name="reset_web_password_hint">再設定すると、すべてのウェブセッションからログアウトします。</string>
     <string name="stop_all">すべてのアプリのアクセスを停止</string>
     <string name="stop_all_hint">すべてのアプリの許可を取り消し、承認待ちのリクエストを拒否します。送信中のリクエストは完了する場合があります。</string>
     <string name="revoke_sessions">ほかの端末をログアウト</string>

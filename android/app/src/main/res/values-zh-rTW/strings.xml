@@ -58,6 +58,8 @@
     <string name="fresh_identity">請再次驗證身分以繼續。</string>
     <string name="web_password">網頁登入密碼</string>
     <string name="password_hint">設定網頁登入密碼。留白可保留目前密碼。</string>
+    <string name="reset_web_password">重設網頁登入密碼</string>
+    <string name="reset_web_password_hint">重設後會登出所有網頁登入。</string>
     <string name="stop_all">停止所有應用程式存取</string>
     <string name="stop_all_hint">撤銷所有應用程式授權並拒絕待處理的請求。已在傳送中的請求仍可能完成。</string>
     <string name="revoke_sessions">登出其他裝置</string>

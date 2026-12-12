@@ -58,6 +58,8 @@
     <string name="fresh_identity">Confirm your identity again to continue.</string>
     <string name="web_password">Web password</string>
     <string name="password_hint">Set a password for web sign-in. Leave blank to keep the current password.</string>
+    <string name="reset_web_password">Reset web password</string>
+    <string name="reset_web_password_hint">Resetting signs you out of every web session.</string>
     <string name="stop_all">Stop all app access</string>
     <string name="stop_all_hint">Revoke all app grants and deny pending requests. Calls already being sent may still finish.</string>
     <string name="revoke_sessions">Sign out other devices</string>
