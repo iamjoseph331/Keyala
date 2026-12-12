@@ -94,7 +94,8 @@ pub struct Config {
     /// a fallback while Sign in with Apple is unavailable. Unset = `POST /v1/auth/password` is 404.
     pub password_login: Option<(String, [u8; 32])>,
     /// The staging sample account (KEYALA_MOCK_LOGIN=`username:sha256hex(password)`, same format as above): a separate
-    /// `{username}@mock.invalid` account whose transport is mock and whose sample data is regenerated at every start.
+    /// `{username}@mock.invalid` account whose transport is mock. Its sample data (keys, history, Plaza listings, sample
+    /// coupons) is created once and versioned per account (`users.mock_fixtures`), never rebuilt on later starts.
     /// Only accepted when `KEYALA_PUBLIC_URL` is staging or a local address (`mock_host_ok`). Unset = inert.
     pub mock_login: Option<(String, [u8; 32])>,
     /// Sign in with Apple key for revoking tokens on account deletion: (key id, .p8 PEM). Optional.
