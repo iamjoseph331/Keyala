@@ -21,6 +21,7 @@ cargo test && cargo clippy --all-targets -- -D warnings
 | `KEYALA_PUBLIC_URL` | `http://localhost:8080` | base of `connect_url` |
 | `KEYALA_DEV_LOGIN` | off | `1` enables `POST /v1/auth/dev` (testing only) |
 | `KEYALA_PASSWORD_LOGIN` | unset | `username:sha256hex(password)` enables `POST /v1/auth/password` for that one account. Use a random password, e.g. `P=$(openssl rand -base64 24); printf 'qa:%s' "$(printf %s "$P" \| shasum -a 256 \| cut -d' ' -f1)"`. Keep `$P` out of git and logs |
+| `KEYALA_MOCK_LOGIN` | unset | `username:sha256hex(password)` (same format as above, another username) creates the staging **sample account** `{username}@mock.invalid`: its provider calls are mocked, its `[Mock]` keys, grants, history, usage and one pending request to approve are regenerated at every start (so a Render free-plan wipe loses nothing), and it cannot issue or claim coupons. Accepted only when `KEYALA_PUBLIC_URL` is `https://staging.keyala.io` or a localhost address; any other host, production included, stops the server at start. Sign in with `POST /v1/auth/password`. See `docs/PLAN.md` "Staging sample account" |
 | `KEYALA_PRICES_VERIFIED` | off | `1` = operator checked `src/pricing.rs` against vendor pricing pages. Without it (and without mock) every model is rejected with `model_not_priced` (fail closed) |
 | `KEYALA_APPLE_BUNDLE_ID` | `app.sorevan.masterkey` | required `aud` of Apple identity tokens |
 | `KEYALA_APPLE_JWKS_URL` | Apple's | override only for tests |

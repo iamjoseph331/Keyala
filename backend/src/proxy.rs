@@ -11,19 +11,62 @@ const OPENROUTER_MESSAGES_URL: &str = "https://openrouter.ai/api/v1/messages";
 const PENDING_TTL_SECS: i64 = 600;
 
 pub async fn openai(State(s): State<AppState>, h: HeaderMap, body: Bytes) -> R<Response> {
-    proxy(s, h, "openai", body).await
+    proxy(s, h, "openai", None, body).await
 }
 pub async fn anthropic(State(s): State<AppState>, h: HeaderMap, body: Bytes) -> R<Response> {
-    proxy(s, h, "anthropic", body).await
+    proxy(s, h, "anthropic", None, body).await
 }
 pub async fn openrouter(State(s): State<AppState>, h: HeaderMap, body: Bytes) -> R<Response> {
-    proxy(s, h, "openrouter", body).await
+    proxy(s, h, "openrouter", None, body).await
 }
 pub async fn gemini(State(s): State<AppState>, h: HeaderMap, body: Bytes) -> R<Response> {
-    proxy(s, h, "gemini", body).await
+    proxy(s, h, "gemini", None, body).await
 }
 pub async fn xai(State(s): State<AppState>, h: HeaderMap, body: Bytes) -> R<Response> {
-    proxy(s, h, "xai", body).await
+    proxy(s, h, "xai", None, body).await
+}
+pub async fn elevenlabs_tts(
+    State(s): State<AppState>,
+    h: HeaderMap,
+    Path(voice): Path<String>,
+    body: Bytes,
+) -> R<Response> {
+    proxy(s, h, "elevenlabs", Some(voice), body).await
+}
+
+/// Audio of one TTS result: at most 10 MB, kept 24 h unless the calling grant acks it first.
+const AUDIO_MAX_BYTES: usize = 10 * 1024 * 1024;
+const AUDIO_TTL_SECS: i64 = 86_400;
+/// Live audio a user may have at once, and in all, so stored audio cannot fill the disk.
+// ponytail: counts stored audio only, not TTS calls still pending; a per-user in-flight count if this is ever raced
+const AUDIO_PER_USER: i64 = 5;
+const AUDIO_TOTAL_BYTES: i64 = 500 * 1024 * 1024;
+const TTS_PREFIX: &str = "/v1/elevenlabs/text-to-speech/";
+
+/// The fixed upstream URL for a stored TTS endpoint (`/v1/elevenlabs/text-to-speech/{voice}`); None for anything else.
+pub fn tts_url(endpoint: &str) -> Option<String> {
+    let voice = endpoint.strip_prefix(TTS_PREFIX)?;
+    let base = crate::keys::provider("elevenlabs")?.upstream?;
+    pricing::voice_ok(voice).then(|| format!("{base}/{voice}?output_format=mp3_44100_128"))
+}
+
+/// Refuses a new TTS call when the user (or the server) already holds as much audio as allowed.
+async fn audio_room(tx: &mut SqliteConnection, user: &str) -> R<()> {
+    let (mine, total): (i64, i64) = sqlx::query_as(
+        "SELECT COALESCE(SUM(user_id=?1),0), COALESCE(SUM(bytes),0) FROM request_audio WHERE expires_at>?2",
+    )
+    .bind(user)
+    .bind(now())
+    .fetch_one(&mut *tx)
+    .await?;
+    if mine >= AUDIO_PER_USER || total >= AUDIO_TOTAL_BYTES {
+        return Err(api(
+            429,
+            "audio_storage_full",
+            "too much text-to-speech audio is waiting to be downloaded; download and ack it, or try again later",
+        ));
+    }
+    Ok(())
 }
 
 enum Decision {
@@ -79,7 +122,14 @@ async fn decide(c: &mut SqliteConnection, gid: &str, est: i64) -> R<(Decision, i
     }, gen))
 }
 
-async fn proxy(s: AppState, h: HeaderMap, vendor: &'static str, body: Bytes) -> R<Response> {
+/// `voice`: the path voice id of a text-to-speech call (vendor `elevenlabs`); None for chat calls.
+async fn proxy(
+    s: AppState,
+    h: HeaderMap,
+    vendor: &'static str,
+    voice: Option<String>,
+    body: Bytes,
+) -> R<Response> {
     if crate::ops::paused(&s) {
         return Err(api(
             503,
@@ -103,15 +153,33 @@ async fn proxy(s: AppState, h: HeaderMap, vendor: &'static str, body: Bytes) -> 
         ));
     }
     let agent = g.kind == "agent";
+    // the global mock switch or this account's stored transport: the pricing gates below follow the transport
+    let mock = s.mock_transport(&g.user_id).await?;
     let mut payload: Value =
         serde_json::from_slice(&body).map_err(|_| bad("body must be valid JSON"))?;
     // an agent grant never takes the operator's "prices verified" override: unverified models only in mock mode
-    let chk = pricing::validate(
-        vendor,
-        &mut payload,
-        s.cfg.vendor_mock || (s.cfg.prices_verified && !agent),
-    )?;
-    if chk.model.gated && !s.cfg.vendor_mock {
+    let allow_unpriced = mock || (s.cfg.prices_verified && !agent);
+    let chk = match &voice {
+        Some(v) => {
+            if !pricing::voice_ok(v) {
+                return Err(bad("voice_id must be 1-64 letters or digits"));
+            }
+            // some shared voices deduct credits at a multiple: an unconfirmed voice cannot be priced
+            if !mock && !pricing::TTS_VOICES.contains(&v.as_str()) {
+                return Err(api(
+                    400,
+                    "cost_not_estimable",
+                    format!("voice '{v}' has no confirmed credit rate on this server"),
+                ));
+            }
+            pricing::validate_tts(&mut payload, allow_unpriced)?
+        }
+        None if pricing::responses_shape(vendor) => {
+            pricing::validate_responses(&mut payload, allow_unpriced)?
+        }
+        None => pricing::validate(vendor, &mut payload, allow_unpriced)?,
+    };
+    if chk.model.gated && !mock {
         return Err(api(
             400,
             "model_not_allowed",
@@ -132,7 +200,7 @@ async fn proxy(s: AppState, h: HeaderMap, vendor: &'static str, body: Bytes) -> 
             api(400, "model_not_routable", format!("'{}' has no verified OpenRouter mapping; this app is routed through OpenRouter", chk.model.name))
         })?;
         let om = pricing::lookup("openrouter", slug)
-            .filter(|m| m.verified || s.cfg.vendor_mock || s.cfg.prices_verified)
+            .filter(|m| m.verified || mock || s.cfg.prices_verified)
             .ok_or_else(|| {
                 api(
                     400,
@@ -152,9 +220,14 @@ async fn proxy(s: AppState, h: HeaderMap, vendor: &'static str, body: Bytes) -> 
         .and_then(|v| v.parse::<u64>().ok())
         .unwrap_or(60)
         .min(120);
-    let endpoint = crate::keys::provider(vendor)
+    let base = crate::keys::provider(vendor)
         .and_then(|p| p.path)
         .unwrap_or("/v1/anthropic/messages");
+    // a TTS call's voice is part of what was reviewed: it is frozen in `endpoint` and in the idempotency hash
+    let endpoint = match &voice {
+        Some(v) => format!("{base}/{v}"),
+        None => base.to_string(),
+    };
 
     let idem = match h.get("idempotency-key") {
         None => None,
@@ -168,7 +241,10 @@ async fn proxy(s: AppState, h: HeaderMap, vendor: &'static str, body: Bytes) -> 
                 .to_string(),
         ),
     };
-    let body_hash = hash_token(&String::from_utf8_lossy(&body));
+    let body_hash = match &voice {
+        Some(_) => hash_token(&format!("{endpoint}\n{}", String::from_utf8_lossy(&body))),
+        None => hash_token(&String::from_utf8_lossy(&body)),
+    };
 
     let mut id = new_id("req");
     let mut created = true;
@@ -207,6 +283,9 @@ async fn proxy(s: AppState, h: HeaderMap, vendor: &'static str, body: Bytes) -> 
         if agent {
             crate::agent::check_pending(&mut tx, &g.id).await?;
         }
+        if voice.is_some() {
+            audio_room(&mut tx, &g.user_id).await?;
+        }
         if let Some(cid) = &g.coupon_id {
             crate::coupons::check_use(
                 &mut tx,
@@ -232,11 +311,12 @@ async fn proxy(s: AppState, h: HeaderMap, vendor: &'static str, body: Bytes) -> 
                 ..
             }
         );
-        sqlx::query("INSERT INTO requests (id,grant_id,user_id,app_id,vendor,model,endpoint,status,estimated_micro,reserved_micro,reserved_count,payload,created_at,decided_at,expires_at,policy_gen,idem_key,body_hash,billing_vendor,upstream_model,coupon_id) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)")
-            .bind(&id).bind(&g.id).bind(&g.user_id).bind(&g.app_id).bind(vendor).bind(chk.model.name).bind(endpoint).bind(status)
+        sqlx::query("INSERT INTO requests (id,grant_id,user_id,app_id,vendor,model,endpoint,status,estimated_micro,reserved_micro,reserved_count,payload,created_at,decided_at,expires_at,policy_gen,idem_key,body_hash,billing_vendor,upstream_model,coupon_id,unit,est_qty) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)")
+            .bind(&id).bind(&g.id).bind(&g.user_id).bind(&g.app_id).bind(vendor).bind(chk.model.name).bind(&endpoint).bind(status)
             .bind(estimate_micro).bind(micro).bind(count).bind(seal_text(&dek, &id, "payload", &payload.to_string())).bind(now())
             .bind((status == "approved").then(now)).bind(after(PENDING_TTL_SECS)).bind(gen).bind(&idem).bind(&body_hash)
             .bind(&g.billing_vendor).bind(upstream_model).bind(&g.coupon_id)
+            .bind(if voice.is_some() { "character" } else { "token" }).bind(voice.is_some().then_some(chk.in_tokens))
             .execute(&mut *tx).await?;
     }
     tx.commit().await?;
@@ -464,9 +544,11 @@ pub async fn purge_expired_content(s: &AppState) -> Result<u64, sqlx::Error> {
 
 /// Expires stale pending requests (10 minutes) and applies content retention.
 pub async fn sweeper(s: AppState) {
+    let _ = purge_audio(&s).await; // at startup too: a restored backup may hold old audio
     loop {
         tokio::time::sleep(Duration::from_secs(30)).await;
         let _ = purge_expired_content(&s).await;
+        let _ = purge_audio(&s).await;
         crate::routes::prune_rate_limits(&s);
         let _ = crate::coupons::sweep_coupons(&s).await;
         if let Some(y) = chrono::Utc::now().date_naive().pred_opt() {
@@ -519,6 +601,8 @@ pub async fn sweeper(s: AppState) {
 
 enum Up {
     Done(u16, String),
+    /// a successful TTS call: the audio bytes and their content type
+    Audio(Vec<u8>, String),
     NotSent(String),
     Unknown(String),
 }
@@ -619,6 +703,7 @@ async fn try_send(s: &AppState, id: &str) -> Result<(), sqlx::Error> {
             )
         })
     };
+    let mut audio: Option<(Vec<u8>, String)> = None;
     let (status, http, body, actual) = match key {
         None => (
             "failed",
@@ -628,6 +713,13 @@ async fn try_send(s: &AppState, id: &str) -> Result<(), sqlx::Error> {
             None,
         ),
         Some(key) => match call_upstream(s, &r, &key).await {
+            // no per-call usage from ElevenLabs: actual stays NULL; the computed price is recorded in `finish`
+            Up::Audio(bytes, ct) => {
+                let summary = json!({"audio": {"bytes": bytes.len(), "content_type": ct,
+                    "expires_at": after(AUDIO_TTL_SECS), "download_url": format!("/v1/requests/{id}/audio")}});
+                audio = Some((bytes, ct));
+                ("completed", 200, summary.to_string(), None)
+            }
             Up::Done(code, body) if (200..300).contains(&code) => {
                 // price from the billed vendor's table (OpenRouter slug when routed); usage fields follow the protocol
                 let model = pricing::lookup(
@@ -657,7 +749,7 @@ async fn try_send(s: &AppState, id: &str) -> Result<(), sqlx::Error> {
             ),
         },
     };
-    finish(s, &r, status, http, &body, actual).await?;
+    finish(s, &r, status, http, &body, actual, audio).await?;
     emit_request(s, "request.updated", id).await;
     emit_grant(s, &r.grant_id).await;
     Ok(())
@@ -684,6 +776,7 @@ async fn finish(
     http: u16,
     body: &str,
     actual: Option<i64>,
+    audio: Option<(Vec<u8>, String)>,
 ) -> Result<(), sqlx::Error> {
     // token counts kept as columns: reports must not need the (encrypted, later purged) response
     let usage = serde_json::from_str::<Value>(body)
@@ -694,12 +787,27 @@ async fn finish(
             .as_ref()
             .and_then(|u| u[a].as_i64().or_else(|| u[b].as_i64()))
     };
-    let sealed_body = seal_text(&user_dek(s, &r.user_id).await?, &r.id, "response", body);
+    let dek = user_dek(s, &r.user_id).await?;
+    let sealed_body = seal_text(&dek, &r.id, "response", body);
     let mut tx = s.db.begin().await?;
     let finished = sqlx::query("UPDATE requests SET status=?, http_status=?, response=?, actual_micro=?, completed_at=?, input_tokens=?, output_tokens=? WHERE id=? AND status='sending'")
         .bind(status).bind(http as i64).bind(sealed_body).bind(actual).bind(now())
         .bind(tokens("prompt_tokens", "input_tokens")).bind(tokens("completion_tokens", "output_tokens"))
         .bind(&r.id).execute(&mut *tx).await?.rows_affected() == 1;
+    if finished && status == "completed" && r.unit == "character" {
+        // priced from the validated input characters: the computed price, never reported usage
+        sqlx::query("UPDATE requests SET qty_method='computed_from_input', computed_micro=estimated_micro WHERE id=?")
+            .bind(&r.id)
+            .execute(&mut *tx)
+            .await?;
+    }
+    if let (true, Some((bytes, ct))) = (finished, audio) {
+        let (ct_bytes, nonce) = encrypt_bytes(&dek, &audio_aad(&r.user_id, &r.id), &bytes);
+        sqlx::query("INSERT INTO request_audio (request_id,user_id,grant_id,ciphertext,nonce,content_type,bytes,created_at,expires_at) VALUES (?,?,?,?,?,?,?,?,?)")
+            .bind(&r.id).bind(&r.user_id).bind(&r.grant_id).bind(ct_bytes).bind(nonce).bind(ct)
+            .bind(bytes.len() as i64).bind(now()).bind(after(AUDIO_TTL_SECS))
+            .execute(&mut *tx).await?;
+    }
     match status {
         "completed" => {
             // no usage: charge the estimate and keep the reservation as is.
@@ -731,6 +839,9 @@ async fn finish(
 
 /// `r.vendor` is the protocol the app spoke (and the response shape); `r.billing_vendor` decides the host and key.
 async fn call_upstream(s: &AppState, r: &RequestRow, key: &str) -> Up {
+    if r.vendor == "elevenlabs" {
+        return call_tts(s, r, key).await;
+    }
     let billing = crate::keys::provider(&r.billing_vendor).unwrap_or(&crate::keys::PROVIDERS[1]);
     let url = match (billing.id, r.vendor.as_str()) {
         ("openrouter", "anthropic") => OPENROUTER_MESSAGES_URL, // native Anthropic Messages on OpenRouter: no conversion
@@ -750,8 +861,11 @@ async fn call_upstream(s: &AppState, r: &RequestRow, key: &str) -> Up {
             Err(e) => return Up::NotSent(e.to_string()), // nothing was sent
         },
     };
-    if s.cfg.vendor_mock {
-        return mock(&r.vendor, &payload, key, url);
+    // a failed lookup sends nothing: the transport must be known before anything leaves the server
+    match s.mock_transport(&r.user_id).await {
+        Ok(true) => return mock(&r.vendor, &payload, key, url),
+        Ok(false) => {}
+        Err(e) => return Up::NotSent(crate::db_reason(&e)),
     }
     let req = if r.billing_vendor == "openrouter" {
         let b = s
@@ -810,7 +924,14 @@ fn mock(vendor: &str, payload: &str, key: &str, url: &str) -> Up {
         .into_iter()
         .rev()
         .collect();
-    let mut v = if pricing::openai_shape(vendor) {
+    let mut v = if pricing::responses_shape(vendor) {
+        json!({"id": "resp_mock", "object": "response", "created_at": 0, "model": model, "status": "completed",
+               "output": [{"type": "message", "role": "assistant", "status": "completed",
+                           "content": [{"type": "output_text", "text": text, "annotations": []}]}],
+               "store": false,
+               "usage": {"input_tokens": inp, "output_tokens": out, "output_tokens_details": {"reasoning_tokens": 0},
+                         "total_tokens": inp + out}})
+    } else if pricing::openai_shape(vendor) {
         json!({"id": "chatcmpl-mock", "object": "chat.completion", "created": 0, "model": model,
                "choices": [{"index": 0, "message": {"role": "assistant", "content": text}, "finish_reason": "stop"}],
                "usage": {"prompt_tokens": inp, "completion_tokens": out, "total_tokens": inp + out}})
@@ -825,4 +946,163 @@ fn mock(vendor: &str, payload: &str, key: &str, url: &str) -> Up {
     v["mock_key_last4"] = last4.into(); // mock mode only: lets tests see which key was used
     v["mock_url"] = url.into(); // mock mode only: which fixed upstream URL would have been called
     Up::Done(200, v.to_string())
+}
+
+fn audio_aad(user: &str, request: &str) -> String {
+    format!("{user}|{request}|audio")
+}
+
+/// Text-to-speech: the reviewed body to the fixed voice URL frozen at submission; the answer is audio, read capped.
+async fn call_tts(s: &AppState, r: &RequestRow, key: &str) -> Up {
+    let Some(url) = tts_url(&r.endpoint) else {
+        return Up::NotSent("not a text-to-speech request".into()); // nothing was sent
+    };
+    match s.mock_transport(&r.user_id).await {
+        Ok(true) => {
+            return if r.payload.contains("KEYALA_MOCK_FAIL") {
+                Up::Done(
+                    500,
+                    json!({"detail": {"status": "mock_failure"}}).to_string(),
+                )
+            } else if r.payload.contains("KEYALA_MOCK_CUT") {
+                Up::Unknown("audio larger than 10 MB or cut off".into())
+            } else {
+                Up::Audio(
+                    format!("ID3 keyala mock audio {url}").into_bytes(),
+                    "audio/mpeg".into(),
+                )
+            };
+        }
+        Ok(false) => {}
+        Err(e) => return Up::NotSent(crate::db_reason(&e)),
+    }
+    let req = crate::keys::with_auth(s.http.post(&url), crate::keys::Auth::XiApiKey, key)
+        .header("content-type", "application/json")
+        .header("accept", "audio/mpeg")
+        .body(r.payload.clone());
+    match req.send().await {
+        Err(e) if e.is_connect() => Up::NotSent(e.without_url().to_string()),
+        Err(e) => Up::Unknown(e.without_url().to_string()),
+        Ok(resp) if resp.status().is_success() => {
+            let ct = resp
+                .headers()
+                .get(header::CONTENT_TYPE)
+                .and_then(|v| v.to_str().ok())
+                .filter(|v| v.starts_with("audio/"))
+                .unwrap_or("audio/mpeg")
+                .to_string();
+            // too large or cut off after the provider did the (billed) work: outcome unknown, never retried
+            match crate::usage_connections::read_capped_n(resp, AUDIO_MAX_BYTES).await {
+                Some(b) => Up::Audio(b, ct),
+                None => Up::Unknown("audio larger than 10 MB or cut off".into()),
+            }
+        }
+        Ok(resp) => {
+            let code = resp.status().as_u16();
+            match resp.text().await {
+                Ok(b) => Up::Done(code, b),
+                Err(e) => Up::Unknown(e.without_url().to_string()),
+            }
+        }
+    }
+}
+
+/// Removes audio past its 24 hours. Run by the sweeper, and once at startup.
+pub async fn purge_audio(s: &AppState) -> Result<u64, sqlx::Error> {
+    Ok(sqlx::query("DELETE FROM request_audio WHERE expires_at<=?")
+        .bind(now())
+        .execute(&s.db)
+        .await?
+        .rows_affected())
+}
+
+/// The audio of request `id`, if `owner` (a grant id, or a user id for the phone) may read it.
+async fn audio_response(
+    s: &AppState,
+    id: &str,
+    by_grant: Option<&str>,
+    by_user: Option<&str>,
+) -> R<Response> {
+    let row: Option<(String, Vec<u8>, Vec<u8>, String)> = sqlx::query_as(
+        "SELECT user_id, ciphertext, nonce, content_type FROM request_audio WHERE request_id=?1 AND expires_at>?2 \
+         AND (?3 IS NULL OR grant_id=?3) AND (?4 IS NULL OR user_id=?4)",
+    )
+    .bind(id)
+    .bind(now())
+    .bind(by_grant)
+    .bind(by_user)
+    .fetch_optional(&s.db)
+    .await?;
+    let Some((user, ct, nonce, content_type)) = row else {
+        // a TTS result that is gone (acked or past its 24 h) is 410 and is never generated again; anything else 404
+        let done: bool = sqlx::query_scalar(
+            "SELECT COUNT(*)>0 FROM requests WHERE id=?1 AND vendor='elevenlabs' AND status='completed' \
+             AND (?2 IS NULL OR grant_id=?2) AND (?3 IS NULL OR user_id=?3)",
+        )
+        .bind(id)
+        .bind(by_grant)
+        .bind(by_user)
+        .fetch_one(&s.db)
+        .await?;
+        return Err(if done {
+            api(410, "audio_expired", "this audio was already acknowledged or is past its 24 hours; it is not generated again")
+        } else {
+            api(404, "not_found", "audio not found")
+        });
+    };
+    let dek = user_dek(s, &user).await?;
+    let bytes = decrypt_bytes(&dek, &audio_aad(&user, id), &ct, &nonce)
+        .ok_or_else(|| api(503, "data_key_unreadable", "this audio cannot be decrypted"))?;
+    let mut resp = bytes.into_response();
+    resp.headers_mut().insert(
+        header::CONTENT_TYPE,
+        HeaderValue::from_str(&content_type).unwrap_or(HeaderValue::from_static("audio/mpeg")),
+    );
+    Ok(resp)
+}
+
+/// `GET /v1/requests/{id}/audio`: the calling grant downloads its audio (does not delete it).
+pub async fn grant_audio(
+    State(s): State<AppState>,
+    h: HeaderMap,
+    Path(id): Path<String>,
+) -> R<Response> {
+    let g = auth_grant(&s, &h, false).await?;
+    audio_response(&s, &id, Some(&g.id), None).await
+}
+
+/// `GET /v1/me/requests/{id}/audio`: the owner plays it on the phone. Read-only: never an ack, never deletes.
+pub async fn my_audio(
+    State(s): State<AppState>,
+    h: HeaderMap,
+    Path(id): Path<String>,
+) -> R<Response> {
+    let u = auth_level(&s, &h, READ).await?;
+    audio_response(&s, &id, None, Some(&u)).await
+}
+
+/// `POST /v1/requests/{id}/audio/ack`: the calling grant has the audio; it is deleted now. Repeats are harmless.
+pub async fn ack_audio(
+    State(s): State<AppState>,
+    h: HeaderMap,
+    Path(id): Path<String>,
+) -> R<Json<Value>> {
+    let g = auth_grant(&s, &h, false).await?;
+    let mine: bool =
+        sqlx::query_scalar("SELECT COUNT(*)>0 FROM requests WHERE id=? AND grant_id=?")
+            .bind(&id)
+            .bind(&g.id)
+            .fetch_one(&s.db)
+            .await?;
+    if !mine {
+        return Err(api(404, "not_found", "request not found"));
+    }
+    let deleted = sqlx::query("DELETE FROM request_audio WHERE request_id=? AND grant_id=?")
+        .bind(&id)
+        .bind(&g.id)
+        .execute(&s.db)
+        .await?
+        .rows_affected()
+        == 1;
+    Ok(Json(json!({"request_id": id, "deleted": deleted})))
 }

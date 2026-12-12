@@ -338,6 +338,35 @@ counters 只記次數，用於 grant 累計與濫用觀察；`estimate_log` 記�
   Keyala 呼叫仍需新批准」（伺服器強制，驗收項）；它無法阻止 Claude Code 受輸出影響後執行其他 shell
   或工具，那屬於 Claude Code 自己的權限設定。文件與 UI 不宣稱更多。
 
+### 14.1 發布：Claude Code 與 Codex plugin（dogfood 之後）
+
+Plugin 只是包裝：`plugin.json`、啟動 `keyala-agent mcp` 的 MCP 設定、README、授權。信任邊界不變，仍是
+簽章執行檔、Keychain、每筆手機批准。以下事實依 2026-12-12 查閱的官方文件。
+
+- **兩邊共用一份**：Codex 接受 Claude 相容的 manifest，也讀得懂 `.claude-plugin/marketplace.json`。所以一個
+  repo 放一份 marketplace 就能同時給兩邊安裝（`claude plugin marketplace add`／`codex plugin marketplace add`）。
+  新格式（`plugin.json` 加 `agent-plugins.org` schema）等 Codex 不再接受舊格式時再換。
+- **發布管道與費用**：
+
+  | 管道 | Claude Code | Codex |
+  |---|---|---|
+  | 自架 marketplace（git repo 裡的 marketplace.json） | 免費、不需審查，推上去就算發布 | 免費、不需審查 |
+  | 官方目錄 | 需付費 claude.ai 方案（Pro 即可）；每個版本有驗證與安全掃描，可能轉人工審查；未寫審查時間與費用 | 經 OpenAI plugin 送審入口；未寫費用；有 lifecycle hook 的 plugin 不收 |
+
+- **Binary 不在 plugin 裡**：兩邊文件都沒說明 plugin 能不能附 native 執行檔，也沒說官方目錄收不收要跑本機
+  執行檔的 plugin（最大的未知）。所以 `keyala-agent` 另外發：Developer ID 簽章＋公證，用 Homebrew tap 安裝與
+  更新；plugin 只寫啟動指令，並在 README 說明先安裝 binary。不在 plugin 裡附 binary，避免逐架構打包與
+  簽章身分不一致（G2 綁的是簽章身分）。
+- **Codex 支援會改 §3 範圍**：現在寫「Claude Code 以外的 Agent client 不做」。要接 Codex 需要 Joseph 決定，
+  並補驗：G2 從 Codex 啟動時的 Keychain 行為、配對與批准、`uncertain` 不重送；工具說明兩邊各測一次。
+- **更廣的上架**：OpenAI 公開目錄的 remote MCP 只接受無認證或 OAuth，不接受 API key。要上 ChatGPT 或
+  公開目錄的遠端版本，等於做 §14 延後的 Keyala 託管 remote MCP（OAuth），另案評估，不在此估。
+- **成本（粗估）**：plugin 檔案兩邊合計約半天；binary 發布（Homebrew tap、版本檢查與更新）1–3 天；
+  Codex 補驗約 1 天；官方目錄送審與每版審查是持續成本。金錢成本接近 0（Apple Developer Program 已有）。
+- **順序**：P1 adapter 通過 dogfood → repo 內自架 marketplace（兩邊共用）→ 有真實使用者要求再送官方目錄。
+- **擁有權**：marketplace 檔案在 repo 根目錄，不在 AGENTS.md 擁有權表內；plugin 本體放 `sdk/agent-mcp/plugin/`
+  （Claude），根目錄的 marketplace 檔案歸屬待定（§20）。
+
 ## 15. 手機 UX（iOS／Android 由 Codex 實作）
 
 **Gemini 批准畫面**
@@ -465,6 +494,7 @@ Key：個人 Gemini · 末四碼 1234
   已定、不需再決定：ElevenLabs 音訊 adapter 確認收到即刪、最多 24 小時；counters 30 天；adapter journal
   已結束的 7 天、未解決的 `uncertain` 不刪（Logs 設計）。
 - [ ] KEYALA-28 優先級（目前 P3），本案先做其 Key 識別子集。
+- [ ] Plugin 發布（§14.1）：是否支援 Codex（改 §3 範圍）；根目錄 marketplace 檔案歸誰；是否送官方目錄。
 
 ## 21. 審查與修訂紀錄
 
@@ -503,3 +533,6 @@ Key 不放 URL）；Logs Phase 1 欄位併入 P1（§12、§19）；寫入 Agent
 - §14 收斂宣稱（skill 可附腳本、「多半」只能接 MCP、工時是粗估）；配對改為「不透過 MCP 暴露」，`pair` 沒有 TTY 就拒絕（Claude 補，減速帶而非保證）。
 - 隱私文字分工依擁有權拆開（§19）；G2 加測從 shell 與從 MCP client 啟動（§16）。
 - Codex 結論：「可以交給 Joseph 審閱」。G1／G2 仍待實證。
+
+**v2.2（2026-12-12，Claude）**：新增 §14.1 plugin 發布（Claude Code 與 Codex 共用自架 marketplace、binary
+另以 Homebrew tap 發布、官方目錄延後、成本粗估）與 §20 待決項。依 Joseph 要求加入，尚未經 Codex 審查。

@@ -258,6 +258,8 @@ pub(crate) async fn account(s: &AppState, uid: &str) -> R<(String, &'static str)
         "google"
     } else if email.ends_with("@password.invalid") {
         "password"
+    } else if email.ends_with("@mock.invalid") {
+        "mock" // the staging sample account (never created by any other sign-in: `.invalid` is refused there)
     } else {
         "dev"
     };

@@ -41,7 +41,8 @@ pub async fn start(State(s): State<AppState>, h: HeaderMap, J(b): J<Start>) -> R
         .bind(&flow).bind(hash_token(&state)).bind(&u).bind(&verifier).bind(now()).bind(&expires).bind(name).bind(purpose).bind(project)
         .execute(&s.db).await?;
     let callback = format!("{}/oauth/openrouter/callback", s.cfg.public_url);
-    let url = if s.cfg.vendor_mock {
+    // a mock account never leaves for openrouter.ai: its consent page is ours
+    let url = if s.mock_transport(&u).await? {
         reqwest::Url::parse_with_params(
             &format!("{}/oauth/openrouter/mock", s.cfg.public_url),
             &[("state", &state)],
@@ -106,10 +107,21 @@ pub async fn mock_consent(
     State(s): State<AppState>,
     Query(q): Query<HashMap<String, String>>,
 ) -> R<Redirect> {
-    if !s.cfg.vendor_mock {
+    let st = q.get("state").cloned().unwrap_or_default();
+    // the global mock switch, or a pending flow of a mock account
+    let owner: Option<String> = sqlx::query_scalar(
+        "SELECT user_id FROM oauth_flows WHERE state_hash=? AND provider='openrouter' AND status='pending'",
+    )
+    .bind(hash_token(&st))
+    .fetch_optional(&s.db)
+    .await?;
+    let mock = match &owner {
+        Some(u) => s.mock_transport(u).await?,
+        None => s.cfg.vendor_mock,
+    };
+    if !mock {
         return Err(crate::routes::not_found("endpoint"));
     }
-    let st = q.get("state").cloned().unwrap_or_default();
     let url = reqwest::Url::parse_with_params(
         &format!("{}/oauth/openrouter/callback", s.cfg.public_url),
         &[("code", "mock"), ("state", st.as_str())],
@@ -177,7 +189,14 @@ pub async fn callback(
         finish("failed", Some("no_code"), None).await;
         return done("error", &format!("&reason=cancelled&flow={flow}"));
     };
-    let key: Option<String> = if s.cfg.vendor_mock {
+    let mock = match s.mock_transport(&user).await {
+        Ok(m) => m,
+        Err(_) => {
+            finish("failed", Some("internal"), None).await;
+            return done("error", &format!("&reason=internal&flow={flow}"));
+        }
+    };
+    let key: Option<String> = if mock {
         Some(format!("sk-or-v1-mock{}", &hash_token(code)[..8]))
     } else {
         let body =

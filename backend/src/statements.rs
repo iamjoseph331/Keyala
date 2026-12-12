@@ -5,6 +5,8 @@
 //! and totals, the price version. Later renames or removals change nothing. Only the selected apps are ever read
 //! into a statement, so an app the user did not pick never appears with a name or an amount. Cost is the sum of
 //! `actual_micro` of completed calls that reported usage; unmetered and uncertain calls are counted, never priced.
+//! Text-to-speech calls have a price computed from their input characters (`computed_micro`): shown on its own line
+//! and CSV column, never added to the total.
 //! This is a statement of Keyala's records, not a receipt or a tax invoice, and it says so.
 //!
 //! The PDF is rendered by Typst (pinned 0.15.1, a subprocess) from a fixed template that only lays out text this
@@ -53,6 +55,7 @@ struct Line {
     input_tokens: Option<i64>,
     output_tokens: Option<i64>,
     cost: Option<i64>,
+    computed: Option<i64>,
 }
 
 const LINE_AGG: &str = "COUNT(*) AS requests, \
@@ -61,7 +64,8 @@ const LINE_AGG: &str = "COUNT(*) AS requests, \
     COALESCE(SUM(r.status='uncertain'),0) AS uncertain, COALESCE(SUM(r.status='failed'),0) AS failed, \
     COALESCE(SUM(r.status='denied'),0) AS denied, COALESCE(SUM(r.status='expired'),0) AS expired, \
     SUM(r.input_tokens) AS input_tokens, SUM(r.output_tokens) AS output_tokens, \
-    SUM(CASE WHEN r.status='completed' THEN r.actual_micro END) AS cost";
+    SUM(CASE WHEN r.status='completed' THEN r.actual_micro END) AS cost, \
+    SUM(CASE WHEN r.status='completed' THEN r.computed_micro END) AS computed";
 
 fn lines_sql(granularity: &str, w: &str) -> String {
     let (day, req) = match granularity {
@@ -182,6 +186,7 @@ fn csv_bytes(z: &Frozen, lines: &[Line]) -> Vec<u8> {
         "input_tokens",
         "output_tokens",
         "cost_usd_calculated",
+        "cost_usd_computed_from_input",
         "price_table",
         "source",
     ]);
@@ -219,6 +224,7 @@ fn csv_bytes(z: &Frozen, lines: &[Line]) -> Vec<u8> {
             n(l.input_tokens),
             n(l.output_tokens),
             l.cost.map(usd6).unwrap_or_default(),
+            l.computed.map(usd6).unwrap_or_default(),
             csv_raw(z.price),
             "keyala".into(),
         ]);
@@ -266,6 +272,7 @@ struct Tr {
     denied: &'static str,
     expired: &'static str,
     total: &'static str,
+    computed: &'static str,
     fee: &'static str,
     notes: &'static str,
     note_kind: &'static str,
@@ -313,7 +320,8 @@ static EN: Tr = Tr {
     summary: "Summary", requests: "Requests", metered: "Metered (priced from reported usage)",
     unmetered: "Unmetered (completed, no usage reported)", uncertain: "Uncertain (outcome unknown)",
     failed: "Failed", denied: "Denied", expired: "Expired",
-    total: "Calculated total (metered requests only)", fee: "Keyala fee (separate line, not in the total)",
+    total: "Calculated total (metered requests only)",
+    computed: "Computed from input characters (text-to-speech; not reported usage, not in the total)", fee: "Keyala fee (separate line, not in the total)",
     notes: "Notes", note_kind: "This is a usage statement. It is not a receipt, a tax invoice or a qualified invoice.",
     note_source: "Source: Keyala's own records. Amounts are token usage reported by the provider times the price table below; they can differ from the provider's invoice.",
     note_unpriced: "Unmetered and uncertain requests are counted but not priced, and no estimate is added.",
@@ -336,7 +344,8 @@ static TC: Tr = Tr {
     summary: "摘要", requests: "請求數", metered: "已計量（依回報的用量計價）",
     unmetered: "未計量（已完成但供應商未回報用量）", uncertain: "結果不明（無法確認）",
     failed: "失敗", denied: "已拒絕", expired: "已逾時",
-    total: "計算合計（僅含已計量的請求）", fee: "Keyala 手續費（獨立列示，不含在合計內）",
+    total: "計算合計（僅含已計量的請求）",
+    computed: "依輸入字元估算（文字轉語音；非供應商回報的用量，不含在合計內）", fee: "Keyala 手續費（獨立列示，不含在合計內）",
     notes: "說明", note_kind: "本文件為使用明細，並非收據、發票或稅務憑證。",
     note_source: "資料來源：Keyala 自己的紀錄。金額為供應商回報的 token 用量乘以下列價格表，可能與供應商的帳單不同。",
     note_unpriced: "未計量與結果不明的請求只計入數量，不計價，也不加入估算。",
@@ -359,7 +368,8 @@ static JA: Tr = Tr {
     summary: "サマリー", requests: "リクエスト数", metered: "計測済み（報告された使用量から計算）",
     unmetered: "未計測（完了したが使用量の報告なし）", uncertain: "結果不明（確認できない）",
     failed: "失敗", denied: "拒否", expired: "期限切れ",
-    total: "計算上の合計（計測済みのリクエストのみ）", fee: "Keyala 手数料（別行、合計には含みません）",
+    total: "計算上の合計（計測済みのリクエストのみ）",
+    computed: "入力文字数からの計算（音声合成。報告された使用量ではなく、合計には含みません）", fee: "Keyala 手数料（別行、合計には含みません）",
     notes: "注記", note_kind: "本書は利用明細であり、領収書・請求書・適格請求書ではありません。",
     note_source: "出典：Keyala 自身の記録。金額はプロバイダが報告したトークン使用量に下記の価格表を掛けたもので、プロバイダの請求書と異なる場合があります。",
     note_unpriced: "未計測・結果不明のリクエストは件数のみで金額は計算せず、推定値も加えません。",
@@ -390,6 +400,7 @@ struct Totals {
     denied: i64,
     expired: i64,
     known: i64,
+    computed: i64,
 }
 fn totals_of(lines: &[Line]) -> Totals {
     let mut t = Totals {
@@ -401,6 +412,7 @@ fn totals_of(lines: &[Line]) -> Totals {
         denied: 0,
         expired: 0,
         known: 0,
+        computed: 0,
     };
     for l in lines {
         t.requests += l.requests;
@@ -411,6 +423,7 @@ fn totals_of(lines: &[Line]) -> Totals {
         t.denied += l.denied;
         t.expired += l.expired;
         t.known += l.cost.unwrap_or(0);
+        t.computed += l.computed.unwrap_or(0);
     }
     t
 }
@@ -543,7 +556,7 @@ fn pdf_data(p: &PdfInput, lines: &[Line], t: &Totals) -> Value {
             }
         };
     let n = |v: i64| v.to_string();
-    let summary = vec![
+    let mut summary = vec![
         vec![x.requests.to_string(), n(t.requests)],
         vec![x.metered.to_string(), n(t.metered)],
         vec![x.unmetered.to_string(), n(t.unmetered)],
@@ -554,6 +567,13 @@ fn pdf_data(p: &PdfInput, lines: &[Line], t: &Totals) -> Value {
         vec![x.total.to_string(), format!("USD {}", usd2(t.known))],
         vec![x.fee.to_string(), format!("USD {}", usd2(0))],
     ];
+    if t.computed > 0 {
+        // only when there is any, so statements without text-to-speech look exactly as before
+        summary.insert(
+            8,
+            vec![x.computed.to_string(), format!("USD {}", usd2(t.computed))],
+        );
+    }
     json!({
         "title": x.title, "subtitle": format!("Keyala — {}", p.z.number), "lang": x.lang, "region": x.region,
         "fonts": x.fonts, "footer": format!("{} — {} — {}", x.footer, p.z.number, p.issued),
@@ -767,6 +787,7 @@ struct AppCount {
     unmetered: i64,
     uncertain: i64,
     cost: Option<i64>,
+    computed: Option<i64>,
 }
 
 /// `GET /v1/me/statements/options`: which of the caller's apps have statement-eligible calls in this period and
@@ -788,7 +809,8 @@ pub async fn options(
          COALESCE(SUM(r.status='completed' AND r.actual_micro IS NOT NULL),0) AS metered, \
          COALESCE(SUM(r.status='completed' AND r.actual_micro IS NULL),0) AS unmetered, \
          COALESCE(SUM(r.status='uncertain'),0) AS uncertain, \
-         SUM(CASE WHEN r.status='completed' THEN r.actual_micro END) AS cost {FROM} {w} GROUP BY r.app_id ORDER BY a.name, r.app_id"
+         SUM(CASE WHEN r.status='completed' THEN r.actual_micro END) AS cost, \
+         SUM(CASE WHEN r.status='completed' THEN r.computed_micro END) AS computed {FROM} {w} GROUP BY r.app_id ORDER BY a.name, r.app_id"
     );
     let mut qy = sqlx::query_as::<_, AppCount>(&sql);
     for b in &binds {
@@ -797,15 +819,18 @@ pub async fn options(
     let apps = qy.fetch_all(&s.db).await?;
     let sum = |f: fn(&AppCount) -> i64| apps.iter().map(f).sum::<i64>();
     let cost = apps.iter().filter_map(|a| a.cost).reduce(|a, b| a + b);
+    let computed = apps.iter().filter_map(|a| a.computed).reduce(|a, b| a + b);
     Ok(Json(json!({
         "period": {"from": from.to_string(), "to": to.to_string(), "timezone": "UTC"},
         "scope": {"type": kind, "id": q.get("scope_id"), "label": label},
         "generated_at": now(),
         "apps": apps.iter().map(|a| json!({"id": a.id, "name": a.name, "deleted": a.deleted, "requests": a.requests,
             "metered": a.metered, "unmetered": a.unmetered, "uncertain": a.uncertain,
-            "cost_micro": a.cost, "cost_usd": a.cost.map(usd)})).collect::<Vec<_>>(),
+            "cost_micro": a.cost, "cost_usd": a.cost.map(usd),
+            "computed_micro": a.computed, "computed_usd": a.computed.map(usd)})).collect::<Vec<_>>(),
         "totals": {"requests": sum(|a| a.requests), "metered": sum(|a| a.metered), "unmetered": sum(|a| a.unmetered),
-                   "uncertain": sum(|a| a.uncertain), "cost_micro": cost, "cost_usd": cost.map(usd)},
+                   "uncertain": sum(|a| a.uncertain), "cost_micro": cost, "cost_usd": cost.map(usd),
+                   "computed_micro": computed, "computed_usd": computed.map(usd)},
     })))
 }
 
@@ -981,7 +1006,8 @@ pub async fn create(
         "price_version": price,
         "totals": {"requests": totals.requests, "metered": totals.metered, "unmetered": totals.unmetered,
                    "uncertain": totals.uncertain, "failed": totals.failed, "denied": totals.denied, "expired": totals.expired,
-                   "known_cost_micro": totals.known, "known_cost_usd": usd(totals.known), "fee_micro": 0, "fee_usd": 0.0},
+                   "known_cost_micro": totals.known, "known_cost_usd": usd(totals.known),
+                   "computed_micro": totals.computed, "computed_usd": usd(totals.computed), "fee_micro": 0, "fee_usd": 0.0},
         "files": files,
     });
 

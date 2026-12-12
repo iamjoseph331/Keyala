@@ -7,6 +7,7 @@ mod coupons;
 mod enroll;
 pub mod fcm;
 mod keys;
+mod mockseed;
 mod oauth;
 mod ops;
 mod passkey;
@@ -92,6 +93,10 @@ pub struct Config {
     /// One operator-provisioned password account (KEYALA_PASSWORD_LOGIN=`username:sha256hex(password)`),
     /// a fallback while Sign in with Apple is unavailable. Unset = `POST /v1/auth/password` is 404.
     pub password_login: Option<(String, [u8; 32])>,
+    /// The staging sample account (KEYALA_MOCK_LOGIN=`username:sha256hex(password)`, same format as above): a separate
+    /// `{username}@mock.invalid` account whose transport is mock and whose sample data is regenerated at every start.
+    /// Only accepted when `KEYALA_PUBLIC_URL` is staging or a local address (`mock_host_ok`). Unset = inert.
+    pub mock_login: Option<(String, [u8; 32])>,
     /// Sign in with Apple key for revoking tokens on account deletion: (key id, .p8 PEM). Optional.
     pub apple_signin_key: Option<(String, String)>,
     /// Apple's auth host, overridable so tests can serve a local one
@@ -260,19 +265,23 @@ impl Config {
             country_header: env("KEYALA_COUNTRY_HEADER").map(|h| h.to_ascii_lowercase()),
             password_login: match env("KEYALA_PASSWORD_LOGIN") {
                 None => None,
+                Some(v) => Some(user_hash("KEYALA_PASSWORD_LOGIN", &v)?),
+            },
+            mock_login: match env("KEYALA_MOCK_LOGIN") {
+                None => None,
                 Some(v) => {
-                    let err = "KEYALA_PASSWORD_LOGIN must be `username:<64 hex chars of sha256(password)>` (username 3-40 of a-z 0-9 . _ -)";
-                    let (u, h) = v.trim().split_once(':').ok_or(err)?;
-                    let hash: Vec<u8> = (0..h.len())
-                        .step_by(2)
-                        .map(|i| h.get(i..i + 2).and_then(|b| u8::from_str_radix(b, 16).ok()))
-                        .collect::<Option<_>>()
-                        .ok_or(err)?;
-                    let hash: [u8; 32] = hash.try_into().map_err(|_| err)?;
-                    if !username_ok(u) {
-                        return Err(err.into());
+                    let m = user_hash("KEYALA_MOCK_LOGIN", &v)?;
+                    // never on production (or any host that is not staging / local), and never the operator's name
+                    if !mock_host_ok(&public_url) {
+                        return Err("KEYALA_MOCK_LOGIN is only accepted when KEYALA_PUBLIC_URL is https://staging.keyala.io or a localhost address".into());
                     }
-                    Some((u.to_string(), hash))
+                    if env("KEYALA_PASSWORD_LOGIN")
+                        .and_then(|p| p.trim().split_once(':').map(|(u, _)| u.to_string()))
+                        .is_some_and(|u| u == m.0)
+                    {
+                        return Err("KEYALA_MOCK_LOGIN must not use the same username as KEYALA_PASSWORD_LOGIN".into());
+                    }
+                    Some(m)
                 }
             },
             public_apps: match env("KEYALA_PUBLIC_APPS") {
@@ -318,11 +327,27 @@ pub struct Inner {
     /// the mock mail transport (KEYALA_EMAIL_MOCK=1): records attempts, scripts provider statuses
     pub mail_mock: std::sync::Mutex<MailMock>,
 }
+impl Inner {
+    /// Mock transport for this account: the global `KEYALA_VENDOR_MOCK` switch, or the account's stored
+    /// `transport = 'mock'` (set once by `mockseed`, never by an endpoint, and kept whatever the env says later).
+    /// An unknown account is an error (`RowNotFound`), never "live": a key check or a call racing the deletion of its
+    /// account must not fall through to the real transport.
+    pub async fn mock_transport(&self, user: &str) -> Result<bool, sqlx::Error> {
+        if self.cfg.vendor_mock {
+            return Ok(true);
+        }
+        let t: String = sqlx::query_scalar("SELECT transport FROM users WHERE id=?")
+            .bind(user)
+            .fetch_one(&self.db)
+            .await?;
+        Ok(t == "mock")
+    }
+}
 pub type AppState = Arc<Inner>;
 
 pub use coupons::{process_outbox, reconcile_hold, sweep_coupons, MailMock, SentMail};
 pub use ops::snapshot_metrics;
-pub use proxy::{purge_expired_content, send_request, RETENTION_DAYS};
+pub use proxy::{purge_audio, purge_expired_content, send_request, RETENTION_DAYS};
 pub use usage_connections::sweep as sweep_usage_snapshots;
 
 pub async fn build_app(cfg: Config) -> Result<Router, Box<dyn std::error::Error>> {
@@ -379,6 +404,8 @@ pub async fn build_state(cfg: Config) -> Result<AppState, Box<dyn std::error::Er
             .bind(&a.id).bind(a.name.trim()).bind(&a.homepage).bind(hash_token(&new_token("keyala_app_"))).bind(serde_json::to_string(&a.allowed_origins)?).bind(now())
             .execute(&state.db).await?;
     }
+    // the staging sample account: inert unless KEYALA_MOCK_LOGIN is set on staging / a local host
+    mockseed::seed(&state).await?;
     if state.cfg.apns.is_none() {
         tracing::info!("APNs not configured (KEYALA_APNS_*): iOS push notifications are disabled");
     }
@@ -488,7 +515,13 @@ pub fn router(state: AppState) -> Router {
         .route("/v1/anthropic/v1/messages", post(proxy::anthropic)) // official SDK: base_url + /v1/messages
         .route("/v1/openrouter/chat/completions", post(proxy::openrouter))
         .route("/v1/gemini/chat/completions", post(proxy::gemini))
-        .route("/v1/xai/chat/completions", post(proxy::xai))
+        .route("/v1/xai/responses", post(proxy::xai))
+        .route(
+            "/v1/elevenlabs/text-to-speech/{voice_id}",
+            post(proxy::elevenlabs_tts),
+        )
+        .route("/v1/requests/{id}/audio", get(proxy::grant_audio))
+        .route("/v1/requests/{id}/audio/ack", post(proxy::ack_audio))
         .route("/v1/requests/{id}", get(proxy::poll_request))
         .route("/v1/apps", post(create_app))
         .route("/v1/app", get(get_app))
@@ -507,6 +540,11 @@ pub fn router(state: AppState) -> Router {
         )
         .route("/v1/status", get(ops::status))
         .route("/v1/ops/stats", get(ops::stats))
+        .route(
+            "/v1/ops/operators",
+            get(ops::operators).post(ops::add_operator),
+        )
+        .route("/v1/ops/operators/remove", post(ops::remove_operator))
         .route("/v1/me/sessions/revoke-all", post(ops::revoke_sessions))
         .route("/v1/me/stop-all", post(ops::stop_all))
         .route("/v1/me/delete", post(ops::delete_account))
@@ -657,6 +695,7 @@ pub fn router(state: AppState) -> Router {
         )
         .route("/v1/me/requests", get(list_requests))
         .route("/v1/me/requests/{id}", get(get_request))
+        .route("/v1/me/requests/{id}/audio", get(proxy::my_audio))
         .route("/v1/me/requests/{id}/approve", post(proxy::approve_request))
         .route("/v1/me/requests/{id}/deny", post(proxy::deny_request))
         .route("/v1/me/events", get(events))
@@ -786,6 +825,42 @@ pub fn username_ok(u: &str) -> bool {
     (3..=40).contains(&u.len())
         && u.bytes()
             .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b"._-".contains(&b))
+}
+/// `username:<64 hex chars of sha256(password)>`, the format of KEYALA_PASSWORD_LOGIN and KEYALA_MOCK_LOGIN.
+pub fn user_hash(var: &str, v: &str) -> Result<(String, [u8; 32]), String> {
+    let err = format!("{var} must be `username:<64 hex chars of sha256(password)>` (username 3-40 of a-z 0-9 . _ -)");
+    let (u, h) = v.trim().split_once(':').ok_or_else(|| err.clone())?;
+    let hash: Vec<u8> = (0..h.len())
+        .step_by(2)
+        .map(|i| h.get(i..i + 2).and_then(|b| u8::from_str_radix(b, 16).ok()))
+        .collect::<Option<_>>()
+        .ok_or_else(|| err.clone())?;
+    let hash: [u8; 32] = hash.try_into().map_err(|_| err.clone())?;
+    if !username_ok(u) {
+        return Err(err);
+    }
+    Ok((u.to_string(), hash))
+}
+/// Hosts where the mock account may exist: `https://staging.keyala.io` (no port) and local addresses. Everything
+/// else, production `app.keyala.io` included, is refused.
+pub fn mock_host_ok(public_url: &str) -> bool {
+    let lower = public_url.trim().to_ascii_lowercase();
+    let Some((scheme, rest)) = lower.split_once("://") else {
+        return false;
+    };
+    let hostport = rest.split(['/', '?', '#']).next().unwrap_or("");
+    if hostport.contains('@') {
+        return false;
+    }
+    let host = match hostport.rsplit_once(':') {
+        Some((h, p)) if !p.is_empty() && p.bytes().all(|b| b.is_ascii_digit()) => h,
+        _ => hostport,
+    };
+    match scheme {
+        "https" if hostport == "staging.keyala.io" => true,
+        "http" | "https" => matches!(host, "localhost" | "127.0.0.1" | "[::1]"),
+        _ => false,
+    }
 }
 /// Equal-length byte compare whose time does not depend on where the inputs differ.
 pub fn ct_eq(a: &[u8], b: &[u8]) -> bool {
@@ -1225,7 +1300,7 @@ macro_rules! key_label_sql {
 }
 
 pub const GRANT_SELECT: &str = concat!("SELECT g.id, g.user_id, g.app_id, g.vendor, COALESCE(g.billing_vendor, g.vendor) AS billing_vendor, g.mode, g.remaining_count, g.remaining_micro, g.alert_micro, g.expires_at, g.created_at, g.last_used_at, g.spent_micro, g.request_count, g.coupon_id, g.key_id, g.kind, g.client_label, g.revoked_at, ", key_label_sql!("gk"), " AS key_json, a.name AS app_name, a.homepage AS app_homepage, a.icon_url AS app_icon_url, ", coupon_json_sql!(), " AS coupon_json FROM grants g JOIN apps a ON a.id=g.app_id LEFT JOIN keys gk ON gk.id=g.key_id LEFT JOIN coupons c ON c.id=g.coupon_id LEFT JOIN coupon_batches b ON b.id=c.batch_id");
-pub const REQUEST_SELECT: &str = concat!("SELECT r.id, r.grant_id, r.user_id, r.app_id, r.vendor, COALESCE(r.billing_vendor, r.vendor) AS billing_vendor, r.upstream_model, r.model, r.endpoint, r.status, r.estimated_micro, r.actual_micro, r.reserved_micro, r.reserved_count, r.policy_gen, r.payload, r.response, r.http_status, r.purged, r.created_at, r.decided_at, r.completed_at, r.coupon_id, r.key_id, r.key_version, r.input_tokens, r.output_tokens, ", key_label_sql!("rk"), " AS key_json, a.name AS app_name, a.homepage AS app_homepage, a.icon_url AS app_icon_url, ", coupon_json_sql!(), " AS coupon_json, rg.kind AS grant_kind, rg.client_label AS client_label FROM requests r JOIN apps a ON a.id=r.app_id JOIN grants rg ON rg.id=r.grant_id LEFT JOIN keys rk ON rk.id=r.key_id LEFT JOIN coupons c ON c.id=r.coupon_id LEFT JOIN coupon_batches b ON b.id=c.batch_id");
+pub const REQUEST_SELECT: &str = concat!("SELECT r.id, r.grant_id, r.user_id, r.app_id, r.vendor, COALESCE(r.billing_vendor, r.vendor) AS billing_vendor, r.upstream_model, r.model, r.endpoint, r.status, r.estimated_micro, r.actual_micro, r.reserved_micro, r.reserved_count, r.policy_gen, r.payload, r.response, r.http_status, r.purged, r.created_at, r.decided_at, r.completed_at, r.coupon_id, r.key_id, r.key_version, r.input_tokens, r.output_tokens, r.unit, r.est_qty, r.actual_qty, r.qty_method, r.computed_micro, ", key_label_sql!("rk"), " AS key_json, a.name AS app_name, a.homepage AS app_homepage, a.icon_url AS app_icon_url, ", coupon_json_sql!(), " AS coupon_json, rg.kind AS grant_kind, rg.client_label AS client_label FROM requests r JOIN apps a ON a.id=r.app_id JOIN grants rg ON rg.id=r.grant_id LEFT JOIN keys rk ON rk.id=r.key_id LEFT JOIN coupons c ON c.id=r.coupon_id LEFT JOIN coupon_batches b ON b.id=c.batch_id");
 
 pub fn app_json(id: &str, name: &str, homepage: &Option<String>, icon: &Option<String>) -> Value {
     json!({"id": id, "name": name, "homepage": homepage, "icon_url": icon})
@@ -1317,6 +1392,13 @@ pub struct RequestRow {
     key_version: Option<i64>,
     input_tokens: Option<i64>,
     output_tokens: Option<i64>,
+    /// `token` or `character` (text-to-speech); what `est_qty` / `actual_qty` count
+    pub unit: String,
+    est_qty: Option<i64>,
+    actual_qty: Option<i64>,
+    qty_method: Option<String>,
+    /// price computed from the input (TTS), never presented as reported usage
+    computed_micro: Option<i64>,
     key_json: Option<String>,
     app_name: String,
     app_homepage: Option<String>,
@@ -1340,6 +1422,8 @@ impl RequestRow {
             "purged": self.purged != 0, "coupon": coupon_value(&self.coupon_json),
             "key_id": self.key_id, "key_version": self.key_version, "key": coupon_value(&self.key_json),
             "input_tokens": self.input_tokens, "output_tokens": self.output_tokens,
+            "unit": self.unit, "est_qty": self.est_qty, "actual_qty": self.actual_qty, "qty_method": self.qty_method,
+            "computed_usd": self.computed_micro.map(usd),
             "grant_kind": self.grant_kind, "client_label": self.client_label});
         if detail && self.purged != 0 {
             // content removed by the retention sweep; only metadata is left

@@ -392,6 +392,7 @@ pub struct PasswordLogin {
     password: String,
 }
 
+/// Password sign-in (the staging sample account of KEYALA_MOCK_LOGIN is a third kind, checked after the operator's).
 /// Two kinds of password sign-in, both answered with the same 401 so nothing says which part was wrong:
 /// 1. the operator's single account (KEYALA_PASSWORD_LOGIN, identity `{username}@password.invalid`, never
 ///    linked to Apple or a real email): an app-scoped session, exactly as before;
@@ -427,6 +428,21 @@ pub async fn password_login(
                 .fetch_one(&s.db)
                 .await?;
             return new_session(&s, &uid, &email, "password").await;
+        }
+    }
+    // the staging sample account (KEYALA_MOCK_LOGIN, only on staging / local hosts): its own identity, never the
+    // operator's or a real account's; same two always-evaluated constant-time comparisons
+    if let Some((user, hash)) = crate::mockseed::enabled(&s.cfg) {
+        let user_ok = ct_eq(
+            Sha256::digest(name.as_bytes()).as_slice(),
+            Sha256::digest(user.as_bytes()).as_slice(),
+        );
+        let pass_ok = ct_eq(Sha256::digest(b.password.as_bytes()).as_slice(), hash);
+        if user_ok & pass_ok {
+            if let Some((uid, email)) = crate::mockseed::account(&s, user).await? {
+                tracing::info!("sample account sign-in verified");
+                return new_session(&s, &uid, &email, "mock").await;
+            }
         }
     }
     // always one argon2 verify, against a dummy hash for unknown accounts, so timing stays flat

@@ -56,7 +56,7 @@ UPDATE coupons SET user_id=NULL WHERE user_id='$id' AND held_micro>0;
 SQL
   fi
   echo "DELETE FROM connect_codes WHERE grant_id IN (SELECT id FROM grants WHERE user_id='$id');"
-  echo "DELETE FROM requests WHERE user_id='$id'; DELETE FROM grants WHERE user_id='$id';"
+  echo "DELETE FROM request_audio WHERE user_id='$id'; DELETE FROM requests WHERE user_id='$id'; DELETE FROM grants WHERE user_id='$id';"
   has_table coupons && echo "DELETE FROM coupons WHERE user_id='$id';"
   for tb in usage_snapshots usage_connections statement_files statements statement_counters keys api_keys devices sessions enrollments oauth_flows web_logins passkeys passkey_challenges; do
     has_table "$tb" && echo "DELETE FROM $tb WHERE user_id='$id';"

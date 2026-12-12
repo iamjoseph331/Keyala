@@ -45,7 +45,7 @@ pub struct Provider {
     pub path: Option<&'static str>,
 }
 
-/// Only `proxy` vendors may carry calls; ElevenLabs is storable and usage-only (see `storable_ok`).
+/// Only `proxy` vendors may carry calls; ElevenLabs carries text-to-speech calls only.
 /// Order is the order of `GET /v1/providers`.
 pub const PROVIDERS: [Provider; 6] = [
     Provider {
@@ -106,17 +106,18 @@ pub const PROVIDERS: [Provider; 6] = [
         id: "elevenlabs",
         name: "ElevenLabs",
         hint: "sk_…",
-        caps: &["key_check", "usage_connection"],
+        caps: &["proxy", "key_check", "usage_connection"],
         console: "https://elevenlabs.io/app/settings/api-keys",
-        app: false,
-        agent: false,
+        app: true,
+        agent: true,
         key_check: "https://api.elevenlabs.io/v1/user/subscription",
         auth: Auth::XiApiKey,
         prefix: "",
         not: &["sk-"], // OpenAI/Anthropic/OpenRouter keys use a hyphen; ElevenLabs sk_
         shape_msg: "This is not an ElevenLabs API key. It starts with sk_.",
-        upstream: None,
-        path: None,
+        // text-to-speech only; the voice id (checked by `pricing::voice_ok`) is appended to both (`proxy::tts_url`)
+        upstream: Some("https://api.elevenlabs.io/v1/text-to-speech"),
+        path: Some("/v1/elevenlabs/text-to-speech"),
     },
     Provider {
         id: "gemini",
@@ -150,8 +151,8 @@ pub const PROVIDERS: [Provider; 6] = [
         prefix: "",
         not: &["sk-", "sk_"],
         shape_msg: "This is not an xAI API key (it looks like another provider's key).",
-        upstream: Some("https://api.x.ai/v1/chat/completions"),
-        path: Some("/v1/xai/chat/completions"),
+        upstream: Some("https://api.x.ai/v1/responses"),
+        path: Some("/v1/xai/responses"),
     },
 ];
 
@@ -295,8 +296,9 @@ fn shape_check_storable(vendor: &str, raw: &str) -> R<String> {
 }
 
 /// HTTP status of the provider's free model list for this key (0 = no answer). No inference, no cost.
-async fn probe(s: &AppState, vendor: &str, key: &str) -> u16 {
-    if s.cfg.vendor_mock {
+/// `mock`: the account's transport is mock (`AppState::mock_transport`): canned answers, no network.
+async fn probe(s: &AppState, mock: bool, vendor: &str, key: &str) -> u16 {
+    if mock {
         return if key.contains("KEYALA_MOCK_MGMT") {
             MANAGEMENT
         } else if key.contains("KEYALA_MOCK_INVALID") {
@@ -332,15 +334,30 @@ const MANAGEMENT: u16 = 1000;
 
 /// Shape check, then the provider check. Only a 401 rejects (400 `invalid_key`); a 403 can be a restricted key
 /// and the provider may be down, so those keys are kept and say so in `check`.
-pub async fn check_key(s: &AppState, vendor: &str, raw: &str) -> R<(String, KeyCheck)> {
+/// `user` is whose key it is (None = unknown, treated as live): a mock account's key never reaches a provider.
+pub async fn check_key(
+    s: &AppState,
+    user: Option<&str>,
+    vendor: &str,
+    raw: &str,
+) -> R<(String, KeyCheck)> {
     vendor_ok(vendor)?;
-    check_key_storable(s, vendor, raw).await
+    check_key_storable(s, user, vendor, raw).await
 }
 
 /// Same, for the key routes: ElevenLabs allowed.
-async fn check_key_storable(s: &AppState, vendor: &str, raw: &str) -> R<(String, KeyCheck)> {
+async fn check_key_storable(
+    s: &AppState,
+    user: Option<&str>,
+    vendor: &str,
+    raw: &str,
+) -> R<(String, KeyCheck)> {
     let key = shape_check_storable(vendor, raw)?;
-    let st = probe(s, vendor, &key).await;
+    let mock = match user {
+        Some(u) => s.mock_transport(u).await?,
+        None => s.cfg.vendor_mock,
+    };
+    let st = probe(s, mock, vendor, &key).await;
     if st == MANAGEMENT {
         return Err(api(
             400,
@@ -538,7 +555,7 @@ pub async fn create(
 ) -> R<(StatusCode, Json<Value>)> {
     let u = auth_level(&s, &h, ACT).await?;
     let (name, purpose, project) = Meta::parse(Some(b.name), b.purpose, b.project)?;
-    let (key, chk) = check_key_storable(&s, &b.vendor, &b.api_key).await?;
+    let (key, chk) = check_key_storable(&s, Some(u.as_str()), &b.vendor, &b.api_key).await?;
     let m = Meta::resolve((name, purpose, project), &b.vendor, &key);
     let mut tx = s.db.begin().await?;
     let id = insert_key(&s, &mut tx, &u, &b.vendor, &key, &m, &chk).await?;
@@ -624,7 +641,7 @@ pub async fn replace_secret(
             .fetch_optional(&s.db)
             .await?
             .ok_or_else(|| not_found("key"))?;
-    let (key, chk) = check_key_storable(&s, &vendor, &b.api_key).await?;
+    let (key, chk) = check_key_storable(&s, Some(u.as_str()), &vendor, &b.api_key).await?;
     let (ct, nonce) = encrypt(&s.cfg.master_key, &key_aad(&u, &vendor, &id), &key);
     let t = now();
     let mut tx = s.db.begin().await?;
@@ -654,7 +671,8 @@ pub async fn check(
     let (vendor, ct, nonce, version) = row.ok_or_else(|| not_found("key"))?;
     let key = decrypt(&s.cfg.master_key, &key_aad(&u, &vendor, &id), &ct, &nonce)
         .ok_or_else(|| api(503, "data_key_unreadable", "stored data cannot be decrypted with this server's key; the operator has been alerted"))?;
-    let chk = KeyCheck::from_status(&vendor, probe(&s, &vendor, &key).await);
+    let mock = s.mock_transport(&u).await?;
+    let chk = KeyCheck::from_status(&vendor, probe(&s, mock, &vendor, &key).await);
     // only if the secret was not replaced meanwhile: a result about an old secret says nothing about the new one
     sqlx::query("UPDATE keys SET check_result=?, check_endpoint=?, checked_at=?, updated_at=? WHERE id=? AND user_id=? AND status='active' AND key_version=?")
         .bind(chk.result).bind(chk.endpoint).bind(&chk.at).bind(now()).bind(&id).bind(&u).bind(version)
@@ -738,9 +756,12 @@ mod tests {
     fn provider_table_keeps_old_rules() {
         assert_eq!(
             id_list(|p| p.app),
-            "openai, anthropic, openrouter, gemini or xai"
+            "openai, anthropic, openrouter, elevenlabs, gemini or xai"
         );
-        assert_eq!(id_list(|p| p.agent), "openai, openrouter, gemini or xai");
+        assert_eq!(
+            id_list(|p| p.agent),
+            "openai, openrouter, elevenlabs, gemini or xai"
+        );
         let ok = |v: &str, k: &str| {
             let p = provider(v).unwrap();
             k.starts_with(p.prefix) && !p.not.iter().any(|n| k.starts_with(n))
@@ -753,7 +774,7 @@ mod tests {
         assert!(ok("elevenlabs", "sk_abc") && !ok("elevenlabs", "sk-abc"));
         assert!(ok("gemini", "AIzaabc") && !ok("gemini", "sk_abc") && !ok("gemini", "sk-abc"));
         assert!(ok("xai", "xai-abc") && !ok("xai", "sk-proj-abc") && !ok("xai", "sk_abc"));
-        // every proxy-capable row has a fixed upstream and a Keyala path; ElevenLabs has neither yet
+        // every proxy-capable row has a fixed upstream and a Keyala path
         for p in &PROVIDERS {
             assert_eq!(p.caps.contains(&"proxy"), p.upstream.is_some(), "{}", p.id);
             assert_eq!(p.upstream.is_some(), p.path.is_some(), "{}", p.id);

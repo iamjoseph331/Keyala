@@ -122,28 +122,142 @@ pub static MODELS: &[Model] = &[
         gated: true,
         ..m("gemini", "gemini-3.6-flash", 1_500_000, 7_500_000)
     },
-    // xAI Grok (Chat Completions, which xAI now calls legacy), standard tier, checked 2026-12-11 at
-    // https://docs.grok.com/developers/pricing. Prompts of 200K+ tokens bill every token at the higher rate; the
-    // table has one global threshold (LONG_PROMPT, 100K), so the higher rate starts at 100K here: conservative.
-    // Cached input is cheaper and is billed here at the full rate: conservative too. `gated` until gate GX
-    // (docs/vendors-plan.md §2) shows whether `max_tokens` caps reasoning and `usage.completion_tokens` includes it.
-    Model {
-        long_in: 4_000_000,
-        long_out: 12_000_000,
-        gated: true,
-        ..m("xai", "grok-4.7", 2_000_000, 6_000_000)
-    },
+    // xAI Grok over the Responses API, standard tier, checked 2026-12-12 at https://docs.grok.com/developers/pricing.
+    // Prompts of 200K+ tokens bill every token at the higher rate; the table has one global threshold (LONG_PROMPT,
+    // 100K), so the higher rate starts at 100K here: conservative. Cached input is billed at the full rate: also
+    // conservative. Reasoning models are left out: `max_output_tokens` "does not apply to tokens used for reasoning"
+    // and grok-4.7's reasoning cannot be turned off, so no ceiling exists and its cost cannot be estimated.
+    // `gated` until gate GX (docs/vendors-plan.md §2) confirms the model on Responses with a real key.
     Model {
         long_in: 2_500_000,
         long_out: 5_000_000,
         gated: true,
         ..m("xai", "grok-4.20-0309-non-reasoning", 1_250_000, 2_500_000)
     },
+    // ElevenLabs text-to-speech, priced per input character: `in_price` is micro-USD per million characters and
+    // `out_price` is 0, so `cost(chars, in_price)` is the call's price. API prices from docs/keyala-for-agents.md §6
+    // (US$0.08 / 1K characters for Multilingual v2 and v3, US$0.04 for Flash), checked 2026-12-06. A subscription
+    // plan deducts credits at a rate ElevenLabs does not publish, so this is "computed from input", never reported.
+    // `gated` until gate G4 relates characters to what is deducted (docs/vendors-plan.md §3).
+    Model {
+        gated: true,
+        ..m("elevenlabs", "eleven_multilingual_v2", 80_000_000, 0)
+    },
+    Model {
+        gated: true,
+        ..m("elevenlabs", "eleven_v3", 80_000_000, 0)
+    },
+    Model {
+        gated: true,
+        ..m("elevenlabs", "eleven_flash_v2_5", 40_000_000, 0)
+    },
 ];
 
-/// OpenRouter, Gemini (its OpenAI-compatible endpoint) and xAI speak the OpenAI chat-completions shape.
+/// Characters per TTS call: the smallest model limit (eleven_v3), and a length a phone can still be read in full.
+pub const TTS_MAX_CHARS: usize = 5_000;
+/// Voices whose credit rate is confirmed (gate G4). Some shared voices deduct at a multiple; an unlisted voice is
+/// 400 `cost_not_estimable` outside mock mode. Empty until G4.
+pub const TTS_VOICES: &[&str] = &[];
+
+/// `POST /v1/elevenlabs/text-to-speech/{voice_id}`: the body as sent upstream, priced from its characters.
+pub fn validate_tts(body: &mut Value, allow_unpriced: bool) -> Result<Checked, ApiError> {
+    let obj = body
+        .as_object_mut()
+        .ok_or_else(|| api(400, "invalid_request", "body must be a JSON object"))?;
+    // previous_text / next_text: whether they are billed is not documented. output_format is fixed by Keyala.
+    const KEYS: &[&str] = &[
+        "text",
+        "model_id",
+        "voice_settings",
+        "language_code",
+        "seed",
+    ];
+    if let Some(k) = obj.keys().find(|k| !KEYS.contains(&k.as_str())) {
+        return Err(unsupported_opt(k));
+    }
+    let chars = match obj.get("text").and_then(Value::as_str) {
+        Some(t) if !t.trim().is_empty() => t.chars().count(),
+        _ => {
+            return Err(api(
+                400,
+                "invalid_request",
+                "text must be a non-empty string",
+            ))
+        }
+    };
+    if chars > TTS_MAX_CHARS {
+        return Err(api(
+            400,
+            "input_too_large",
+            format!("text is limited to {TTS_MAX_CHARS} characters"),
+        ));
+    }
+    let name = obj.get("model_id").and_then(Value::as_str).unwrap_or("");
+    let model = lookup("elevenlabs", name).ok_or_else(|| {
+        api(
+            400,
+            "model_not_allowed",
+            format!("model_id '{name}' is not allowed for elevenlabs (it is required)"),
+        )
+    })?;
+    if !model.verified && !allow_unpriced {
+        return Err(api(
+            400,
+            "model_not_priced",
+            format!("prices for '{name}' are not verified on this server"),
+        ));
+    }
+    if let Some(vs) = obj.get("voice_settings") {
+        let o = vs
+            .as_object()
+            .ok_or_else(|| unsupported_opt("voice_settings"))?;
+        for (k, v) in o {
+            let ok = match k.as_str() {
+                "stability" | "similarity_boost" | "style" => {
+                    v.as_f64().is_some_and(|x| (0.0..=1.0).contains(&x))
+                }
+                "use_speaker_boost" => v.is_boolean(),
+                _ => false,
+            };
+            if !ok {
+                return Err(unsupported_opt(&format!("voice_settings.{k}")));
+            }
+        }
+    }
+    if let Some(l) = obj.get("language_code") {
+        if !l.as_str().is_some_and(|l| {
+            (2..=8).contains(&l.len()) && l.bytes().all(|b| b.is_ascii_alphabetic() || b == b'-')
+        }) {
+            return Err(unsupported_opt("language_code"));
+        }
+    }
+    if let Some(sd) = obj.get("seed") {
+        if !sd.as_u64().is_some_and(|x| x <= u32::MAX as u64) {
+            return Err(unsupported_opt("seed"));
+        }
+    }
+    let chars = chars as i64;
+    Ok(Checked {
+        model,
+        estimate_micro: cost(chars, model.in_price),
+        in_tokens: chars,
+        max_tokens: 0,
+    })
+}
+
+/// A path voice id: ElevenLabs ids are short alphanumeric strings; anything else never reaches a URL.
+pub fn voice_ok(v: &str) -> bool {
+    (1..=64).contains(&v.len()) && v.bytes().all(|b| b.is_ascii_alphanumeric())
+}
+
+/// OpenAI, OpenRouter and Gemini (its OpenAI-compatible endpoint) speak the OpenAI chat-completions shape.
 pub fn openai_shape(vendor: &str) -> bool {
-    vendor != "anthropic"
+    !matches!(vendor, "anthropic" | "xai")
+}
+
+/// xAI is called through its Responses API (`input`, `max_output_tokens`, `usage.input_tokens`).
+pub fn responses_shape(vendor: &str) -> bool {
+    vendor == "xai"
 }
 
 pub fn lookup(vendor: &str, name: &str) -> Option<&'static Model> {
@@ -336,7 +450,7 @@ pub fn validate(vendor: &str, body: &mut Value, allow_unpriced: bool) -> Result<
     }
     let allowed = match vendor {
         "anthropic" => ANTHROPIC_KEYS,
-        "gemini" | "xai" => GEMINI_KEYS,
+        "gemini" => GEMINI_KEYS,
         _ => OPENAI_KEYS,
     };
     if let Some(k) = obj.keys().find(|k| !allowed.contains(&k.as_str())) {
@@ -415,10 +529,10 @@ pub fn validate(vendor: &str, body: &mut Value, allow_unpriced: bool) -> Result<
     // messages
     let roles: &[&str] = match vendor {
         "anthropic" => &["user", "assistant"],
-        "gemini" | "xai" => &["user", "assistant", "system"],
+        "gemini" => &["user", "assistant", "system"],
         _ => &["user", "assistant", "system", "developer"],
     };
-    let msg_keys: &[&str] = if openai_shape(vendor) && !matches!(vendor, "gemini" | "xai") {
+    let msg_keys: &[&str] = if openai_shape(vendor) && vendor != "gemini" {
         &["role", "content", "name"]
     } else {
         &["role", "content"]
@@ -469,9 +583,133 @@ pub fn validate(vendor: &str, body: &mut Value, allow_unpriced: bool) -> Result<
     })
 }
 
+const RESPONSES_KEYS: &[&str] = &[
+    "model",
+    "input",
+    "instructions",
+    "max_output_tokens",
+    "temperature",
+    "top_p",
+    "store",
+];
+
+/// xAI Responses API: an explicit allowlist (text in, text out; no tools, search, reasoning options, stored
+/// conversations or priority tier), `store:false` always (xAI keeps responses 30 days by default), the output cap
+/// injected when missing. Same reservation ceiling as `validate`: request JSON bytes + 16 per message + 64.
+pub fn validate_responses(body: &mut Value, allow_unpriced: bool) -> Result<Checked, ApiError> {
+    let obj = body
+        .as_object_mut()
+        .ok_or_else(|| api(400, "invalid_request", "body must be a JSON object"))?;
+    if let Some(k) = obj.keys().find(|k| !RESPONSES_KEYS.contains(&k.as_str())) {
+        return Err(unsupported_opt(k));
+    }
+    if obj.get("store").is_some_and(|v| v != &Value::Bool(false)) {
+        return Err(api(
+            400,
+            "unsupported_option",
+            "'store' can only be false: Keyala never lets xAI keep a conversation",
+        ));
+    }
+    type_check(obj)?;
+    if obj.get("instructions").is_some_and(|v| !v.is_string()) {
+        return Err(api(400, "invalid_request", "instructions must be a string"));
+    }
+    let name = obj.get("model").and_then(Value::as_str).unwrap_or("");
+    let model = lookup("xai", name).ok_or_else(|| {
+        api(
+            400,
+            "model_not_allowed",
+            format!("model '{name}' is not allowed for xai"),
+        )
+    })?;
+    if !model.verified && !allow_unpriced {
+        return Err(api(400, "model_not_priced", format!("prices for '{name}' are not verified on this server (operator: check pricing.rs, then set KEYALA_PRICES_VERIFIED=1)")));
+    }
+    let max_tokens = match obj.get("max_output_tokens") {
+        None | Some(Value::Null) => model.default_max,
+        Some(v) => match v.as_i64() {
+            Some(t) if (1..=model.max_cap).contains(&t) => t,
+            Some(t) if t > model.max_cap => {
+                return Err(api(
+                    400,
+                    "max_tokens_too_large",
+                    format!(
+                        "max_output_tokens {t} exceeds the cap of {} for {}",
+                        model.max_cap, model.name
+                    ),
+                ))
+            }
+            _ => {
+                return Err(api(
+                    400,
+                    "invalid_request",
+                    "max_output_tokens must be a positive integer",
+                ))
+            }
+        },
+    };
+    obj.insert("max_output_tokens".into(), max_tokens.into());
+    obj.insert("store".into(), false.into());
+    let n_msgs = match obj.get("input") {
+        Some(Value::String(s)) if !s.is_empty() => 1,
+        Some(Value::Array(a)) if !a.is_empty() => {
+            for msg in a {
+                let m = msg.as_object().ok_or_else(|| {
+                    api(400, "invalid_request", "each input item must be an object")
+                })?;
+                if let Some(k) = m.keys().find(|k| !matches!(k.as_str(), "role" | "content")) {
+                    return Err(unsupported_opt(&format!("input[].{k}")));
+                }
+                if !matches!(
+                    m.get("role").and_then(Value::as_str),
+                    Some("user" | "assistant" | "system")
+                ) {
+                    return Err(api(
+                        400,
+                        "invalid_request",
+                        "input role must be user, assistant or system",
+                    ));
+                }
+                // text only: content parts (images, files) are not accepted
+                if !m.get("content").is_some_and(Value::is_string) {
+                    return Err(unsupported());
+                }
+            }
+            a.len() as i64
+        }
+        _ => {
+            return Err(api(
+                400,
+                "invalid_request",
+                "input must be a non-empty string or array of messages",
+            ))
+        }
+    };
+    let json_bytes = serde_json::to_string(&*body)
+        .map(|s| s.len())
+        .unwrap_or(usize::MAX / 4) as i64; // exactly what is forwarded
+    let in_tokens = json_bytes + 16 * n_msgs + 64;
+    let (ip, op) = model.rates(in_tokens);
+    Ok(Checked {
+        model,
+        estimate_micro: cost(in_tokens, ip) + cost(max_tokens, op),
+        in_tokens,
+        max_tokens,
+    })
+}
+
 /// Actual cost from the vendor `usage` block; None when usage is missing.
 pub fn actual_cost(vendor: &str, model: &Model, resp: &Value) -> Option<i64> {
     let u = resp.get("usage")?;
+    if responses_shape(vendor) {
+        // xAI reports reasoning tokens apart from output_tokens and bills them: count them as output
+        let (it, ot) = (u["input_tokens"].as_i64()?, u["output_tokens"].as_i64()?);
+        let rt = u["output_tokens_details"]["reasoning_tokens"]
+            .as_i64()
+            .unwrap_or(0);
+        let (ip, op) = model.rates(it);
+        return Some(cost(it, ip) + cost(ot + rt, op));
+    }
     let (i, o) = if openai_shape(vendor) {
         ("prompt_tokens", "completion_tokens")
     } else {
@@ -485,6 +723,63 @@ pub fn actual_cost(vendor: &str, model: &Model, resp: &Value) -> Option<i64> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn xai_responses_are_strict_unstored_and_priced_with_reasoning() {
+        let m = "grok-4.20-0309-non-reasoning";
+        let mut b = serde_json::json!({"model": m, "input": "hi"});
+        let c = validate_responses(&mut b, true).unwrap();
+        assert_eq!((b["store"].clone(), c.max_tokens), (false.into(), 1024));
+        assert_eq!(b["max_output_tokens"], 1024);
+        let ok = serde_json::json!({"model": m, "input": [{"role": "system", "content": "be brief"},
+            {"role": "user", "content": "hi"}], "instructions": "x", "max_output_tokens": 50, "store": false});
+        assert!(validate_responses(&mut ok.clone(), true).is_ok());
+        for bad in [
+            serde_json::json!({"model": m, "input": "hi", "store": true}),
+            serde_json::json!({"model": m, "input": "hi", "tools": [{"type": "web_search"}]}),
+            serde_json::json!({"model": m, "input": "hi", "previous_response_id": "resp_1"}),
+            serde_json::json!({"model": m, "input": "hi", "reasoning": {"effort": "high"}}),
+            serde_json::json!({"model": m, "input": "hi", "service_tier": "priority"}),
+            serde_json::json!({"model": m, "input": "hi", "stream": true}),
+            serde_json::json!({"model": m, "input": "hi", "max_tokens": 5}),
+            serde_json::json!({"model": m, "input": "hi", "max_output_tokens": 999_999}),
+            serde_json::json!({"model": m, "input": ""}),
+            serde_json::json!({"model": m, "messages": [{"role": "user", "content": "hi"}]}),
+            serde_json::json!({"model": m, "input": [{"role": "developer", "content": "hi"}]}),
+            serde_json::json!({"model": m, "input": [{"role": "user", "content": [{"type": "input_image"}]}]}),
+            serde_json::json!({"model": m, "input": [{"type": "message", "role": "user", "content": "hi"}]}),
+            serde_json::json!({"model": "grok-4.7", "input": "hi"}),
+        ] {
+            assert!(validate_responses(&mut bad.clone(), true).is_err(), "{bad}");
+        }
+        let model = lookup("xai", m).unwrap();
+        let resp = serde_json::json!({"usage": {"input_tokens": 1_000_000, "output_tokens": 500_000,
+            "output_tokens_details": {"reasoning_tokens": 500_000}}});
+        // long-prompt rates (1M input >= 100K): $2.50 in + 1M output tokens x $5.00
+        assert_eq!(actual_cost("xai", model, &resp), Some(7_500_000));
+    }
+
+    #[test]
+    fn tts_is_priced_per_character_and_strict() {
+        let mut b = serde_json::json!({"text": "héllo", "model_id": "eleven_flash_v2_5"});
+        let c = validate_tts(&mut b, false).unwrap();
+        assert_eq!((c.in_tokens, c.estimate_micro), (5, 200)); // 5 chars x US$0.04/1K
+        let long = "a".repeat(TTS_MAX_CHARS + 1);
+        for bad in [
+            serde_json::json!({"text": "hi"}),
+            serde_json::json!({"text": "", "model_id": "eleven_v3"}),
+            serde_json::json!({"text": long, "model_id": "eleven_v3"}),
+            serde_json::json!({"text": "hi", "model_id": "eleven_v3", "previous_text": "x"}),
+            serde_json::json!({"text": "hi", "model_id": "eleven_v3", "output_format": "pcm_44100"}),
+            serde_json::json!({"text": "hi", "model_id": "eleven_v3", "voice_settings": {"speed": 2}}),
+            serde_json::json!({"text": "hi", "model_id": "eleven_v3", "voice_settings": {"stability": 3}}),
+            serde_json::json!({"text": "hi", "model_id": "eleven_v3", "seed": -1}),
+        ] {
+            assert!(validate_tts(&mut bad.clone(), false).is_err(), "{bad}");
+        }
+        assert!(voice_ok("21m00Tcm4TlvDq8ikWAM"));
+        assert!(!voice_ok("../x") && !voice_ok("a?b") && !voice_ok(""));
+    }
 
     /// Every direct model must map to an existing, verified OpenRouter entry; anything else maps to nothing (fail closed).
     #[test]

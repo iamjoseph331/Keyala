@@ -160,7 +160,8 @@ pub async fn upload(
             ),
         ));
     }
-    let (key, checked) = check_key(&s, &r.vendor, &b.api_key).await?;
+    // the enrollment belongs to the account that claimed it: a mock account's key is checked by the mock
+    let (key, checked) = check_key(&s, r.user_id.as_deref(), &r.vendor, &b.api_key).await?;
     let (ct, nonce) = encrypt(&s.cfg.master_key, &format!("{AAD}|{id}"), &key);
     let u = sqlx::query("UPDATE enrollments SET status='submitted', ciphertext=?, nonce=?, last4=?, check_result=? WHERE id=? AND status='claimed' AND expires_at>?")
         .bind(ct).bind(nonce).bind(last4(&key)).bind(checked.result).bind(&id).bind(now())
