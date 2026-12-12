@@ -18,6 +18,13 @@ class AgentDesignTest {
         assertFalse(buildJsonObject { put("payload", buildJsonObject {}); put("purged", true) }.agentRequestHasPayload())
         assertFalse(buildJsonObject {}.agentRequestHasPayload())
     }
+    @Test fun explicitNullActualCostFallsBackToEstimate() {
+        val estimate = kotlinx.serialization.json.JsonPrimitive("0.07")
+        assertEquals(estimate, actualOrEstimatedCost(JsonNull, estimate))
+        assertEquals(estimate, actualOrEstimatedCost(null, estimate))
+        val actual = kotlinx.serialization.json.JsonPrimitive("0.04")
+        assertEquals(actual, actualOrEstimatedCost(actual, estimate))
+    }
     private fun grant(id: String = "gr_1", expires: String = "2027-01-01T00:00:00Z", kind: String = "agent", revoked: String = "") = buildJsonObject {
         put("id", id)
         put("kind", kind)
@@ -31,6 +38,12 @@ class AgentDesignTest {
         assertEquals("ask", agentPolicyRequest("once", "", isRequest = false)!!.text("mode"))
         assertEquals(4, agentPolicyRequest("count", "4", isRequest = true)!!["remaining_count"]!!.toString().toInt())
         assertEquals("1.25", agentPolicyRequest("budget", "1.25", isRequest = false)!!["remaining_usd"]!!.toString())
+        assertEquals("0", agentPolicyRequest("count", "0", isRequest = false)!!["remaining_count"]!!.toString())
+        assertEquals("0", agentPolicyRequest("budget", "0", isRequest = false)!!["remaining_usd"]!!.toString())
+        assertTrue(runCatching { agentPolicyRequest("count", "0", isRequest = true) }.isFailure)
+        assertTrue(runCatching { agentPolicyRequest("budget", "0.06", isRequest = true, minimumBudget = "0.07") }.isFailure)
+        assertEquals("0.07", agentPolicyRequest("budget", "0.07", isRequest = true, minimumBudget = "0.07")!!["remaining_usd"]!!.toString())
+        assertTrue(runCatching { agentPolicyRequest("budget", "10000.01", isRequest = false) }.isFailure)
         assertTrue(runCatching { agentPolicyRequest("trust", "1", isRequest = true) }.isFailure)
         assertTrue(runCatching { agentPolicyRequest("count", "1.5", isRequest = true) }.isFailure)
     }

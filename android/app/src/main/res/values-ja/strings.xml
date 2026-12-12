@@ -336,4 +336,9 @@
     <string name="agent_allow_scope_label">許可</string>
     <string name="agent_access_scope_description">%1$s：%2$s</string>
     <string name="agent_reported_cost">報告された費用</string>
+    <string name="agent_amount_label">金額</string>
+    <string name="agent_connect_preview_loading">接続プレビューを読み込み中</string>
+    <string name="agent_connect_invalid_code">接続コードが無効か、期限切れです。</string>
+    <string name="agent_connect_preview_error">プレビューを読み込めません。接続を確認して再試行してください。</string>
+    <string name="agent_retry_preview">再試行</string>
 </resources>

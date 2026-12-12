@@ -54,6 +54,8 @@ import androidx.compose.ui.semantics.contentDescription
         val detail by vm.detail.collectAsStateWithLifecycle()
         val preview by vm.preview.collectAsStateWithLifecycle()
         val link by vm.link.collectAsStateWithLifecycle()
+        val linkLoading by vm.linkLoading.collectAsStateWithLifecycle()
+        val linkLoadError by vm.linkLoadError.collectAsStateWithLifecycle()
         val couponState by vm.coupons.state.collectAsStateWithLifecycle()
         val connectedAgent by vm.connectedAgentLabel.collectAsStateWithLifecycle()
         val pendingAgentConnect by vm.pendingAgentConnectCode.collectAsStateWithLifecycle()
@@ -111,7 +113,21 @@ import androidx.compose.ui.semantics.contentDescription
                         if (methods.flag("passkeys")) Action(Text.Passkey, !busy) { vm.signIn("passkey") { api -> identity.passkey(api.call("POST", "/v1/auth/passkey/options").jsonObject) } }
                         TextButton(onClick = { passwordLogin = true }) { androidx.compose.material3.Text(t(Text.OperatorLogin)) }
                     } else {
-                        if (link != null && preview == null) { Hint(t(Text.LoginPending)); TextButton(onClick = vm::closeLink) { androidx.compose.material3.Text(t(Text.Cancel)) } }
+                        if (link != null && preview == null) {
+                            if (link?.kind == "connect") {
+                                Receipt {
+                                    if (linkLoading) Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                                        CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
+                                        Hint(androidx.compose.ui.res.stringResource(R.string.agent_connect_preview_loading))
+                                    } else if (linkLoadError == "invalid_link") Hint(androidx.compose.ui.res.stringResource(R.string.agent_connect_invalid_code))
+                                    else if (linkLoadError != null) Hint(androidx.compose.ui.res.stringResource(R.string.agent_connect_preview_error))
+                                    if (linkLoadError != null) TextButton(onClick = vm::loadLink, enabled = !linkLoading, modifier = Modifier.heightIn(min = 48.dp)) { androidx.compose.material3.Text(androidx.compose.ui.res.stringResource(R.string.agent_retry_preview)) }
+                                    TextButton(onClick = vm::closeLink, modifier = Modifier.heightIn(min = 48.dp)) { androidx.compose.material3.Text(t(Text.Cancel)) }
+                                }
+                            } else {
+                                Hint(t(Text.LoginPending)); TextButton(onClick = vm::closeLink) { androidx.compose.material3.Text(t(Text.Cancel)) }
+                            }
+                        }
                         when (tab) {
                             0 -> RequestList(vm)
                             1 -> GrantList(vm, verify)
@@ -357,12 +373,17 @@ import androidx.compose.ui.semantics.contentDescription
     var access by remember { mutableStateOf(false) }
     var expanded by remember(request) { mutableStateOf(true) }
     var selectedPolicy by remember(request) { mutableStateOf<JsonObject?>(null) }
+    val grants by vm.grants.collectAsStateWithLifecycle()
     val status = request.text("status")
     val pending = status == "pending"
+    val agentGrant = if (request.isAgentRequest()) grants.firstOrNull { it.text("id") == request.text("grant_id") } else null
+    val now by produceState(java.time.Instant.now(), agentGrant) { while (true) { value = java.time.Instant.now(); kotlinx.coroutines.delay(1_000) } }
+    val agentGrantExpiresAt = agentGrant?.obj("policy")?.text("expires_at")
+    val agentGrantActiveNow = !request.isAgentRequest() || agentGrant?.let { agentGrantActive(it, now) } == true
     val hasActualCost = request["actual_usd"] != null && request["actual_usd"] != JsonNull
     val hasPayload = request.agentRequestHasPayload()
     val costLabel = androidx.compose.ui.res.stringResource(if (hasActualCost && status != "uncertain") R.string.agent_reported_cost else R.string.agent_estimated_cost)
-    val amount = if (status == "uncertain") androidx.compose.ui.res.stringResource(R.string.agent_uncertain_cost, money(request["estimated_usd"])) else money(request["actual_usd"] ?: request["estimated_usd"])
+    val amount = if (status == "uncertain") androidx.compose.ui.res.stringResource(R.string.agent_uncertain_cost, money(request["estimated_usd"])) else money(actualOrEstimatedCost(request["actual_usd"], request["estimated_usd"]))
     val selectedScope = when (selectedPolicy?.text("mode")) {
         "count" -> androidx.compose.ui.res.stringResource(R.string.agent_next_calls_value, selectedPolicy?.text("remaining_count")?.toIntOrNull() ?: 1)
         "budget" -> "$" + (selectedPolicy?.text("remaining_usd") ?: "0")
@@ -389,6 +410,13 @@ import androidx.compose.ui.semantics.contentDescription
                     androidx.compose.material3.Text(amount, style = MaterialTheme.typography.headlineLarge, fontFamily = FontFamily.Serif, fontWeight = FontWeight.SemiBold)
                     androidx.compose.material3.Text(costLabel, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     if (status == "uncertain") androidx.compose.material3.Text(androidx.compose.ui.res.stringResource(R.string.agent_uncertain_copy), color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+                    request.obj("key").takeIf { status != "pending" && it.isNotEmpty() }?.let { key ->
+                        AgentKeyValue(
+                            t(Text.ApiKey),
+                            keyLabel(key) + if (key.flag("removed")) " • ${t(Text.KeyRemoved)}" else "",
+                            lock = true,
+                        )
+                    }
                     AgentKeyValue(androidx.compose.ui.res.stringResource(R.string.agent_payload_characters), requestCharacterCount(request["payload"]).toString())
                     if (!hasPayload) androidx.compose.material3.Text(androidx.compose.ui.res.stringResource(R.string.agent_payload_unavailable))
                     else {
@@ -396,7 +424,7 @@ import androidx.compose.ui.semantics.contentDescription
                         if (expanded) JsonContent(request["payload"])
                     }
                     if (pending) Row(
-                        Modifier.fillMaxWidth().heightIn(min = 56.dp).clickable(enabled = hasPayload, role = Role.Button, onClick = { access = true }).semantics(mergeDescendants = true) {
+                        Modifier.fillMaxWidth().heightIn(min = 56.dp).clickable(enabled = hasPayload && agentGrantActiveNow && !busy, role = Role.Button, onClick = { access = true }).semantics(mergeDescendants = true) {
                             contentDescription = scopeDescription
                         }, horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically,
                     ) {
@@ -409,14 +437,14 @@ import androidx.compose.ui.semantics.contentDescription
                 }
                 if (pending) Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     OutlinedButton(onClick = { vm.requestDecision(request.text("id"), revision, false, null, verify) }, enabled = ready && !busy, modifier = Modifier.weight(1f).heightIn(min = 48.dp)) { androidx.compose.material3.Text(androidx.compose.ui.res.stringResource(R.string.agent_deny_action)) }
-                    Button(onClick = { vm.requestDecision(request.text("id"), revision, true, selectedPolicy, verify) }, enabled = ready && !busy && hasPayload, modifier = Modifier.weight(1f).heightIn(min = 48.dp)) { androidx.compose.material3.Text(androidx.compose.ui.res.stringResource(R.string.agent_allow_action)) }
+                    Button(onClick = { vm.requestDecision(request.text("id"), revision, true, selectedPolicy, verify) }, enabled = ready && !busy && hasPayload && agentGrantActiveNow, modifier = Modifier.weight(1f).heightIn(min = 48.dp)) { androidx.compose.material3.Text(androidx.compose.ui.res.stringResource(R.string.agent_allow_action)) }
                 }
             }
         }
     }
     if (access && pending) AgentAccessSheet(initial = selectedPolicy ?: buildJsonObject { put("mode", "ask") }, isRequest = true, busy = busy,
         title = androidx.compose.ui.res.stringResource(R.string.agent_access_title),
-        submitLabel = androidx.compose.ui.res.stringResource(R.string.agent_use_access), onDismiss = { access = false },
+        submitLabel = androidx.compose.ui.res.stringResource(R.string.agent_use_access), expiresAt = agentGrantExpiresAt, minimumBudget = request["estimated_usd"]?.let { runCatching { it.jsonPrimitive.content }.getOrNull() } ?: "0", onDismiss = { access = false },
         onConfirm = { policy -> selectedPolicy = policy; access = false })
 }
 @Composable private fun LinkDialog(vm: KeyalaViewModel, link: ReviewLink, preview: JsonObject, revision: Int, verify: suspend () -> Boolean, onAddKey: () -> Unit) {

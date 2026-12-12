@@ -36,11 +36,14 @@ import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
 import java.time.Instant
 
 internal const val CONNECTED_TOAST_MILLIS = 2_500L
 
 internal fun JsonObject.agentRequestHasPayload(): Boolean = this["payload"]?.let { it != JsonNull } == true && !flag("purged")
+internal fun actualOrEstimatedCost(actual: kotlinx.serialization.json.JsonElement?, estimate: kotlinx.serialization.json.JsonElement?) = actual?.takeIf { it != JsonNull } ?: estimate
 
 internal object AgentColors {
     val navyDark = Color(0xFF171613)
@@ -181,12 +184,14 @@ internal fun AgentAccessSheet(
     expiresAt: String? = null,
     title: String = stringResource(R.string.agent_access_title),
     submitLabel: String = stringResource(if (isRequest) R.string.agent_use_access else R.string.agent_apply_access),
+    minimumBudget: String = "0",
     onDismiss: () -> Unit,
     onConfirm: (JsonObject?) -> Unit,
 ) {
     val originalMode = initial.text("mode").let { if (it == "ask") "once" else it }
     var mode by remember(initial, isRequest) { mutableStateOf(originalMode.takeIf { it in listOf("once", "count", "budget") } ?: "once") }
-    var count by remember(initial) { mutableIntStateOf(initial.text("remaining_count").toIntOrNull()?.coerceIn(1, 1_000_000) ?: 5) }
+    val minimumCount = if (isRequest) 1 else 0
+    var count by remember(initial, isRequest) { mutableIntStateOf(initial.text("remaining_count").toIntOrNull()?.coerceIn(minimumCount, 1_000_000) ?: if (isRequest) 5 else 0) }
     var budget by remember(initial) { mutableStateOf(initial.text("remaining_usd").ifBlank { "1.00" }) }
     var now by remember { mutableStateOf(Instant.now()) }
     val decreaseLabel = stringResource(R.string.agent_count_decrease)
@@ -212,14 +217,13 @@ internal fun AgentAccessSheet(
                         if (mode == "count") Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
                             Text(stringResource(R.string.agent_next_calls_value, count), style = MaterialTheme.typography.titleMedium)
                             Row(verticalAlignment = Alignment.CenterVertically) {
-                                TextButton(onClick = { count = (count - 1).coerceAtLeast(1) }, modifier = Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp).semantics { contentDescription = decreaseLabel }, enabled = count > 1 && !expired && !busy) { Text("−") }
+                                TextButton(onClick = { count = (count - 1).coerceAtLeast(minimumCount) }, modifier = Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp).semantics { contentDescription = decreaseLabel }, enabled = count > minimumCount && !expired && !busy) { Text("−") }
                                 TextButton(onClick = { count = (count + 1).coerceAtMost(1_000_000) }, modifier = Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp).semantics { contentDescription = increaseLabel }, enabled = count < 1_000_000 && !expired && !busy) { Text("+") }
                             }
                         }
                         AgentModeRow("budget", stringResource(R.string.agent_policy_budget), mode, if (isRequest) stringResource(R.string.agent_includes_this_call) else null, enabled = !expired && !busy) { mode = it }
                         if (mode == "budget") Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
-                            Text(stringResource(if (futureCallsLabel) R.string.agent_future_calls else R.string.agent_includes_this_call), style = MaterialTheme.typography.bodyMedium)
-                            OutlinedTextField(budget, { budget = it }, modifier = Modifier.widthIn(min = 100.dp, max = 160.dp), singleLine = true, enabled = !expired && !busy, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), prefix = { Text("$") })
+                            OutlinedTextField(budget, { budget = it }, modifier = Modifier.widthIn(min = 100.dp, max = 160.dp), singleLine = true, enabled = !expired && !busy, label = { Text(stringResource(if (futureCallsLabel) R.string.agent_future_calls else R.string.agent_amount_label)) }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), prefix = { Text("$") })
                         }
                     }
                     if (expired) Text(stringResource(R.string.agent_access_expired), color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium)
@@ -227,11 +231,11 @@ internal fun AgentAccessSheet(
                         onClick = {
                             val stillActive = expiresAt?.let { runCatching { Instant.parse(it).isAfter(Instant.now()) }.getOrDefault(false) } ?: true
                             if (stillActive) {
-                                val value = runCatching { agentPolicyRequest(mode, if (mode == "count") count.toString() else budget, isRequest) }.getOrNull()
+                                val value = runCatching { agentPolicyRequest(mode, if (mode == "count") count.toString() else budget, isRequest, minimumBudget) }.getOrNull()
                                 if (value != null || mode == "once") onConfirm(value)
                             }
                         },
-                        enabled = !expired && !busy && (mode != "budget" || runCatching { policy("budget", budget) }.isSuccess),
+                        enabled = !expired && !busy && runCatching { agentPolicyRequest(mode, if (mode == "count") count.toString() else budget, isRequest, minimumBudget) }.isSuccess,
                         modifier = Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, bottom = 20.dp).heightIn(min = 48.dp),
                     ) { Text(submitLabel) }
                 }
@@ -259,11 +263,24 @@ internal fun agentGrantActive(grant: JsonObject, now: Instant): Boolean = grant.
 
 internal val agentAccessModes = listOf("once", "count", "budget")
 
-internal fun agentPolicyRequest(mode: String, amount: String, isRequest: Boolean): JsonObject? = when (mode) {
+internal fun agentPolicyRequest(mode: String, amount: String, isRequest: Boolean, minimumBudget: String = "0"): JsonObject? = when (mode) {
     "once" -> if (isRequest) null else policy("ask", "")
-    "count" -> policy("count", amount)
-    "budget" -> policy("budget", amount)
+    "count" -> if (isRequest) policy("count", amount) else agentCountPolicy(amount)
+    "budget" -> agentBudgetPolicy(amount, if (isRequest) minimumBudget else "0")
     else -> error("invalid_agent_policy")
+}
+
+private fun agentCountPolicy(amount: String): JsonObject {
+    val count = amount.toBigDecimalOrNull() ?: error("invalid_amount")
+    require(count >= java.math.BigDecimal.ZERO && count <= java.math.BigDecimal("1000000") && count.stripTrailingZeros().scale() <= 0) { "invalid_amount" }
+    return buildJsonObject { put("mode", "count"); put("remaining_count", count.intValueExact()) }
+}
+
+private fun agentBudgetPolicy(amount: String, minimum: String): JsonObject {
+    val budget = amount.toBigDecimalOrNull() ?: error("invalid_amount")
+    val floor = minimum.toBigDecimalOrNull() ?: error("invalid_amount")
+    require(budget >= floor && budget >= java.math.BigDecimal.ZERO && budget <= java.math.BigDecimal("10000")) { "invalid_amount" }
+    return buildJsonObject { put("mode", "budget"); put("remaining_usd", kotlinx.serialization.json.JsonPrimitive(budget)) }
 }
 
 internal suspend fun revalidateAgentGrantAfterAuth(
@@ -352,7 +369,7 @@ internal fun AgentGrantRow(grant: JsonObject, now: Instant, onClick: () -> Unit,
 @Composable
 internal fun AgentRequestRow(request: JsonObject, onClick: () -> Unit) {
     val status = request.text("status")
-    val cost = if (status == "uncertain") request["estimated_usd"] else request["actual_usd"] ?: request["estimated_usd"]
+    val cost = if (status == "uncertain") request["estimated_usd"] else actualOrEstimatedCost(request["actual_usd"], request["estimated_usd"])
     val amount = if (status == "uncertain") stringResource(R.string.agent_uncertain_cost, money(cost)) else money(cost)
     val statusText = stringResource(agentTerminalStatus(status))
     Card(Modifier.fillMaxWidth(), shape = RoundedCornerShape(16.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {

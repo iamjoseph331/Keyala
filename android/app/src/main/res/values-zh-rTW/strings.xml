@@ -336,4 +336,9 @@
     <string name="agent_allow_scope_label">允許</string>
     <string name="agent_access_scope_description">%1$s：%2$s</string>
     <string name="agent_reported_cost">回報費用</string>
+    <string name="agent_amount_label">金額</string>
+    <string name="agent_connect_preview_loading">正在載入連線預覽</string>
+    <string name="agent_connect_invalid_code">連線碼無效或已過期。</string>
+    <string name="agent_connect_preview_error">無法載入預覽，請檢查連線後重試。</string>
+    <string name="agent_retry_preview">重試</string>
 </resources>
