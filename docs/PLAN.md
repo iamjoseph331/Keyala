@@ -258,7 +258,7 @@ either.
 - **Messages:** on `request.created` and on a daily spend alert, never prompt, response, model, cost or provider.
   Tapping opens the authenticated detail view; nothing is approved from the notification.
   - **APNs:** generic alert (title `Keyala`, body `Open Keyala to review a request`; app/vendor/model text only when the
-    operator sets `KEYALA_APNS_DETAILED=1`) plus category `KEYALA_REQUEST` + `request_id`, or `KEYALA_ALERT` + `grant_id`.
+    operator sets `KEYALA_APNS_DETAILED=1`, and never for agent requests, which stay generic even then) plus category `KEYALA_REQUEST` + `request_id`, or `KEYALA_ALERT` + `grant_id`.
   - **FCM:** DATA ONLY, high priority, TTL 600 s, no `notification` block (so the system never shows a queued push after
     logout). String `data` keys, exactly: `category` (`KEYALA_REQUEST` or `KEYALA_ALERT`), `session_tag`, and `request_id`
     or `grant_id`. `session_tag` = `base64url(SHA-256(session token))` of the session that registered the device (the same
@@ -584,8 +584,8 @@ secret and submits calls through the ordinary proxy; the phone approves each one
   plus output and that `usage.completion_tokens` includes thinking: until then a call is 400 `model_not_allowed`
   ("has not passed its release check") for app and agent grants alike, whatever `KEYALA_PRICES_VERIFIED` says;
   only mock mode serves them. App grants use the same rules (vendors plan V1).
-- **Not in this slice** (see the design): key-version binding (`409 key_changed`), push throttling and generic agent
-  push text, `sending_at` sweeper, streamed 1 MB response cap, `estimate_log`, `price_version` on requests, counters
+- **Not in this slice** (see the design): key-version binding (`409 key_changed`), push throttling, `sending_at`
+  sweeper, streamed 1 MB response cap, `estimate_log`, `price_version` on requests, counters
   and the other Logs Phase 1 fields, app UI for agent grants.
 - **Tests.** `backend/tests/flow.rs` (Keyala For Agents block), mock vendor only.
 
