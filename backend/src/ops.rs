@@ -80,14 +80,114 @@ pub async fn status(State(s): State<AppState>) -> (StatusCode, Json<Value>) {
 
 // ---------- operator dashboard ----------
 
-/// The caller's stable identity is in KEYALA_OPERATORS.
+/// The caller's stable identity is in KEYALA_OPERATORS or was added from the Ops tab.
 pub async fn is_operator(s: &AppState, uid: &str) -> R<bool> {
-    if s.cfg.operators.is_empty() {
+    let Some(id) = crate::plaza::stable_id(s, uid).await? else {
         return Ok(false);
+    };
+    Ok(s.cfg.operators.contains(&id)
+        || sqlx::query_scalar::<_, i64>("SELECT COUNT(*) FROM operators WHERE stable_id=?")
+            .bind(&id)
+            .fetch_one(&s.db)
+            .await?
+            > 0)
+}
+
+/// Same 404 as an unknown route for anyone who is not an operator.
+async fn operator_only(s: &AppState, h: &HeaderMap) -> R<String> {
+    let u = auth_level(s, h, READ).await?;
+    if !is_operator(s, &u).await? {
+        return Err(crate::routes::not_found("page"));
     }
-    Ok(crate::plaza::stable_id(s, uid)
-        .await?
-        .is_some_and(|id| s.cfg.operators.contains(&id)))
+    Ok(u)
+}
+
+/// KEYALA_OPERATORS first (`source: "env"`, removable only on the server), then the Ops tab's additions.
+pub async fn operators(State(s): State<AppState>, h: HeaderMap) -> R<Json<Value>> {
+    operator_only(&s, &h).await?;
+    list_operators(&s).await
+}
+
+async fn list_operators(s: &AppState) -> R<Json<Value>> {
+    let rows: Vec<(String, String)> =
+        sqlx::query_as("SELECT stable_id, created_at FROM operators ORDER BY created_at")
+            .fetch_all(&s.db)
+            .await?;
+    let env = s
+        .cfg
+        .operators
+        .iter()
+        .map(|id| json!({"stable_id": id, "source": "env", "added_at": null}));
+    let db = rows
+        .into_iter()
+        .filter(|(id, _)| !s.cfg.operators.contains(id))
+        .map(|(id, at)| json!({"stable_id": id, "source": "console", "added_at": at}));
+    Ok(Json(Value::Array(env.chain(db).collect())))
+}
+
+#[derive(Deserialize)]
+pub struct OperatorIn {
+    id: String,
+}
+
+/// `id` is a stable identity (`google:…`, `apple:…`, `password:…`) or the email of an account, which is
+/// stored as that account's stable identity (so it survives an email change or a fresh database).
+pub async fn add_operator(
+    State(s): State<AppState>,
+    h: HeaderMap,
+    Json(b): Json<OperatorIn>,
+) -> R<Json<Value>> {
+    let u = operator_only(&s, &h).await?;
+    let v = b.id.trim();
+    let id = if v.len() <= 200
+        && ["google:", "apple:", "password:"]
+            .iter()
+            .any(|p| v.len() > p.len() && v.starts_with(p))
+    {
+        v.to_string()
+    } else {
+        let uid: Option<String> =
+            sqlx::query_scalar("SELECT id FROM users WHERE lower(email)=lower(?)")
+                .bind(v)
+                .fetch_optional(&s.db)
+                .await?;
+        let uid = uid.ok_or_else(|| api(404, "not_found", "no account has that email"))?;
+        crate::plaza::stable_id(&s, &uid).await?.ok_or_else(|| {
+            api(
+                400,
+                "no_stable_id",
+                "that account has no Apple, Google or operator sign-in",
+            )
+        })?
+    };
+    let by = crate::plaza::stable_id(&s, &u).await?.unwrap_or_default();
+    sqlx::query("INSERT OR IGNORE INTO operators (stable_id, added_by, created_at) VALUES (?,?,?)")
+        .bind(&id)
+        .bind(&by)
+        .bind(now())
+        .execute(&s.db)
+        .await?;
+    list_operators(&s).await
+}
+
+pub async fn remove_operator(
+    State(s): State<AppState>,
+    h: HeaderMap,
+    Json(b): Json<OperatorIn>,
+) -> R<Json<Value>> {
+    operator_only(&s, &h).await?;
+    if s.cfg.operators.contains(&b.id) {
+        return Err(api(
+            409,
+            "env_operator",
+            "set by KEYALA_OPERATORS; change it on the server",
+        ));
+    }
+    sqlx::query("DELETE FROM operators WHERE stable_id=?")
+        .bind(&b.id)
+        .execute(&s.db)
+        .await?;
+    list_operators(&s).await
 }
 
 fn file_len(p: &std::path::Path) -> u64 {
@@ -97,10 +197,7 @@ fn file_len(p: &std::path::Path) -> u64 {
 /// Aggregates for the operator: counts and sizes only, never an email, id, key or content.
 /// Everyone else gets the same 404 as an unknown route.
 pub async fn stats(State(s): State<AppState>, h: HeaderMap) -> R<Json<Value>> {
-    let u = auth_level(&s, &h, READ).await?;
-    if !is_operator(&s, &u).await? {
-        return Err(crate::routes::not_found("page"));
-    }
+    operator_only(&s, &h).await?;
     let (d1, d7, m5) = (after(-86_400), after(-7 * 86_400), after(-300));
     let c = sqlx::query(
         "SELECT (SELECT COUNT(*) FROM users), \

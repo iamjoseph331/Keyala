@@ -427,7 +427,7 @@ Apple revocation: if the app also sends the `authorization_code` from that same 
 (`google:<sub>`, `apple:<sub>`, `password:<operator username>`); empty = nobody. `GET /v1/me` gains `operator` (boolean; the console shows an Ops tab
 when it is true) and `stable_id` (the caller's own identity in that format whether or not Plaza is on, `null` for dev login;
 the console's Apps tab shows it with a copy button so an operator or reviewer can find their own entry). `GET /v1/ops/stats` (session, phone or web) answers operators only; anyone else
-gets the same `404 not_found` as an unknown route. It returns aggregates only, never an email, id, key or content:
+gets the same `404 not_found` as an unknown route. Operators can also add operators from the console's Ops tab: `GET /v1/ops/operators` → `[{stable_id, source:"env"|"console", added_at}]` (`KEYALA_OPERATORS` first, `added_at` null); `POST /v1/ops/operators {id}` adds `id` when it is a stable identity, otherwise treats it as an account email and stores that account's stable identity (`404 not_found` no such email, `400 no_stable_id` e.g. a dev-login or sample account); `POST /v1/ops/operators/remove {id}` removes a console entry (`409 env_operator` for a `KEYALA_OPERATORS` entry). Both answer the new list, same 404 for non-operators, web sessions allowed. Stats return aggregates only, never an email, id, key or content:
 `{at, users:{total,new_24h,new_7d,with_ios_device,with_android_device}, online_5m, active:{"24h","7d"},
 requests:{"24h":{status:n},"7d":{status:n}}, apps, grants_active, keys, coupons:{batches_open,claimed},
 storage:{db_bytes,wal_bytes,free_bytes,min_free_mb,backups,backup_bytes}, service:{version,paused,plaza}, daily:[...]}`.

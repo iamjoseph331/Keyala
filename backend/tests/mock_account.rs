@@ -1431,3 +1431,129 @@ async fn an_unknown_account_fails_closed_not_live() {
     assert!(st2.mock_transport("usr_deleted").await.unwrap());
     assert_eq!(hits(), start);
 }
+
+#[tokio::test]
+async fn operators_can_be_added_and_removed_from_the_ops_tab() {
+    let db = tmpdb();
+    let ops_pw = "pw-ops-long-random-2";
+    let c = Config {
+        operators: vec!["google:env-root".into()],
+        password_login: Some(("ops-qa".into(), Sha256::digest(ops_pw.as_bytes()).into())),
+        ..cfg(&db, Some((USER, PW)), URL)
+    };
+    let (base, st) = serve(c).await;
+    let c = client();
+    let (s, v) = password(&c, &base, "ops-qa", ops_pw).await;
+    assert_eq!(s, 200, "{v}");
+    let op = v["session_token"].as_str().unwrap().to_string();
+    let sample = sample_session(&c, &base).await;
+
+    // not yet an operator: the admin list is hidden like an unknown route
+    assert_eq!(get(&c, &base, "/v1/ops/operators", &op).await.0, 404);
+    assert_eq!(
+        post(
+            &c,
+            &base,
+            "/v1/ops/operators",
+            &sample,
+            json!({"id": "apple:x"})
+        )
+        .await
+        .0,
+        404
+    );
+
+    // a row in the table (as if added from the console) is enough
+    sqlx::query("INSERT INTO operators (stable_id, added_by, created_at) VALUES ('password:ops-qa', 'seed', '2026-01-01T00:00:00Z')")
+        .execute(&st.db)
+        .await
+        .unwrap();
+    assert_eq!(get(&c, &base, "/v1/ops/stats", &op).await.0, 200);
+    assert_eq!(
+        get(&c, &base, "/v1/me", &op).await.1["operator"],
+        json!(true)
+    );
+
+    // adding by email stores that account's stable identity, never the email
+    sqlx::query("INSERT INTO users (id, email, created_at, apple_sub) VALUES ('u-apple', 'Joe@Example.com', '2026-01-01T00:00:00Z', 'apple-sub-1')")
+        .execute(&st.db)
+        .await
+        .unwrap();
+    let (s, v) = post(
+        &c,
+        &base,
+        "/v1/ops/operators",
+        &op,
+        json!({"id": " joe@example.com "}),
+    )
+    .await;
+    assert_eq!(s, 200, "{v}");
+    let ids: Vec<(&str, &str)> = v
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|o| {
+            (
+                o["stable_id"].as_str().unwrap(),
+                o["source"].as_str().unwrap(),
+            )
+        })
+        .collect();
+    assert_eq!(
+        ids,
+        [
+            ("google:env-root", "env"),
+            ("password:ops-qa", "console"),
+            ("apple:apple-sub-1", "console")
+        ]
+    );
+    // unknown email, an account without a stable identity
+    assert_eq!(
+        post(
+            &c,
+            &base,
+            "/v1/ops/operators",
+            &op,
+            json!({"id": "nobody@example.com"})
+        )
+        .await
+        .0,
+        404
+    );
+    let sample_email: String =
+        sqlx::query_scalar("SELECT email FROM users WHERE email LIKE '%@mock.invalid'")
+            .fetch_one(&st.db)
+            .await
+            .unwrap();
+    let (s, v) = post(
+        &c,
+        &base,
+        "/v1/ops/operators",
+        &op,
+        json!({"id": sample_email}),
+    )
+    .await;
+    assert_eq!((s, etype(&v)), (400, "no_stable_id"));
+
+    // the server's own list cannot be changed here
+    let (s, v) = post(
+        &c,
+        &base,
+        "/v1/ops/operators/remove",
+        &op,
+        json!({"id": "google:env-root"}),
+    )
+    .await;
+    assert_eq!((s, etype(&v)), (409, "env_operator"));
+    // removing yourself takes effect at once
+    let (s, _) = post(
+        &c,
+        &base,
+        "/v1/ops/operators/remove",
+        &op,
+        json!({"id": "password:ops-qa"}),
+    )
+    .await;
+    assert_eq!(s, 200);
+    assert_eq!(get(&c, &base, "/v1/ops/stats", &op).await.0, 404);
+}
