@@ -183,8 +183,13 @@ sequenceDiagram
      （明確原因，adapter 停止輪詢；結果改在手機歷史查看）。
   2. `try_send` 的搶執行權 SQL 加上「若 `kind='agent'` 則 grant 未到期」；失敗依現有路徑改 `denied` 並退回預留。
   3. 回歸測試：既有 App grant 的 policy 到期後，請求仍照逐次詢問建立、批准後照常送出。
-- 手機 grants 列表沿用現有撤銷；Agent grant 顯示「本機 Agent」標記與 `client_label`（標示為「本機自稱」，
-  不宣稱已驗證 Claude Code 身分）。
+- 手機採 Joseph 核准的 Design A：Apps 列表用 terminal tile 識別 Agent，不放「Local agent」徽章；
+  名稱是 `client_label`，供應商與剩餘連線時間在第二行，右側顯示花費與 policy 圖示。
+  配對／請求審閱與連線詳情才顯示「Local agent」及「self-reported」，不宣稱已驗證 Claude Code 身分。
+- 連線詳情的 Key 為鎖定標籤，沒有 Change key；`count`／`budget` 的剩餘授權可改，但不移動 24 小時的
+  連線終點。管理頁的 budget 標為「Future calls」，金額代表後續可用餘額，不是累計花費上限。
+  連線結束時 Access 顯示破折號、所有編輯停用，改提供 Pair again 與 Remove from list（撤銷）；
+  已撤銷的連線不留在列表。
 - `GET /v1/agent/grant`（grant token）→ `{grant_id, vendor, key: {id, key_version, name, last4},
   models, limits, expires_at}`。不含任何秘密。
 
@@ -401,33 +406,48 @@ Key：個人 Gemini · 末四碼 1234
      （或強制更新）之後才在 production 開旗標。關端點不能消除舊版列表解碼風險，所以順序不能反過來。
   3. 開過之後再關：端點回 404、撤銷所有 Agent grant；既有 Gemini 歷史保留，由支援版 App 顯示。
 
-### 15.1 手機實作規格（v1，沿用現有畫面，iOS 與 Android 同步）
+### 15.1 手機實作規格（Design A，iOS 與 Android 同步）
 
-以既有元件擴充，不新增頁面。API 見 `docs/PLAN.md`「Keyala For Agents」。
+Joseph 於 2026-12-12 核准 Design A，沿用 Apps、Inbox、審閱頁與 access sheet；API 仍以
+`docs/PLAN.md`「Keyala For Agents」為準。以下是畫面呈現與操作規則，不新增 API 或授權來源欄位。
+畫面只用短標籤、數值與動詞；英文依核准稿，並提供繁體中文與日文。深淺色沿用 R6 adaptive tokens。
 
-1. **配對碼**：輸入框與深連結（`keyala://connect/KY-…`、`https://…/connect/KY-…`）同時接受 `KY-` + 4 碼（App）
-   與 `KY-` + 8 碼（Agent），大小寫不拘。iOS `PairingLink.code`（`Models.swift`）、Android 對應解析。
-   提示文字改為「KY-… 或 KC-…」不變。
-2. **Provider**：新增 `gemini`（標題 Google Gemini）；解碼遇到未知 vendor 不可讓整個列表失敗（顯示原字串）。
-   新增 Key 的清單來自 `GET /v1/providers`，Gemini 會自動出現。
-3. **配對預覽**（`ConnectAppView` 的 Review connection，`preview.kind == "agent"` 時）：
-   - 標題「本機 Agent」＋ `client_label`，旁邊標「本機自稱」；不顯示 `sourceHost` 那行與「Unverified app」警告，
-     改一行說明：「在你電腦上執行的 AI Agent。它拿不到你的 Key，每次使用先經過你同意。」
-   - 「資料將送往 {vendor 名稱}」；Key 選擇沿用（只列該 vendor 的 Key，不經 OpenRouter）。
-   - 一行「連線 24 小時後自動結束」。
-   - 按鈕沿用「Connect and ask each time」（`requiresAsk` 為 true）；配對時不提供其他 policy。
-4. **請求批准**（`RequestDetailView` + `ApprovalPolicyView`，request 所屬 grant 為 Agent）：
-   - 頂部標「本機 Agent · {client_label}（本機自稱）」與「資料將送往 {vendor}」。
-   - 完整 payload 照現有方式顯示（Agent 請求上限 32 KB，可完整讀）。
-   - `ApprovalPolicyView` 選項：這一次／接下來 N 次／預算，**隱藏「Trust this app」**。說明「接下來 N 次」包含這一次。
-5. **Grants 列表與詳情**（`GrantCard`、`GrantDetailView`）：
-   - Agent grant 標「本機 Agent」徽章＋ `client_label`（本機自稱）；app 名稱「Local agent」不另外顯示。
-   - 到期顯示「{相對時間} 後結束」，已到期顯示「已結束，需重新配對」（Agent 的 `expires_at` 是連線終點，不是 policy 到期）。
-   - 修改 policy 的選項同樣隱藏 trust；撤銷沿用。
-6. **錯誤處理**：`trust_not_allowed`、`policy_not_allowed_yet` 顯示伺服器訊息；正常 UI 不會觸發。
-7. **共通**：三語（en／ja／zh-Hant）、深淺色、大字級、VoiceOver／TalkBack；ContractTests 補 Agent preview／grant 解碼與 8 碼解析。
+1. **輸入與審閱分開**：Apps ＋ 開啟「Connect」sheet，只有「Connection code」欄位及「Review」按鈕。
+   接受 `KY-` 加 4 碼（App）或 8 碼（Agent），大小寫不拘。深連結 `keyala://connect/KY-…` 同樣進入
+   審閱；手動輸入按 Review 才載入預覽。Coupon 入口維持原位與原行為。
+2. **Review connection（Agent）**：terminal tile、「Local agent」徽章、`client_label` 與
+   「self-reported」標籤；資料列為「Data goes to」、「Key」、「Each call」／「Asks you first」、
+   「Ends」／「In 24 hours」。Key picker 只列同一 vendor 的可用 Key，不經 OpenRouter；沒有 Key 時
+   保留 Add key first 路徑。底部固定「Connect」與「Deny」，配對不提供 policy 選擇，一律 ask。
+   成功後顯示「Connected {client_label}」toast 約 2–3 秒。
+3. **Apps 列表**：Agent row 以 terminal tile 識別，不放 Local agent 徽章；名稱為 `client_label`，
+   第二行顯示供應商與「Ends in 23 h」等剩餘時間，右側為花費與 policy 圖示。已到期改為警示色
+   「Ended」與「Pair again」；已撤銷的 grant 不顯示。未知 vendor 仍可顯示原字串。
+4. **Inbox 與 Review request**：待批准 Agent row 顯示 Local agent 徽章與模型，沒有 swipe-approve。
+   審閱頂部顯示 terminal tile、Local agent、名稱與 self-reported；接著是一行供應商及模型、Pending、
+   預估金額與「Estimated cost」。完整內容可捲動／展開並標字元數，不截去 32 KB 請求的內容。
+   「Allow」列預設「This call only」，底部固定「Deny」／「Allow」。
+5. **Access for this agent**：只有「Once」、「Next calls」、「Budget」，沒有 Trust。
+   批准請求時 Next calls 與 Budget 都標「Includes this call」；Next calls 使用有語意標籤的 N calls
+   stepper，送出的 count 包含目前這筆。按「Use this access」只選定範圍，最終 Allow 才送出批准。
+   管理現有 grant 時 budget 標「Future calls」，按「Apply access」更新剩餘授權。
+6. **連線詳情**：顯示連線結束時間、Provider、鎖定的 Key 名稱與末四碼、可點的 Access 與 Spent；
+   沒有 Change key。底部「Disconnect」會撤銷。已到期詳情改為 Ended、Access 破折號、Pair again 卡片，
+   可複製 `keyala-agent pair --vendor gemini` 等該供應商的指令，底部「Remove from list」仍是撤銷。
+   到期即停用編輯，包括 access sheet 開啟途中到期；裝置驗證回來後仍須重讀目前 selection、session、
+   request／grant 與到期狀態，不能使用舊快照送出修改。
+7. **歷史語意**：完成顯示「Done」，其餘終態為「Denied」、「Expired」、「Uncertain」、「Failed」；
+   approved／sending 為進行中。沒有 approval-source 欄位，所以歷史不顯示 Auto 或 N left。
+   Uncertain 只顯示預估金額並加「est.」，搭配「Uncertain: final cost unknown. Not retried.」，不提供重送。
+8. **狀態與安全**：涵蓋同 vendor 無 Key、Key 已移除（歷史保留標籤）、無效／過期代碼、離線、載入與送出
+   失敗；`trust_not_allowed` 等錯誤保留在地化文案及伺服器說明。request 的 grant_kind 缺失／null／未知時
+   維持 fail-closed；既有最新請求驗證與 Coupon Ask-only 行為不得退化。
+9. **驗收**：兩平台三語、深淺色、大字與完整捲動；terminal tile、鎖頭、policy 圖示、複製與 stepper 提供
+   VoiceOver／TalkBack 語意。以合成資料產出 native simulator／emulator 截圖，不使用真實 Key 或 email。
+   API／狀態流程測試、App／Widget 與 Android 建置通過後，仍須另列真機、人工無障礙與 provider gate 驗收。
 
-不在 v1：推播合併（後端尚未做；Agent 推播文字已一律泛化）、金額 ↔ token toggle、`key_changed` 狀態、估價 log 顯示。
+不在本輪：adapter binary、歷史授權來源欄位、推播合併、金額與 token 切換、`key_changed` 狀態、估價 log。
+Agent 推播文字已由 backend 一律泛化；Design A 不改變發送或計費契約。
 
 ## 16. 上線閘門
 
