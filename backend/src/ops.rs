@@ -170,6 +170,36 @@ pub async fn add_operator(
     list_operators(&s).await
 }
 
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Review {
+    verdict: String,
+}
+
+/// `POST /v1/ops/requests/{id}/review` (operators only): records who checked an `uncertain` call, when, and what
+/// they found. The status stays `uncertain`: a verdict is not proof of success, and nothing is resent or settled.
+/// A later review replaces an earlier one.
+pub async fn review_request(
+    State(s): State<AppState>,
+    h: HeaderMap,
+    axum::extract::Path(id): axum::extract::Path<String>,
+    J(b): J<Review>,
+) -> R<Json<Value>> {
+    let op = operator_only(&s, &h).await?;
+    if !["executed", "not_executed", "still_unknown"].contains(&b.verdict.as_str()) {
+        return Err(bad(
+            "verdict must be executed, not_executed or still_unknown",
+        ));
+    }
+    let n = sqlx::query("UPDATE requests SET review_verdict=?, reviewed_by=?, reviewed_at=? WHERE id=? AND status='uncertain'")
+        .bind(&b.verdict).bind(&op).bind(now()).bind(&id).execute(&s.db).await?.rows_affected();
+    if n != 1 {
+        return Err(api(404, "not_found", "no uncertain request with this id"));
+    }
+    emit_request(&s, "request.updated", &id).await;
+    Ok(Json(json!({"request_id": id, "verdict": b.verdict})))
+}
+
 pub async fn remove_operator(
     State(s): State<AppState>,
     h: HeaderMap,
@@ -358,13 +388,16 @@ pub async fn logout(State(s): State<AppState>, h: HeaderMap) -> R<Json<Value>> {
 
 /// Denies pending or approved-but-unsent requests and refunds their reservations. Run inside a
 /// transaction that already holds the write lock (so nothing is claimed for sending meanwhile).
+/// `source` goes to `decided_source`; `audit` is the deciding session's audit id, when a user's session decided.
 pub(crate) async fn deny_unsent(
     tx: &mut sqlx::SqliteConnection,
     ids: Vec<String>,
+    source: &str,
+    audit: Option<&str>,
 ) -> Result<Vec<String>, sqlx::Error> {
     let mut denied = vec![];
     for id in ids {
-        let won = sqlx::query("UPDATE requests SET status='denied', decided_at=? WHERE id=? AND status IN ('pending','approved')").bind(now()).bind(&id).execute(&mut *tx).await?.rows_affected() == 1;
+        let won = sqlx::query("UPDATE requests SET status='denied', decided_at=?, decided_source=?, decided_audit_id=? WHERE id=? AND status IN ('pending','approved')").bind(now()).bind(source).bind(audit).bind(&id).execute(&mut *tx).await?.rows_affected() == 1;
         if won {
             let r: RequestRow = sqlx::query_as(&format!("{REQUEST_SELECT} WHERE r.id=?"))
                 .bind(&id)
@@ -378,13 +411,14 @@ pub(crate) async fn deny_unsent(
 }
 
 pub async fn stop_all(State(s): State<AppState>, h: HeaderMap) -> R<Json<Value>> {
-    let u = auth_session(&s, &h).await?;
+    let (u, _, audit) = auth_audit(&s, &h, ACT).await?;
     let mut tx = s.db.begin().await?;
     // write first: takes the write lock, so nothing is claimed for sending while we deny
     let gids: Vec<String> = sqlx::query_scalar(
-        "UPDATE grants SET revoked_at=? WHERE user_id=? AND revoked_at IS NULL RETURNING id",
+        "UPDATE grants SET revoked_at=?, revoked_source='stop_all', revoked_audit_id=? WHERE user_id=? AND revoked_at IS NULL RETURNING id",
     )
     .bind(now())
+    .bind(&audit)
     .bind(&u)
     .fetch_all(&mut *tx)
     .await?;
@@ -394,7 +428,7 @@ pub async fn stop_all(State(s): State<AppState>, h: HeaderMap) -> R<Json<Value>>
     .bind(&u)
     .fetch_all(&mut *tx)
     .await?;
-    let denied = deny_unsent(&mut tx, ids).await?;
+    let denied = deny_unsent(&mut tx, ids, "stop_all", audit.as_deref()).await?;
     let in_flight: i64 =
         sqlx::query_scalar("SELECT COUNT(*) FROM requests WHERE user_id=? AND status='sending'")
             .bind(&u)
@@ -635,6 +669,7 @@ pub async fn delete_account(
     for q in [
         "DELETE FROM connect_codes WHERE grant_id IN (SELECT id FROM grants WHERE user_id=?1)",
         "DELETE FROM request_audio WHERE user_id=?1",
+        "DELETE FROM counters WHERE user_id=?1",
         "DELETE FROM requests WHERE user_id=?1",
         "DELETE FROM grants WHERE user_id=?1",
         "DELETE FROM coupons WHERE user_id=?1",

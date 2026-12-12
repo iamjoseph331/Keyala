@@ -122,13 +122,54 @@ async fn decide(c: &mut SqliteConnection, gid: &str, est: i64) -> R<(Decision, i
     }, gen))
 }
 
-/// `voice`: the path voice id of a text-to-speech call (vendor `elevenlabs`); None for chat calls.
+/// What the call had established when it was refused, for the counters and the estimate log.
+#[derive(Default)]
+struct Seen {
+    user: Option<String>,
+    grant: Option<String>,
+    est: Option<(i64, i64, i64)>,
+}
+
+/// A refusal before any request row exists leaves a counter (and, for pricing refusals, an estimate-log row).
+/// Server faults (`internal`) are not refusals and are not counted.
+// ponytail: one UPSERT per refusal, including unauthenticated ones (bad tokens used to cost a read only); batch them
+// in memory and flush once a minute if junk traffic ever contends for the SQLite write lock
 async fn proxy(
     s: AppState,
     h: HeaderMap,
     vendor: &'static str,
     voice: Option<String>,
     body: Bytes,
+) -> R<Response> {
+    let mut seen = Seen::default();
+    let r = proxy_call(s.clone(), h, vendor, voice, body.clone(), &mut seen).await;
+    if let Err(e) = &r {
+        if e.1 != "internal" {
+            let endpoint = crate::keys::provider(vendor)
+                .and_then(|p| p.path)
+                .unwrap_or("");
+            let refusal = crate::records::Refusal {
+                user: seen.user.as_deref(),
+                grant: seen.grant.as_deref(),
+                vendor,
+                endpoint,
+                body: &body,
+                est: seen.est,
+            };
+            crate::records::refused(&s, refusal, e.1).await;
+        }
+    }
+    r
+}
+
+/// `voice`: the path voice id of a text-to-speech call (vendor `elevenlabs`); None for chat calls.
+async fn proxy_call(
+    s: AppState,
+    h: HeaderMap,
+    vendor: &'static str,
+    voice: Option<String>,
+    body: Bytes,
+    seen: &mut Seen,
 ) -> R<Response> {
     if crate::ops::paused(&s) {
         return Err(api(
@@ -145,6 +186,8 @@ async fn proxy(
         ));
     }
     let g = auth_grant(&s, &h, vendor == "anthropic").await?;
+    seen.user = Some(g.user_id.clone());
+    seen.grant = Some(g.id.clone());
     if g.vendor != vendor {
         return Err(api(
             403,
@@ -179,6 +222,7 @@ async fn proxy(
         }
         None => pricing::validate(vendor, &mut payload, allow_unpriced)?,
     };
+    seen.est = Some((chk.in_tokens, chk.max_tokens, chk.estimate_micro));
     if chk.model.gated && !mock {
         return Err(api(
             400,
@@ -209,6 +253,7 @@ async fn proxy(
                 )
             })?;
         estimate_micro = chk.reprice(om);
+        seen.est = Some((chk.in_tokens, chk.max_tokens, estimate_micro));
         upstream_model = Some(slug);
     }
     if agent {
@@ -311,12 +356,13 @@ async fn proxy(
                 ..
             }
         );
-        sqlx::query("INSERT INTO requests (id,grant_id,user_id,app_id,vendor,model,endpoint,status,estimated_micro,reserved_micro,reserved_count,payload,created_at,decided_at,expires_at,policy_gen,idem_key,body_hash,billing_vendor,upstream_model,coupon_id,unit,est_qty) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)")
+        sqlx::query("INSERT INTO requests (id,grant_id,user_id,app_id,vendor,model,endpoint,status,estimated_micro,reserved_micro,reserved_count,payload,created_at,decided_at,expires_at,policy_gen,idem_key,body_hash,billing_vendor,upstream_model,coupon_id,unit,est_qty,price_version,decided_source) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)")
             .bind(&id).bind(&g.id).bind(&g.user_id).bind(&g.app_id).bind(vendor).bind(chk.model.name).bind(&endpoint).bind(status)
             .bind(estimate_micro).bind(micro).bind(count).bind(seal_text(&dek, &id, "payload", &payload.to_string())).bind(now())
             .bind((status == "approved").then(now)).bind(after(PENDING_TTL_SECS)).bind(gen).bind(&idem).bind(&body_hash)
             .bind(&g.billing_vendor).bind(upstream_model).bind(&g.coupon_id)
             .bind(if voice.is_some() { "character" } else { "token" }).bind(voice.is_some().then_some(chk.in_tokens))
+            .bind(pricing::price_version()).bind((status == "approved").then_some("policy"))
             .execute(&mut *tx).await?;
     }
     tx.commit().await?;
@@ -407,7 +453,7 @@ pub async fn approve_request(
     Path(id): Path<String>,
     J(b): J<ApproveReq>,
 ) -> R<Json<Value>> {
-    let u = auth_level(&s, &h, ACT).await?;
+    let (u, _, audit) = auth_audit(&s, &h, ACT).await?;
     let policy = b.policy.map(PolicyIn::parse).transpose()?;
     let (sponsored, kind, end): (Option<String>, String, Option<String>) = sqlx::query_as(
         "SELECT r.coupon_id, g.kind, g.expires_at FROM requests r JOIN grants g ON g.id=r.grant_id WHERE r.id=? AND r.user_id=?",
@@ -435,8 +481,8 @@ pub async fn approve_request(
     };
     let mut tx = s.db.begin().await?;
     // conditional UPDATE first: it's both the single-decision guard and the write lock.
-    let r = sqlx::query("UPDATE requests SET status='approved', decided_at=? WHERE id=? AND user_id=? AND status='pending' AND expires_at>?")
-        .bind(now()).bind(&id).bind(&u).bind(now()).execute(&mut *tx).await?;
+    let r = sqlx::query("UPDATE requests SET status='approved', decided_at=?, decided_source='app', decided_audit_id=? WHERE id=? AND user_id=? AND status='pending' AND expires_at>?")
+        .bind(now()).bind(&audit).bind(&id).bind(&u).bind(now()).execute(&mut *tx).await?;
     if r.rows_affected() != 1 {
         drop(tx);
         return Err(
@@ -507,8 +553,8 @@ pub async fn deny_request(
     h: HeaderMap,
     Path(id): Path<String>,
 ) -> R<Json<Value>> {
-    let u = auth_level(&s, &h, ACT).await?;
-    let r = sqlx::query("UPDATE requests SET status='denied', decided_at=? WHERE id=? AND user_id=? AND status='pending'").bind(now()).bind(&id).bind(&u).execute(&s.db).await?;
+    let (u, _, audit) = auth_audit(&s, &h, ACT).await?;
+    let r = sqlx::query("UPDATE requests SET status='denied', decided_at=?, decided_source='app', decided_audit_id=? WHERE id=? AND user_id=? AND status='pending'").bind(now()).bind(&audit).bind(&id).bind(&u).execute(&s.db).await?;
     if r.rows_affected() != 1 {
         return Err(
             match request_row(&s, &id).await?.filter(|r| r.user_id == u) {
@@ -549,6 +595,7 @@ pub async fn sweeper(s: AppState) {
         tokio::time::sleep(Duration::from_secs(30)).await;
         let _ = purge_expired_content(&s).await;
         let _ = purge_audio(&s).await;
+        let _ = crate::records::sweep(&s).await;
         crate::routes::prune_rate_limits(&s);
         let _ = crate::coupons::sweep_coupons(&s).await;
         if let Some(y) = chrono::Utc::now().date_naive().pred_opt() {
@@ -589,22 +636,59 @@ pub async fn sweeper(s: AppState) {
                 .await
                 .unwrap_or_default();
         for id in ids {
-            let r = sqlx::query("UPDATE requests SET status='expired', decided_at=? WHERE id=? AND status='pending'").bind(now()).bind(&id).execute(&s.db).await;
+            let r = sqlx::query("UPDATE requests SET status='expired', decided_at=?, decided_source='expiry' WHERE id=? AND status='pending'").bind(now()).bind(&id).execute(&s.db).await;
             if r.is_ok_and(|r| r.rows_affected() == 1) {
                 emit_request(&s, "request.updated", &id).await;
             }
         }
+        for id in sweep_stuck(&s).await.unwrap_or_default() {
+            emit_request(&s, "request.updated", &id).await;
+        }
     }
 }
+
+/// Claimed but never finished (a database write failed after the claim and the process kept running): the
+/// outcome is unknown, so `uncertain`. The reservation stays and nothing is resent. Returns the ids it changed.
+pub async fn sweep_stuck(s: &AppState) -> Result<Vec<String>, sqlx::Error> {
+    sqlx::query_scalar("UPDATE requests SET status='uncertain', outcome_reason='uncertain', uncertain_reason='stuck', uncertain_at=?1 WHERE status='sending' AND sending_at<=?2 RETURNING id")
+        .bind(now()).bind(after(-STUCK_SECS)).fetch_all(&s.db).await
+}
+
+/// A `sending` request older than this is stuck: 5 times the 120 s upstream timeout. Counted from `sending_at`,
+/// never `decided_at`, so a call approved during a pause and sent later is not mistaken for a stuck one.
+pub const STUCK_SECS: i64 = 600;
 
 // ---------- sending ----------
 
 enum Up {
-    Done(u16, String),
+    /// status, body, and the provider's request id when it has a strict id shape
+    Done(u16, String, Option<String>),
     /// a successful TTS call: the audio bytes and their content type
     Audio(Vec<u8>, String),
     NotSent(String),
-    Unknown(String),
+    /// sent, outcome unknown: the reason (`timeout` | `network` | `response_cut`) and the error text
+    Unknown(&'static str, String),
+}
+
+/// After the request may have left: a timeout, or any other transport failure.
+fn unknown(e: reqwest::Error) -> Up {
+    Up::Unknown(
+        if e.is_timeout() { "timeout" } else { "network" },
+        e.without_url().to_string(),
+    )
+}
+
+/// The provider's request id (`x-request-id` or `request-id`), only when it is 8-64 letters, digits, `-` or `_`.
+fn upstream_id(h: &reqwest::header::HeaderMap) -> Option<String> {
+    ["x-request-id", "request-id"]
+        .iter()
+        .find_map(|k| h.get(*k)?.to_str().ok())
+        .filter(|v| {
+            (8..=64).contains(&v.len())
+                && v.bytes()
+                    .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
+        })
+        .map(String::from)
 }
 
 /// At-most-once: only the caller that flips approved -> sending talks to the vendor.
@@ -626,7 +710,7 @@ async fn try_send(s: &AppState, id: &str) -> Result<(), sqlx::Error> {
     // same write lock, so a rebind, a secret replacement or a removal can never split the attribution from the
     // secret actually used. A coupon call takes no personal key at all.
     let mut tx = s.db.begin().await?;
-    let won = sqlx::query("UPDATE requests SET status='sending', \
+    let won = sqlx::query("UPDATE requests SET status='sending', sending_at=?2, \
         key_id=CASE WHEN requests.coupon_id IS NULL THEN (SELECT key_id FROM grants WHERE id=requests.grant_id) END, \
         key_version=CASE WHEN requests.coupon_id IS NULL THEN (SELECT k.key_version FROM keys k WHERE k.id=(SELECT key_id FROM grants WHERE id=requests.grant_id) AND k.user_id=requests.user_id) END \
         WHERE id=?1 AND status='approved' AND EXISTS (SELECT 1 FROM grants WHERE id=requests.grant_id AND revoked_at IS NULL AND (kind<>'agent' OR (?3 AND expires_at>?2))) \
@@ -654,7 +738,7 @@ async fn try_send(s: &AppState, id: &str) -> Result<(), sqlx::Error> {
         // still approved here means the claim lost to a revoked (or expired, or switched-off agent) grant: deny and give the reservation back.
         let mut tx = s.db.begin().await?;
         let r = sqlx::query(
-            "UPDATE requests SET status='denied', decided_at=? WHERE id=? AND status='approved'",
+            "UPDATE requests SET status='denied', decided_at=?, decided_source='claim_refused' WHERE id=? AND status='approved'",
         )
         .bind(now())
         .bind(id)
@@ -705,13 +789,15 @@ async fn try_send(s: &AppState, id: &str) -> Result<(), sqlx::Error> {
         })
     };
     let mut audio: Option<(Vec<u8>, String)> = None;
-    let (status, http, body, actual) = match key {
+    let (mut up_status, mut up_id, mut why) = (None, None, None);
+    let (status, http, body, actual, reason) = match key {
         None => (
             "failed",
             400,
             json!({"error": {"type": "no_key", "message": "no usable API key for this vendor"}})
                 .to_string(),
             None,
+            "no_key",
         ),
         Some(key) => match call_upstream(s, &r, &key).await {
             // no per-call usage from ElevenLabs: actual stays NULL; the computed price is recorded in `finish`
@@ -719,9 +805,11 @@ async fn try_send(s: &AppState, id: &str) -> Result<(), sqlx::Error> {
                 let summary = json!({"audio": {"bytes": bytes.len(), "content_type": ct,
                     "expires_at": after(AUDIO_TTL_SECS), "download_url": format!("/v1/requests/{id}/audio")}});
                 audio = Some((bytes, ct));
-                ("completed", 200, summary.to_string(), None)
+                up_status = Some(200);
+                ("completed", 200, summary.to_string(), None, "completed")
             }
-            Up::Done(code, body) if (200..300).contains(&code) => {
+            Up::Done(code, body, rid) if (200..300).contains(&code) => {
+                (up_status, up_id) = (Some(code as i64), rid);
                 // price from the billed vendor's table (OpenRouter slug when routed); usage fields follow the protocol
                 let model = pricing::lookup(
                     &r.billing_vendor,
@@ -733,24 +821,48 @@ async fn try_send(s: &AppState, id: &str) -> Result<(), sqlx::Error> {
                         .and_then(|v| pricing::actual_cost(&r.vendor, m, &v))
                 });
                 // no usable usage block: actual stays NULL; reservation stays charged (see finish).
-                ("completed", code, body, actual)
+                let reason = if actual.is_some() {
+                    "completed"
+                } else {
+                    "usage_missing"
+                };
+                ("completed", code, body, actual, reason)
             }
-            Up::Done(code, body) => ("failed", code, body, None),
+            Up::Done(code, body, rid) => {
+                (up_status, up_id) = (Some(code as i64), rid);
+                ("failed", code, body, None, "upstream_error")
+            }
             Up::NotSent(e) => (
                 "failed",
                 502,
                 json!({"error": {"type": "upstream_unreachable", "message": e}}).to_string(),
                 None,
+                "upstream_unreachable",
             ),
-            Up::Unknown(e) => (
-                "uncertain",
-                504,
-                json!({"error": {"type": "keyala_uncertain", "message": e}}).to_string(),
-                None,
-            ),
+            Up::Unknown(w, e) => {
+                why = Some(w);
+                (
+                    "uncertain",
+                    504,
+                    json!({"error": {"type": "keyala_uncertain", "message": e}}).to_string(),
+                    None,
+                    "uncertain",
+                )
+            }
         },
     };
-    finish(s, &r, status, http, &body, actual, audio).await?;
+    let fin = Fin {
+        status,
+        http,
+        body: &body,
+        actual,
+        audio,
+        reason,
+        up_status,
+        up_id,
+        why,
+    };
+    finish(s, &r, fin).await?;
     emit_request(s, "request.updated", id).await;
     emit_grant(s, &r.grant_id).await;
     Ok(())
@@ -770,15 +882,28 @@ pub(crate) async fn refund(tx: &mut SqliteConnection, r: &RequestRow) -> Result<
     Ok(())
 }
 
-async fn finish(
-    s: &AppState,
-    r: &RequestRow,
-    status: &str,
+/// What the send produced. `reason` is the fixed `outcome_reason`; `why` the `uncertain_reason`, if uncertain.
+struct Fin<'a> {
+    status: &'a str,
     http: u16,
-    body: &str,
+    body: &'a str,
     actual: Option<i64>,
     audio: Option<(Vec<u8>, String)>,
-) -> Result<(), sqlx::Error> {
+    reason: &'static str,
+    up_status: Option<i64>,
+    up_id: Option<String>,
+    why: Option<&'static str>,
+}
+
+async fn finish(s: &AppState, r: &RequestRow, f: Fin<'_>) -> Result<(), sqlx::Error> {
+    let Fin {
+        status,
+        http,
+        body,
+        actual,
+        audio,
+        ..
+    } = f;
     // token counts kept as columns: reports must not need the (encrypted, later purged) response
     let usage = serde_json::from_str::<Value>(body)
         .ok()
@@ -791,10 +916,19 @@ async fn finish(
     let dek = user_dek(s, &r.user_id).await?;
     let sealed_body = seal_text(&dek, &r.id, "response", body);
     let mut tx = s.db.begin().await?;
-    let finished = sqlx::query("UPDATE requests SET status=?, http_status=?, response=?, actual_micro=?, completed_at=?, input_tokens=?, output_tokens=? WHERE id=? AND status='sending'")
-        .bind(status).bind(http as i64).bind(sealed_body).bind(actual).bind(now())
-        .bind(tokens("prompt_tokens", "input_tokens")).bind(tokens("completion_tokens", "output_tokens"))
+    let (tin, tout) = (
+        tokens("prompt_tokens", "input_tokens"),
+        tokens("completion_tokens", "output_tokens"),
+    );
+    let finished = sqlx::query("UPDATE requests SET status=?, http_status=?, response=?, actual_micro=?, completed_at=?, input_tokens=?, output_tokens=?, \
+        outcome_reason=?, upstream_status=?, upstream_request_id=?, uncertain_reason=?, uncertain_at=? WHERE id=? AND status='sending'")
+        .bind(status).bind(http as i64).bind(sealed_body).bind(actual).bind(now()).bind(tin).bind(tout)
+        .bind(f.reason).bind(f.up_status).bind(&f.up_id).bind(f.why).bind(f.why.map(|_| now()))
         .bind(&r.id).execute(&mut *tx).await?.rows_affected() == 1;
+    if !finished {
+        // the sweeper already called it uncertain (stuck): settle nothing twice, and leave its record as it is
+        return Ok(());
+    }
     if finished && status == "completed" && r.unit == "character" {
         // priced from the validated input characters: the computed price, never reported usage
         sqlx::query("UPDATE requests SET qty_method='computed_from_input', computed_micro=estimated_micro WHERE id=?")
@@ -835,7 +969,44 @@ async fn finish(
     if r.coupon_id.is_some() {
         crate::coupons::kick(s);
     }
+    if r.unit == "token" && status != "failed" {
+        let outcome = match (status, actual) {
+            ("completed", Some(_)) => "completed",
+            ("completed", None) => "unmetered",
+            _ => "uncertain",
+        };
+        let (cin, cout) = ceilings(r).unwrap_or((0, 0));
+        let pv = r
+            .price_version
+            .clone()
+            .unwrap_or_else(pricing::price_version);
+        crate::records::estimate_done(
+            s,
+            &r.billing_vendor,
+            r.upstream_model.as_deref().unwrap_or(&r.model),
+            crate::keys::provider(&r.vendor)
+                .and_then(|p| p.path)
+                .unwrap_or(""),
+            r.payload.len() as i64,
+            (cin, cout, r.estimated_micro),
+            (tin, tout, actual),
+            outcome,
+            &pv,
+        )
+        .await;
+    }
     Ok(())
+}
+
+/// The token ceilings the estimate was built from, recomputed from the stored (already normalized) payload.
+fn ceilings(r: &RequestRow) -> Option<(i64, i64)> {
+    let mut v: Value = serde_json::from_str(&r.payload).ok()?;
+    let c = if pricing::responses_shape(&r.vendor) {
+        pricing::validate_responses(&mut v, true)
+    } else {
+        pricing::validate(&r.vendor, &mut v, true)
+    };
+    c.ok().map(|c| (c.in_tokens, c.max_tokens))
 }
 
 /// `r.vendor` is the protocol the app spoke (and the response shape); `r.billing_vendor` decides the host and key.
@@ -890,12 +1061,13 @@ async fn call_upstream(s: &AppState, r: &RequestRow, key: &str) -> Up {
     {
         // connect errors mean the request never left; anything else may have been processed.
         Err(e) if e.is_connect() => Up::NotSent(e.without_url().to_string()),
-        Err(e) => Up::Unknown(e.without_url().to_string()),
+        Err(e) => unknown(e),
         Ok(resp) => {
             let code = resp.status().as_u16();
+            let rid = upstream_id(resp.headers());
             match resp.text().await {
-                Ok(b) => Up::Done(code, b),
-                Err(e) => Up::Unknown(e.without_url().to_string()),
+                Ok(b) => Up::Done(code, b, rid),
+                Err(e) => Up::Unknown("response_cut", e.without_url().to_string()),
             }
         }
     }
@@ -908,6 +1080,7 @@ fn mock(vendor: &str, payload: &str, key: &str, url: &str) -> Up {
             500,
             json!({"error": {"type": "server_error", "message": "mock upstream failure"}})
                 .to_string(),
+            Some("req_mock_failure".into()),
         );
     }
     let model = serde_json::from_str::<Value>(payload)
@@ -946,7 +1119,7 @@ fn mock(vendor: &str, payload: &str, key: &str, url: &str) -> Up {
     }
     v["mock_key_last4"] = last4.into(); // mock mode only: lets tests see which key was used
     v["mock_url"] = url.into(); // mock mode only: which fixed upstream URL would have been called
-    Up::Done(200, v.to_string())
+    Up::Done(200, v.to_string(), Some("req_mock_0001".into()))
 }
 
 fn audio_aad(user: &str, request: &str) -> String {
@@ -964,9 +1137,10 @@ async fn call_tts(s: &AppState, r: &RequestRow, key: &str) -> Up {
                 Up::Done(
                     500,
                     json!({"detail": {"status": "mock_failure"}}).to_string(),
+                    None,
                 )
             } else if r.payload.contains("KEYALA_MOCK_CUT") {
-                Up::Unknown("audio larger than 10 MB or cut off".into())
+                Up::Unknown("response_cut", "audio larger than 10 MB or cut off".into())
             } else {
                 Up::Audio(
                     format!("ID3 keyala mock audio {url}").into_bytes(),
@@ -983,7 +1157,7 @@ async fn call_tts(s: &AppState, r: &RequestRow, key: &str) -> Up {
         .body(r.payload.clone());
     match req.send().await {
         Err(e) if e.is_connect() => Up::NotSent(e.without_url().to_string()),
-        Err(e) => Up::Unknown(e.without_url().to_string()),
+        Err(e) => unknown(e),
         Ok(resp) if resp.status().is_success() => {
             let ct = resp
                 .headers()
@@ -995,14 +1169,15 @@ async fn call_tts(s: &AppState, r: &RequestRow, key: &str) -> Up {
             // too large or cut off after the provider did the (billed) work: outcome unknown, never retried
             match crate::usage_connections::read_capped_n(resp, AUDIO_MAX_BYTES).await {
                 Some(b) => Up::Audio(b, ct),
-                None => Up::Unknown("audio larger than 10 MB or cut off".into()),
+                None => Up::Unknown("response_cut", "audio larger than 10 MB or cut off".into()),
             }
         }
         Ok(resp) => {
             let code = resp.status().as_u16();
+            let rid = upstream_id(resp.headers());
             match resp.text().await {
-                Ok(b) => Up::Done(code, b),
-                Err(e) => Up::Unknown(e.without_url().to_string()),
+                Ok(b) => Up::Done(code, b, rid),
+                Err(e) => Up::Unknown("response_cut", e.without_url().to_string()),
             }
         }
     }

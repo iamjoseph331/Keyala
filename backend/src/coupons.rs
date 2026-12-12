@@ -753,7 +753,7 @@ pub(crate) async fn revoke_batch(
         "SELECT id FROM requests WHERE status IN ('pending','approved') AND coupon_id IN (SELECT id FROM coupons WHERE batch_id=?)",
     )
     .bind(batch).fetch_all(&mut *tx).await?;
-    let denied = crate::ops::deny_unsent(tx, ids).await?;
+    let denied = crate::ops::deny_unsent(tx, ids, "coupon_revoked", None).await?;
     let cs: Vec<String> =
         sqlx::query_scalar("SELECT id FROM coupons WHERE batch_id=? AND closed_at IS NULL")
             .bind(batch)
@@ -797,7 +797,7 @@ pub(crate) async fn detach_user(
         "SELECT id FROM requests WHERE user_id=? AND coupon_id IS NOT NULL AND status IN ('pending','approved')",
     )
     .bind(user).fetch_all(&mut *tx).await?;
-    crate::ops::deny_unsent(tx, ids).await?;
+    crate::ops::deny_unsent(tx, ids, "account_deleted", None).await?;
     let cs: Vec<String> =
         sqlx::query_scalar("SELECT id FROM coupons WHERE user_id=? AND closed_at IS NULL")
             .bind(user)
@@ -840,7 +840,7 @@ pub async fn sweep_coupons(s: &AppState) -> Result<(), sqlx::Error> {
     .bind(&t).fetch_all(&s.db).await?;
     if !ids.is_empty() {
         let mut tx = s.db.begin().await?;
-        let denied = crate::ops::deny_unsent(&mut tx, ids).await?;
+        let denied = crate::ops::deny_unsent(&mut tx, ids, "coupon_closed", None).await?;
         tx.commit().await?;
         for id in denied {
             emit_request(s, "request.updated", &id).await;
