@@ -940,7 +940,7 @@ import WidgetKit
     }
     func setWebPassword(_ password: String?) async throws {
         guard !demoMode, account != nil else { throw APIError.missingSession }
-        if let password, !(12...200).contains(password.unicodeScalars.count) { throw APIError.http(400, "Use 12 to 200 characters for your web password.") }
+        if let password, !(8...200).contains(password.unicodeScalars.count) { throw APIError.http(400, "Use 8 to 200 characters for your web password.") }
         let generation = contextGeneration; let api = client
         try await verifyWebAccess(reason: localized("Confirm this change to your Keyala web password."), generation: generation)
         guard generation == contextGeneration, !Task.isCancelled else { throw CancellationError() }
