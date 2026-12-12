@@ -11613,6 +11613,50 @@
         }
       }
     },
+    "Reset web password": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Reset web password"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "重設網頁密碼"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ウェブ用パスワードを再設定"
+          }
+        }
+      }
+    },
+    "Resetting signs you out of every web session.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Resetting signs you out of every web session."
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "重設後會登出所有網頁登入。"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "再設定すると、すべてのウェブセッションからログアウトします。"
+          }
+        }
+      }
+    },
     "Remove web password": {
       "localizations": {
         "en": {

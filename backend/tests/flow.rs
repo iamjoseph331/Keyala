@@ -5194,7 +5194,7 @@ async fn web_password_email_reset_link() {
     wait_mail(2).await;
     let mails = sent();
     for m in &mails {
-        assert_eq!(m.body["from"], "Keyala <support@keyala.io>");
+        assert_eq!(m.body["from"], "Keyala <support@services.keyala.io>");
         assert_eq!(m.body["to"][0], "rs@b.co");
     }
     let (old, tok) = (link_of(&mails[0].body), link_of(&mails[1].body));

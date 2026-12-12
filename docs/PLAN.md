@@ -349,7 +349,7 @@ user; -> `{has_password:true}`), `DELETE /v1/me/password` (-> `{has_password:fal
 sign-in); app sessions stay (**behavior change**, KEYALA-33). Both also void any outstanding reset link.
 **Emailed reset (KEYALA-33).** `POST /v1/auth/password/forgot {email}` (no auth) always answers `{sent:true}`; 429
 `rate_limited` at 5 per hour per address. Only when the email matches an account (case-insensitive) that has a web
-password, at most 3 per hour per account (silently), a mail goes out after the answer: from `Keyala <support@keyala.io>`
+password, at most 3 per hour per account (silently), a mail goes out after the answer: from `Keyala <support@services.keyala.io>` (reply-to support@keyala.io)
 to the account's verified address under the coupon-mail rules (`users.notify_email` for Apple/Google, never `.invalid`, never
 an address the client chose; dev accounts only under `KEYALA_EMAIL_MOCK`), with `{public_url}/console#reset={token}`. Needs
 `KEYALA_RESEND_API_KEY` (or the mock); otherwise nothing is sent. A new link replaces the older one (hash only on the user,

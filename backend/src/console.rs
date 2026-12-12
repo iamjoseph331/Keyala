@@ -107,7 +107,7 @@ async fn end_web_sessions(tx: &mut sqlx::SqliteConnection, uid: &str) -> R<()> {
 
 // ---------- emailed password reset ----------
 
-const RESET_FROM: &str = "Keyala <support@keyala.io>";
+const RESET_FROM: &str = "Keyala <support@services.keyala.io>";
 const RESET_TTL_SECS: i64 = 1800;
 
 #[derive(Deserialize)]
@@ -169,7 +169,7 @@ async fn send_reset(s: &AppState, uid: &str) {
          If this was not you, ignore this email: your password stays as it is.\n"
         , s.cfg.public_url
     );
-    let body = json!({"from": RESET_FROM, "to": [to], "subject": "Reset your Keyala web password", "text": text});
+    let body = json!({"from": RESET_FROM, "reply_to": "support@keyala.io", "to": [to], "subject": "Reset your Keyala web password", "text": text});
     let key = new_id("pwr");
     let status = if mock {
         let mut m = s.mail_mock.lock().unwrap_or_else(|e| e.into_inner());

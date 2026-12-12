@@ -7,7 +7,7 @@ const T = { en: {
   email: 'Email', password: 'Password', signIn: 'Sign in', pwHelp: 'Set a web password in the Keyala app (Settings) first.',
   pwForgot: 'Forgot password?', pwForgotHelp: 'We can email a reset link to the address on your account. You can also sign in with your phone, or set a new password in the Keyala app (Settings).',
   pwSend: 'Email me a reset link', pwUseScan: 'Scan with your phone',
-  pwSent: 'If this account has a web password and an email address we can reach, a link is on its way from support@keyala.io. It works once, for 30 minutes.',
+  pwSent: 'If this account has a web password and an email address we can reach, a link is on its way from support@services.keyala.io. It works once, for 30 minutes.',
   resetTitle: 'Choose a new web password', resetNew: 'New password (12 to 200 characters)', resetSave: 'Save password',
   resetDone: 'Password changed. Sign in with the new one: every web session was signed out.',
   signOut: 'Sign out', tabAccount: 'My account', tabApps: 'My apps',
