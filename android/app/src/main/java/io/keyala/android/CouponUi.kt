@@ -1,6 +1,5 @@
 package io.keyala.android
 
-import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.Canvas
@@ -19,6 +18,7 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
@@ -30,19 +30,18 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.contentOrNull
 
 @Composable
-fun CouponScreens(controller: CouponController, onDismiss: () -> Unit) {
+fun CouponScreens(controller: CouponController) {
     val state by controller.state.collectAsStateWithLifecycle()
     if (!state.visible) return
-    BackHandler { controller.back() }
     Dialog(
-        onDismissRequest = { controller.close(); onDismiss() },
+        onDismissRequest = controller::back,
         properties = DialogProperties(usePlatformDefaultWidth = false)
     ) {
         Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
             Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(20.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                     TextButton(onClick = controller::back) { Text(stringResource(R.string.coupon_back)) }
-                    TextButton(onClick = { controller.close(); onDismiss() }) { Text(stringResource(R.string.coupon_close)) }
+                    TextButton(onClick = { controller.close(abandon = !state.signedIn) }) { Text(stringResource(R.string.coupon_close)) }
                 }
                 Text(stringResource(R.string.coupon_title), style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.SemiBold)
                 if (state.loading) LinearProgressIndicator(Modifier.fillMaxWidth())
@@ -55,7 +54,7 @@ fun CouponScreens(controller: CouponController, onDismiss: () -> Unit) {
                     CouponPanel {
                         Text(stringResource(R.string.coupon_sign_in), style = MaterialTheme.typography.titleLarge)
                         CouponHint(stringResource(R.string.coupon_sign_in_hint))
-                        Button(onClick = { controller.close(); onDismiss() }, modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.coupon_continue_sign_in)) }
+                        Button(onClick = { controller.close() }, modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.coupon_continue_sign_in)) }
                     }
                 } else if (state.selected != null || state.preview?.get("coupon") is JsonObject) {
                     CouponDetail(state.selected ?: state.preview!!.obj("coupon"), controller, state.loading, state.uncertain)
@@ -81,22 +80,17 @@ fun CouponScreens(controller: CouponController, onDismiss: () -> Unit) {
 
 @Composable private fun CouponPreviewScreen(preview: JsonObject, claiming: Boolean, loading: Boolean, uncertain: Boolean, controller: CouponController) {
     val app = preview.obj("app")
-    val coupon = preview.obj("coupon")
     Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
         CouponReceipt(preview, app.text("name"))
+        CouponHint(stringResource(R.string.coupon_no_personal_key))
         CouponHint(stringResource(R.string.coupon_phone_approval))
         CouponHint(stringResource(R.string.coupon_stops_when_done))
-        if (coupon.isNotEmpty()) {
-            CouponHint(stringResource(R.string.coupon_already_claimed))
-            CouponDetail(coupon, controller, loading, uncertain)
-        } else {
-            val claimable = preview.flag("claimable") && !claiming && !loading && !uncertain
-            Button(onClick = controller::claim, enabled = claimable, modifier = Modifier.fillMaxWidth()) {
-                Text(stringResource(if (claiming) R.string.coupon_claiming else if (uncertain) R.string.coupon_check_result else R.string.coupon_claim))
-            }
-            if (uncertain) CouponHint(stringResource(R.string.coupon_uncertain_hint))
-            else if (!preview.flag("claimable")) CouponHint(stringResource(R.string.coupon_unavailable))
+        val claimable = preview.flag("claimable") && !claiming && !loading && !uncertain
+        Button(onClick = controller::claim, enabled = claimable, modifier = Modifier.fillMaxWidth()) {
+            Text(stringResource(if (claiming) R.string.coupon_claiming else if (uncertain) R.string.coupon_check_result else R.string.coupon_claim))
         }
+        if (uncertain) CouponHint(stringResource(R.string.coupon_uncertain_hint))
+        else if (!preview.flag("claimable")) CouponHint(stringResource(R.string.coupon_unavailable))
     }
 }
 
@@ -125,7 +119,7 @@ fun CouponScreens(controller: CouponController, onDismiss: () -> Unit) {
             CouponField(stringResource(R.string.coupon_provider), providerTitle(preview.text("vendor")))
             CouponField(stringResource(R.string.coupon_models), preview.arrayText("models"))
             CouponField(stringResource(R.string.coupon_validity), preview.text("validity_days"))
-            CouponField(stringResource(R.string.coupon_claim_deadline), preview.text("claim_deadline"))
+            CouponField(stringResource(R.string.coupon_claim_deadline), localizedCouponDate(preview.text("claim_deadline")))
         }
     }
 }
@@ -155,7 +149,7 @@ fun CouponScreens(controller: CouponController, onDismiss: () -> Unit) {
         CouponField(stringResource(R.string.coupon_models), coupon.arrayText("models"))
         CouponField(stringResource(R.string.coupon_remaining), couponMoney(coupon["remaining_usd"]))
         CouponField(stringResource(R.string.coupon_status), couponStatus(coupon.text("status")))
-        CouponField(stringResource(R.string.coupon_expires), coupon.text("expires_at"))
+        CouponField(stringResource(R.string.coupon_expires), localizedCouponDate(coupon.text("expires_at")))
         if (uncertain) CouponHint(stringResource(R.string.coupon_uncertain_hint))
         OutlinedButton(onClick = controller::refresh, enabled = !loading, modifier = Modifier.fillMaxWidth()) {
             Text(stringResource(if (loading) R.string.coupon_loading else R.string.coupon_refresh))
@@ -177,7 +171,7 @@ fun CouponScreens(controller: CouponController, onDismiss: () -> Unit) {
             Text(stringResource(R.string.coupon_remaining), style = MaterialTheme.typography.bodyMedium, color = content)
             Text(remaining, style = MaterialTheme.typography.headlineMedium.copy(fontFamily = FontFamily.Serif), fontWeight = FontWeight.Bold, color = content)
             CouponOnlyIn(app)
-            Text(stringResource(R.string.coupon_expires) + ": " + coupon.text("expires_at"), style = MaterialTheme.typography.bodyMedium, color = content)
+            Text(stringResource(R.string.coupon_expires) + ": " + localizedCouponDate(coupon.text("expires_at")), style = MaterialTheme.typography.bodyMedium, color = content)
             Text(semanticsStatus, style = MaterialTheme.typography.labelLarge, color = content)
         }
     }
@@ -233,3 +227,6 @@ private fun couponMoney(value: kotlinx.serialization.json.JsonElement?): String 
         val number = it.setScale(6, java.math.RoundingMode.HALF_UP).stripTrailingZeros()
         "US$" + number.setScale(maxOf(2, number.scale())).toPlainString()
     } ?: "—"
+
+@Composable private fun localizedCouponDate(raw: String): String =
+    couponDate(raw, locale = LocalConfiguration.current.locales[0])

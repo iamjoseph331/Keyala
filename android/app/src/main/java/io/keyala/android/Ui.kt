@@ -77,7 +77,7 @@ private val sage = Color(0xFF507B66)
                 }
             }
         }
-        if (couponState.visible) CouponScreens(vm.coupons, vm.coupons::close)
+        if (couponState.visible) CouponScreens(vm.coupons)
         if (serverDialog) InputDialog(Text.Server, Text.Server, server, Text.ServerHint, onDismiss = { serverDialog = false }) { vm.changeServer(it); serverDialog = false }
         if (codeDialog) InputDialog(Text.EnterCode, Text.EnterCode, "", null, onDismiss = { codeDialog = false }) { if (it.contains("://")) vm.receive(it) else vm.code(it); codeDialog = false }
         if (passwordLogin) PasswordLogin(vm) { passwordLogin = false }
