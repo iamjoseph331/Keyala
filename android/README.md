@@ -51,6 +51,29 @@ with `KEYALA_VENDOR_MOCK=1` and a dedicated `KEYALA_PASSWORD_LOGIN` account, sel
 `http://10.0.2.2:<port>` on the emulator, then use Operator sign-in. Fake vendor
 keys must only be used on that mock backend. No paid provider call is required.
 
+## Coupon recipient flow
+
+Open `keyala://coupon/KC-…`, a selected-server HTTPS `/coupon/KC-…` link,
+scan the QR, or enter the exact case-sensitive `KC-` code. A signed-out link
+continues after sign-in to the same server. Apps → Coupons opens the list and
+individual credit cards. No personal API key is required. Each sponsored call
+still requires phone approval; expired, revoked or exhausted coupons stop and
+never fall back to personal keys.
+
+The ticket shows the eligible app, amount, provider, models, deadline and
+validity; its lower section switches to three usage steps. Credit cards show
+actual remaining USD only: the recipient API does not supply an original balance,
+so there is no percentage or inferred progress. Controls use system font scaling,
+semantic labels and static state changes that remain usable with reduced motion.
+
+Claim disables duplicate taps. An uncertain claim result is recovered by a
+read-only preview refresh; the app never automatically repeats the mutation.
+Logout and server/account changes clear all Coupon data and cancel stale work.
+Opening a link never changes the API server. Google Play App Link verification,
+QR scanner availability, TalkBack and physical-device acceptance require the
+configured device checks below. Staging mock accounts may be restricted from
+claiming: keep that restriction and test with isolated local mock fixtures.
+
 ## Google, passkeys, Firebase and Play setup
 
 Keep local values in ignored `~/.gradle/gradle.properties`, an ignored local Gradle
@@ -114,7 +137,7 @@ OpenRouter routing preference, web-console password, stop-all, other-session rev
 logout and irreversible account deletion. Apple-origin accounts require an existing
 passkey for fresh identity on Android; Apple account creation remains on iOS.
 
-Coupon, Plaza listing/review, developer-console editing, tablet-specific layouts,
+Plaza listing/review, developer-console editing, tablet-specific layouts,
 background execution and offline approvals are outside this core beta. Requests
 always require a reachable server; FCM and real device identity integrations need
 matching external configuration and independent device acceptance.
@@ -156,5 +179,4 @@ verify real Google consent, passkey create/sign-in/reauthentication, QR scanner,
 OpenRouter return/cancel, FCM foreground/background/cold-start and session cleanup,
 Play-installed App Links, live TalkBack and an Android 9 device. Deploy the iOS
 foreground re-registration update with the session-device migration: old unbound
-APNs registrations are intentionally invalidated. Coupon/Plaza promotion remains
-outside this beta.
+APNs registrations are intentionally invalidated. Staging/production promotion remains a separate release decision.

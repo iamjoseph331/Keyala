@@ -22,7 +22,7 @@
     <string name="history">履歴</string>
     <string name="empty">まだありません。</string>
     <string name="scan_qr">QRコードを読み取る</string>
-    <string name="enter_code">接続コードを入力</string>
+    <string name="enter_code">コードを入力（KY-…／KC-…）</string>
     <string name="review">内容を確認</string>
     <string name="payload">プロンプト全文</string>
     <string name="response">応答</string>

@@ -60,8 +60,10 @@ class KeyalaViewModel(application: Application) : AndroidViewModel(application) 
     val linkRevision get() = linkSelection.revision
     private var pendingRequest: String? = null
     private var pushCleanup: Job? = null
+    val coupons = CouponController(viewModelScope, unauthorized = { clearSession(preserveCoupon = true) })
     private val api get() = ApiClient(server.value, session.value?.session_token)
     init {
+        coupons.bind(server.value, session.value?.session_token)
         if (session.value == null && WidgetCache.read(application) != null) WidgetCache.clear(application)
         launch { methods.value = api.call("GET", "/v1/auth/methods").jsonObject }; if (session.value != null) refresh()
         viewModelScope.launch { PushTokens.flow.collect { if (it != null && session.value != null) registerPush() } }
@@ -73,12 +75,13 @@ class KeyalaViewModel(application: Application) : AndroidViewModel(application) 
                 if (epoch == generation && e !is GetCredentialCancellationException && e !is CreateCredentialCancellationException) {
                     if (e is IOException && e !is ApiException) connected.value = false
                     if (e is ApiException && e.status == 401 && e.code == "unauthorized" && session.value != null) clearSession()
-                    error.value = if (e is ApiException) encodeAgentPolicyError(e.code, e.message) ?: e.code.takeIf { it in listOf("trust_not_allowed", "policy_not_allowed_yet", "reauth_failed", "invalid_key", "request_in_flight", "no_key", "route_changed", "invalid_password", "provider_unavailable", "provider_permission_required") } ?: "http_${e.status}" else if (e is NoCredentialException) "no_credentials" else if (e.message == "google_not_configured") "google_not_configured" else "network_error"
+                    error.value = if (e is ApiException) encodeAgentPolicyError(e.code, e.message) ?: e.code.takeIf { it in listOf("trust_not_allowed", "policy_not_allowed_yet", "reauth_failed", "invalid_key", "request_in_flight", "no_key", "route_changed", "invalid_password", "provider_unavailable", "provider_permission_required", "coupon_not_found", "coupon_revoked", "coupon_expired", "coupon_exhausted", "coupon_claim_limit", "coupon_model_not_allowed", "coupon_policy_required", "mock_account_restricted") } ?: "http_${e.status}" else if (e is NoCredentialException) "no_credentials" else if (e.message == "google_not_configured") "google_not_configured" else "network_error"
                 }
             }
         }
     }
     private fun reset() {
+        coupons.bind(server.value, null)
         widgetSync?.cancel()
         widgetSync = null
         lastWidgetSync = null
@@ -94,11 +97,14 @@ class KeyalaViewModel(application: Application) : AndroidViewModel(application) 
     fun changeServer(raw: String) {
         val origin = runCatching { canonicalOrigin(raw, BuildConfig.DEBUG) }.getOrElse { error.value = "invalid_server"; return }
         reset(); methods.value = buildJsonObject {}; pendingRequest = null; pushCleanup = viewModelScope.launch { runCatching { clearPush(getApplication()) } }; vault.server = origin; server.value = origin; session.value = vault.load(origin); link.value = null
+        coupons.bind(origin, session.value?.session_token)
         launch { methods.value = api.call("GET", "/v1/auth/methods").jsonObject }; refresh(); registerPush(); startLive()
     }
-    fun clearSession() {
+    fun clearSession(preserveCoupon: Boolean = false) {
+        val pendingCoupon = if (preserveCoupon) coupons.state.value.code else null
         val pendingLink = link.value
         vault.clear(server.value); reset(); pendingLink?.let { linkSelection.select(it) }; pendingRequest = null; session.value = null; pushCleanup = viewModelScope.launch { runCatching { clearPush(getApplication()) } }; startLive()
+        pendingCoupon?.let(coupons::openCode)
     }
     fun signIn(kind: String, proof: suspend (ApiClient) -> JsonObject) = action {
         val response = api.call("POST", "/v1/auth/$kind", proof(api))
@@ -108,6 +114,7 @@ class KeyalaViewModel(application: Application) : AndroidViewModel(application) 
             throw ApiException(403, "web_session_not_allowed", "")
         }
         vault.save(server.value, value); session.value = value
+        coupons.bind(server.value, value.session_token, resumeSignIn = true)
         refresh(); registerPush(); startLive(); loadLink(); pendingRequest?.let(::showRequest)
     }
     fun action(block: suspend () -> Unit) {
@@ -167,11 +174,14 @@ class KeyalaViewModel(application: Application) : AndroidViewModel(application) 
     }
     fun closeRequest() { requestSelection.select(null); detail.value = null; pendingRequest = null }
     fun receive(raw: String) {
+        couponCode(raw, server.value)?.let { coupons.openCode(it); return }
         if (raw.startsWith("keyala://oauth/openrouter")) { refresh(); return }
         val parsed = reviewLink(raw, server.value) ?: run { error.value = "invalid_link"; return }
         linkSelection.select(parsed); link.value = parsed; preview.value = null; loadLink()
     }
-    fun code(value: String) = receive("keyala://connect/${value.trim().uppercase()}")
+    fun code(value: String) {
+        if (value.startsWith("KC-")) receive(value) else receive("keyala://connect/${value.trim().uppercase()}")
+    }
     private fun linkPath(value: ReviewLink): String = "/v1/me/${if (value.kind == "login") "web-login" else value.kind}/${value.id}"
     fun loadLink() {
         val selected = link.value ?: return
