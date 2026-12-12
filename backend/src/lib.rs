@@ -540,6 +540,11 @@ pub fn router(state: AppState) -> Router {
         )
         .route("/v1/status", get(ops::status))
         .route("/v1/ops/stats", get(ops::stats))
+        .route(
+            "/v1/ops/operators",
+            get(ops::operators).post(ops::add_operator),
+        )
+        .route("/v1/ops/operators/remove", post(ops::remove_operator))
         .route("/v1/me/sessions/revoke-all", post(ops::revoke_sessions))
         .route("/v1/me/stop-all", post(ops::stop_all))
         .route("/v1/me/delete", post(ops::delete_account))
