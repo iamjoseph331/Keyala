@@ -5005,7 +5005,7 @@ async fn web_password_set_login_and_operator_account_unchanged() {
     // not set yet
     assert_eq!(login("pw@b.co", "a-very-long-password").await.status(), 401);
     // validation, then set (app session only)
-    for bad in ["short", &"x".repeat(201)] {
+    for bad in ["7-chars", &"x".repeat(201)] {
         assert_eq!(
             call(
                 &t,
@@ -5148,7 +5148,15 @@ async fn web_password_email_reset_link() {
         state,
     };
     let post = |path: &'static str, body: Value| call(&t, M::POST, path, None, Some(body));
-    let sent = || t.state.mail_mock.lock().unwrap().sent.clone();
+    let all = || t.state.mail_mock.lock().unwrap().sent.clone();
+    let of = |subject: &'static str| {
+        all()
+            .into_iter()
+            .filter(|m| m.body["subject"].as_str().unwrap().starts_with(subject))
+            .collect::<Vec<_>>()
+    };
+    let sent = || of("Reset");
+    let notices = || of("Your Keyala web password was");
     let wait_mail = |n: usize| async move {
         for _ in 0..100 {
             if sent().len() >= n {
@@ -5164,7 +5172,7 @@ async fn web_password_email_reset_link() {
         assert_eq!(r["sent"], true);
     }
     tokio::time::sleep(Duration::from_millis(200)).await;
-    assert!(sent().is_empty());
+    assert!(all().is_empty());
     call(
         &t,
         M::PUT,
@@ -5194,7 +5202,7 @@ async fn web_password_email_reset_link() {
     wait_mail(2).await;
     let mails = sent();
     for m in &mails {
-        assert_eq!(m.body["from"], "Keyala <support@keyala.io>");
+        assert_eq!(m.body["from"], "Keyala <support@services.keyala.io>");
         assert_eq!(m.body["to"][0], "rs@b.co");
     }
     let (old, tok) = (link_of(&mails[0].body), link_of(&mails[1].body));
@@ -5214,6 +5222,12 @@ async fn web_password_email_reset_link() {
     );
     // once only; old password and web session gone, app session and new password work
     assert_eq!(reset(tok, "third-long-password").await.status(), 400);
+    // a notice after setting it in the app and after the reset, to the same verified address
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    let n = notices();
+    assert_eq!(n.len(), 2);
+    assert!(n.iter().all(|m| m.body["to"][0] == "rs@b.co"
+        && m.body["subject"] == "Your Keyala web password was changed"));
     assert_eq!(
         call(&t, M::GET, "/v1/me", Some(&web), None).await.status(),
         401

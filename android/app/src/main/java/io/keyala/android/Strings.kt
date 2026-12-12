@@ -15,7 +15,7 @@ enum class Text(val resource: Int) {
     AddKey(R.string.add_key), ApiKey(R.string.api_key), Delete(R.string.delete), OpenRouter(R.string.openrouter_connect),
     KeyPrivacy(R.string.key_privacy), NoKeyFallback(R.string.no_key_fallback), Route(R.string.route_openrouter), RouteHint(R.string.route_hint),
     DeviceAuth(R.string.device_auth), Account(R.string.account), Passkeys(R.string.passkeys), AddPasskey(R.string.add_passkey),
-    FreshIdentity(R.string.fresh_identity), WebPassword(R.string.web_password), PasswordHint(R.string.password_hint),
+    FreshIdentity(R.string.fresh_identity), WebPassword(R.string.web_password), PasswordHint(R.string.password_hint), ResetPassword(R.string.reset_web_password), ResetHint(R.string.reset_web_password_hint), PasswordConfirm(R.string.password_confirm), PasswordShort(R.string.password_short), PasswordLong(R.string.password_long), PasswordMismatch(R.string.password_mismatch),
     StopAll(R.string.stop_all), StopAllHint(R.string.stop_all_hint), RevokeSessions(R.string.revoke_sessions), Logout(R.string.logout),
     DeleteAccount(R.string.delete_account), DeleteHint(R.string.delete_hint), ConfirmDelete(R.string.confirm_delete),
     Confirm(R.string.confirm), ConfirmHint(R.string.confirm_hint), Phishing(R.string.phishing_warning), Unverified(R.string.unverified_app),

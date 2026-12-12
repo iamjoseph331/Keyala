@@ -3,7 +3,7 @@
 #
 # prod: starter + 1 GB disk at /var/data (compute upgraded by Joseph; disk pending his confirmation,
 # see docs/ops/PRODUCTION.md). Existing free-plan prod data is NOT carried over (owner accepted the reset).
-# staging: free plan, no disk (disk deleted and plan downgraded by Joseph, 2026-11-20): data resets on deploy/restart/sleep.
+# staging: starter + 1 GB disk at /var/data (upgraded by Joseph, 2026-12-12): data now survives deploys.
 # Temporary legacy identifiers kept on purpose (see docs/ops/KEYALA_CUTOVER.md): service names masterkey-prod and
 # masterkey-staging (Blueprint matches services by name; rename in the Dashboard first, then here), the secret name
 # MK_MASTER_KEY (the code reads KEYALA_MASTER_KEY first, then this), prod's database file /var/data/masterkey.db, and the Apple bundle id / APNs topic app.sorevan.masterkey.
@@ -67,7 +67,11 @@ services:
   - type: web
     name: masterkey-staging
     runtime: docker
-    plan: free
+    plan: starter
+    disk:
+      name: disk
+      mountPath: /var/data
+      sizeGB: 1
     region: singapore
     branch: staging
     dockerfilePath: ./backend/Dockerfile
@@ -79,8 +83,10 @@ services:
     envVars:
       - key: MK_MASTER_KEY # generated once per service; prod and staging never share it
         generateValue: true
-      - key: KEYALA_DATABASE_URL # free plan: no disk, data resets on deploy/restart/sleep
-        value: sqlite:///data/keyala.db?mode=rwc
+      - key: KEYALA_DATABASE_URL # on the persistent disk
+        value: sqlite:///var/data/keyala.db?mode=rwc
+      - key: KEYALA_BACKUP_DIR
+        value: /var/data/backups
       - key: KEYALA_PUBLIC_URL # base of connect/enroll links, QR codes and the OpenRouter callback
         value: https://staging.keyala.io
       - key: KEYALA_DEV_LOGIN # 1 = anyone can log in as any email. Never with real keys.
@@ -93,7 +99,7 @@ services:
         value: app.sorevan.masterkey
       - key: KEYALA_COUNTRY_HEADER # Render sits behind Cloudflare; developer reports group users by this
         value: cf-ipcountry
-      - key: KEYALA_PUBLIC_APPS # browser apps re-created on every start (data resets on free plan)
+      - key: KEYALA_PUBLIC_APPS # browser apps upserted on every start
         value: '[{"id":"app_resume_tailor","name":"Resume Tailor","homepage":"https://keyala.io/examples/resume-tailor/","allowed_origins":["https://keyala.io","https://iamjoseph331.github.io"]}]'
       - key: KEYALA_APNS_TOPIC
         value: app.sorevan.masterkey
@@ -101,7 +107,7 @@ services:
         value: "1"
       - key: KEYALA_PASSWORD_LOGIN # staging QA account `username:sha256hex(password)`, entered in the dashboard
         sync: false
-      - key: KEYALA_MOCK_LOGIN # staging sample account `username:sha256hex(password)` (another username), entered in the dashboard; its data is regenerated at every start and its provider calls are mocked. Never on prod.
+      - key: KEYALA_MOCK_LOGIN # staging sample account `username:sha256hex(password)` (another username), entered in the dashboard; its versioned data is initialized once and preserved on restart; provider calls and sample Coupon funds are mocked. Never on prod.
         sync: false
       - key: KEYALA_APNS_KEY_P8 # contents of AuthKey_XXXX.p8; push stays off until all three are set
         sync: false
