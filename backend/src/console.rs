@@ -52,8 +52,8 @@ pub struct PasswordIn {
 
 /// Length check and argon2id hash of a new web password.
 async fn new_password_hash(pw: String) -> R<String> {
-    if !(12..=200).contains(&pw.chars().count()) {
-        return Err(bad("password must be 12 to 200 characters"));
+    if !(8..=200).contains(&pw.chars().count()) {
+        return Err(bad("password must be 8 to 200 characters"));
     }
     tokio::task::spawn_blocking(move || hash_password(&pw))
         .await
@@ -79,6 +79,7 @@ pub async fn set_password(
     .await?;
     end_web_sessions(&mut tx, &u).await?;
     tx.commit().await?;
+    notify_changed(&s, &u, false);
     Ok(Json(json!({"has_password": true})))
 }
 
@@ -93,6 +94,7 @@ pub async fn delete_password(State(s): State<AppState>, h: HeaderMap) -> R<Json<
     .await?;
     end_web_sessions(&mut tx, &u).await?;
     tx.commit().await?;
+    notify_changed(&s, &u, true);
     Ok(Json(json!({"has_password": false})))
 }
 
@@ -143,10 +145,16 @@ pub async fn password_forgot(
 
 /// Mails a fresh link (replacing any older one) to the account's verified address, the same address rules as
 /// coupon mail (`coupons::recipient`): the requester never chooses where it goes. No address: nothing is sent.
+fn mail_on(s: &AppState) -> bool {
+    let on = s.cfg.email_mock || s.cfg.resend_api_key.is_some();
+    if !on {
+        tracing::info!("password email is off (set KEYALA_RESEND_API_KEY)");
+    }
+    on
+}
+
 async fn send_reset(s: &AppState, uid: &str) {
-    let mock = s.cfg.email_mock;
-    if !mock && s.cfg.resend_api_key.is_none() {
-        tracing::info!("password reset email is off (set KEYALA_RESEND_API_KEY)");
+    if !mail_on(s) {
         return;
     }
     let Some(to) = crate::coupons::recipient(s, Some(uid)).await else {
@@ -169,9 +177,49 @@ async fn send_reset(s: &AppState, uid: &str) {
          If this was not you, ignore this email: your password stays as it is.\n"
         , s.cfg.public_url
     );
-    let body = json!({"from": RESET_FROM, "reply_to": "support@keyala.io", "to": [to], "subject": "Reset your Keyala web password", "text": text});
-    let key = new_id("pwr");
-    let status = if mock {
+    deliver(
+        s,
+        &to,
+        "Reset your Keyala web password",
+        text,
+        "password reset",
+    )
+    .await;
+}
+
+/// After every set, reset or removal of the web password, a notice to the account's verified address (same
+/// rules as the reset link), so an unexpected change is noticed. Sent after the answer; no address: nothing.
+fn notify_changed(s: &AppState, uid: &str, removed: bool) {
+    let (s, uid) = (s.clone(), uid.to_string());
+    tokio::spawn(async move {
+        if !mail_on(&s) {
+            return;
+        }
+        let Some(to) = crate::coupons::recipient(&s, Some(&uid)).await else {
+            return;
+        };
+        let what = if removed { "removed" } else { "changed" };
+        let text = format!(
+            "The web password of your Keyala account was {what} just now.\n\n\
+             Every web session was signed out. Your phone app stays signed in.\n\n\
+             If this was you, there is nothing to do. If it was not, open the Keyala app now and set a new web \
+             password in Settings, or remove it.\n"
+        );
+        deliver(
+            &s,
+            &to,
+            &format!("Your Keyala web password was {what}"),
+            text,
+            "password notice",
+        )
+        .await;
+    });
+}
+
+async fn deliver(s: &AppState, to: &str, subject: &str, text: String, what: &str) {
+    let body = json!({"from": RESET_FROM, "reply_to": "support@keyala.io", "to": [to], "subject": subject, "text": text});
+    let key = new_id("pwm");
+    let status = if s.cfg.email_mock {
         let mut m = s.mail_mock.lock().unwrap_or_else(|e| e.into_inner());
         m.sent.push(crate::coupons::SentMail {
             idempotency_key: key,
@@ -182,9 +230,9 @@ async fn send_reset(s: &AppState, uid: &str) {
         crate::coupons::send_resend(s, &key, &body).await
     };
     match status {
-        Ok(200..=299) => tracing::info!("password reset email sent"),
-        Ok(c) => tracing::warn!("password reset email refused ({c})"),
-        Err(e) => tracing::warn!("password reset email failed: {e}"),
+        Ok(200..=299) => tracing::info!("{what} email sent"),
+        Ok(c) => tracing::warn!("{what} email refused ({c})"),
+        Err(e) => tracing::warn!("{what} email failed: {e}"),
     }
 }
 
@@ -222,6 +270,7 @@ pub async fn password_reset(
     };
     end_web_sessions(&mut tx, &uid).await?;
     tx.commit().await?;
+    notify_changed(&s, &uid, false);
     tracing::info!("web password reset by email link");
     Ok(Json(json!({"has_password": true})))
 }

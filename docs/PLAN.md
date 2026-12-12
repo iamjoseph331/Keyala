@@ -344,9 +344,11 @@ preferences PATCH. An expired web token is `401 unauthorized`.
   and unexpired, first decision wins, otherwise `409 not_pending`.
 - `GET /login/{id}` (HTML, "Open in the Keyala app" -> `keyala://login/{id}`), `GET /login/{id}/qr.svg`.
 
-**Web password.** `PUT /v1/me/password {password}` (app session; 12..=200 chars else 400; stored as an argon2id hash on the
+**Web password.** `PUT /v1/me/password {password}` (app session; 8..=200 characters, any character, else 400; stored as an argon2id hash on the
 user; -> `{has_password:true}`), `DELETE /v1/me/password` (-> `{has_password:false}`). Both end every web-scoped session of the account (password or phone
 sign-in); app sessions stay (**behavior change**, KEYALA-33). Both also void any outstanding reset link.
+Every set, reset or removal also mails a notice ("Your Keyala web password was changed|removed") after the answer,
+from the same sender to the same verified address as the reset link below; no address or no mail transport: nothing.
 **Emailed reset (KEYALA-33).** `POST /v1/auth/password/forgot {email}` (no auth) always answers `{sent:true}`; 429
 `rate_limited` at 5 per hour per address. Only when the email matches an account (case-insensitive) that has a web
 password, at most 3 per hour per account (silently), a mail goes out after the answer: from `Keyala <support@services.keyala.io>` (reply-to support@keyala.io)
