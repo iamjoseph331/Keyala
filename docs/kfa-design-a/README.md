@@ -32,9 +32,11 @@ These native screenshots use synthetic data in the dedicated QA bundle. They sho
 | Ended detail | [Light](ios/ended-detail-light.png) | [Dark](ios/ended-detail-dark.png) |
 | No key | [Light](ios/no-key-light.png) | [Dark](ios/no-key-dark.png) |
 
-Additional large-text views: [Traditional Chinese request review](ios/request-review-zh-Hant-large.png) and [Japanese access](ios/grant-access-ja-large.png). Interactive scrolling still needs verification in a Simulator window or on a device.
+Additional large-text views: [Traditional Chinese request review](ios/request-review-zh-Hant-large.png) and [Japanese access](ios/grant-access-ja-large.png). On an iPhone 15 simulator, the large-text request content and access controls were reached and operated using the accessibility interface; this is not a VoiceOver acceptance test.
 
 ## Verification
+
+On an iPhone 15 simulator with a separate localhost mock and an in-memory QA session, a four-character App code opened its review after an injected 503 was shown and the same code was retried. A synthetic invalid Coupon code opened the Coupon page and displayed its not-found state. This is routing evidence, not a successful Coupon claim or a real-provider test.
 
 The automated checks cover request identity and payload changes after device
 authentication, missing or expired connections, rejected Trust/key changes, and
