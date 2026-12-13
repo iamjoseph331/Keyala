@@ -24,6 +24,13 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.tasks.await
 
+internal fun Context.inboxPrefs() = getSharedPreferences("inbox", Context.MODE_PRIVATE)
+internal fun Context.canNotify(): Boolean {
+    val manager = getSystemService(NotificationManager::class.java)
+    return manager.areNotificationsEnabled() &&
+        manager.getNotificationChannel("keyala_requests")?.importance != NotificationManager.IMPORTANCE_NONE
+}
+
 object PushTokens {
     internal val latest = MutableStateFlow<String?>(null)
     val flow = latest.asStateFlow()
@@ -43,24 +50,48 @@ class KeyalaApplication : Application() {
     }
 }
 suspend fun pushToken(context: Context): String? {
-    if (FirebaseApp.getApps(context).isEmpty()) return null
+    if (!context.inboxPrefs().getBoolean("push", false) || FirebaseApp.getApps(context).isEmpty()) return null
     if (Build.VERSION.SDK_INT >= 33 && ContextCompat.checkSelfPermission(context,
             Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) return null
+    FirebaseMessaging.getInstance().isAutoInitEnabled = true
     return FirebaseMessaging.getInstance().token.await().also { PushTokens.latest.value = it }
 }
 suspend fun clearPush(context: Context) {
     PushTokens.latest.value = null
     context.getSystemService(NotificationManager::class.java).cancelAll()
-    if (FirebaseApp.getApps(context).isNotEmpty()) FirebaseMessaging.getInstance().deleteToken().await()
+    if (FirebaseApp.getApps(context).isNotEmpty()) {
+        FirebaseMessaging.getInstance().isAutoInitEnabled = false
+        FirebaseMessaging.getInstance().deleteToken().await()
+    }
 }
+// Launchers that support numbers sum active notification counts. Keep one
+// alert per request, and include pending items that arrived without an alert.
+internal fun Context.syncRequestBadges(unread: Set<String>) {
+    if (!inboxPrefs().getBoolean("push", false) || !canNotify()) return
+    val manager = getSystemService(NotificationManager::class.java)
+    val active = manager.activeNotifications.filter { it.tag?.startsWith("req_") == true }
+    val visible = active.filter { it.tag in unread }
+    active.filterNot { it.tag in unread }.forEach { manager.cancel(it.tag, it.id) }
+    visible.forEachIndexed { index, alert ->
+        val count = if (index == 0) unread.size - visible.size + 1 else 1
+        if (alert.notification.number != count) {
+            val updated = android.app.Notification.Builder.recoverBuilder(this, alert.notification)
+                .setNumber(count).setOnlyAlertOnce(true).build()
+            manager.notify(alert.tag, alert.id, updated)
+        }
+    }
+}
+
 class KeyalaMessagingService : FirebaseMessagingService() {
     override fun onNewToken(token: String) { PushTokens.latest.value = token }
     override fun onMessageReceived(message: RemoteMessage) {
+        if (!inboxPrefs().getBoolean("push", false) || !canNotify()) return
         val vault = SessionVault(this)
         if (!pushSessionMatches(vault.load(vault.server), message.data["session_tag"])) return
         if (Build.VERSION.SDK_INT >= 33 && ContextCompat.checkSelfPermission(this,
                 Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) return
         val requestID = message.data["request_id"]?.takeIf { it.matches(Regex("req_[A-Za-z0-9_-]{1,96}")) }
+        if (requestID != null && requestID in inboxPrefs().getStringSet("opened", emptySet()).orEmpty()) return
         val intent = Intent(this, MainActivity::class.java).apply {
             flags = Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
             requestID?.let { putExtra("request_id", it) }
@@ -71,7 +102,8 @@ class KeyalaMessagingService : FirebaseMessagingService() {
         val notification = NotificationCompat.Builder(this, "keyala_requests")
             .setSmallIcon(R.drawable.ic_notification).setContentTitle("Keyala")
             .setContentText(getString(R.string.notification_body)).setContentIntent(pending)
+            .setNumber(1).setOnlyAlertOnce(true)
             .setVisibility(NotificationCompat.VISIBILITY_PRIVATE).setAutoCancel(true).build()
-        getSystemService(NotificationManager::class.java).notify(id, notification)
+        getSystemService(NotificationManager::class.java).notify(requestID, id, notification)
     }
 }

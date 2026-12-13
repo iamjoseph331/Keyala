@@ -341,4 +341,8 @@
     <string name="agent_connect_invalid_code">接続コードが無効か、期限切れです。</string>
     <string name="agent_connect_preview_error">プレビューを読み込めません。接続を確認して再試行してください。</string>
     <string name="agent_retry_preview">再試行</string>
+    <string name="pair_manual">ペアリングコードを入力</string>
+    <string name="stay_here">ここに留まる</string>
+    <string name="activity_countdown">%1$d 秒後にアクティビティに戻る</string>
+    <string name="enable_settings">システム設定で有効にする</string>
 </resources>

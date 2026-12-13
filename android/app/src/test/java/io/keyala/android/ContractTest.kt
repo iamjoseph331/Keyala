@@ -10,6 +10,29 @@ import org.junit.Test
 import java.util.concurrent.TimeUnit
 
 class ContractTest {
+    @Test fun manualPairingPreservesServerAndCouponCase() {
+        val server = "https://app.keyala.io"
+        val foreign = "https://staging.keyala.io/connect/KY-AB12"
+        val coupon = "KC-AbCdEfGhIjKlMnOpQrStUv"
+        assertEquals("", editedPairingCode("", server))
+        assertEquals("KY-AB12", editedPairingCode("KY-ky-ab 12", server))
+        assertEquals("KY-AB12CD34", editedPairingCode("KY-$server/connect/KY-ab12cd34", server))
+        assertEquals(foreign, editedPairingCode("KY-$foreign", server))
+        assertNull(pairingCode(editedPairingCode("KY-$foreign", server)))
+        assertEquals(coupon, couponCode(editedPairingCode("KY-$coupon", server), server))
+    }
+
+    @Test fun unreadIsOnlyUnopenedPending() {
+        val rows = listOf("pending", "pending", "denied", "expired", "completed", "failed").mapIndexed { id, status ->
+            json("id" to "$id", "status" to status)
+        }
+        assertEquals(2, unreadCount(rows, emptySet()))
+        assertEquals(1, unreadCount(rows, setOf("0")))
+        assertNull(unreadLabel(unreadCount(rows, setOf("0", "1"))))
+        assertEquals("99", unreadLabel(99))
+        assertEquals("99+", unreadLabel(100))
+    }
+
     @Test fun agentPairingAcceptsOnlyFourOrEightCharacters() {
         val server = "https://app.keyala.io"
         for (code in listOf("KY-AB12", "KY-AB12CD34")) {
