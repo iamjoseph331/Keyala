@@ -42,9 +42,9 @@
 
 | | 內容 |
 |---|---|
-| **v1** | Claude Code＋本機 stdio MCP adapter；Gemini 文字、非串流、無 tools、無多模態；每次呼叫手機批准；伺服器固定費用門檻；估價 log；adapter 簽章＋Keychain ACL |
+| **v1** | Claude Code 與 Codex＋本機 stdio MCP adapter（Codex 由 Joseph 12/13 決定納入）；Gemini 文字、非串流、無 tools、無多模態；每次呼叫手機批准；伺服器固定費用門檻；估價 log；adapter 簽章＋Keychain ACL |
 | **Phase 2** | ElevenLabs TTS（§6）：字元計價、音訊交付、TTS 審閱畫面 |
-| **不做** | 預算內自動放行、使用者自訂 alert／上限（dogfood 後決定）、串流、LLM tools、圖片／音訊輸入、OpenAI／Anthropic 經 Agent 使用、Claude Code 以外的 Agent client、Agent Skill 與 Keyala 託管的 remote MCP（§14） |
+| **不做** | 預算內自動放行、使用者自訂 alert／上限（dogfood 後決定）、串流、LLM tools、圖片／音訊輸入、OpenAI／Anthropic 經 Agent 使用、Claude Code 與 Codex 以外的 Agent client、Agent Skill 與 Keyala 託管的 remote MCP（§14） |
 
 ## 4. 資料流
 
@@ -308,7 +308,8 @@ counters 只記次數，用於 grant 累計與濫用觀察；`estimate_log` 記�
 ## 14. 本機 adapter 與信任
 
 - **形態**：一個 Rust 執行檔 `keyala-agent`（`sdk/agent-mcp/`，Claude 擁有）。終端機子指令 `pair`、
-  `status` 給人用；`keyala-agent mcp` 啟動 stdio MCP server 給 Agent 用（官方 Rust SDK）。HTTP、journal、
+  `status` 給人用；`keyala-agent mcp` 啟動 stdio MCP server 給 Agent 用（只用到 initialize、tools/list、tools/call，
+  所以自己實作約 150 行的 JSON-RPC，不引入官方 Rust SDK 與 async runtime）。HTTP、journal、
   Keychain 與恢復邏輯共用，MCP 只是外層。
 - **為什麼是 MCP、不做 skill**（Claude 建議，Joseph 12/07 同意寫入）：
   - Skill 是指示文字，可以附腳本，但不能保管 token，也不能強制任何事；做成 skill 仍需要同一個簽章執行檔，
@@ -357,8 +358,9 @@ Plugin 只是包裝：`plugin.json`、啟動 `keyala-agent mcp` 的 MCP 設定�
   執行檔的 plugin（最大的未知）。所以 `keyala-agent` 另外發：Developer ID 簽章＋公證，用 Homebrew tap 安裝與
   更新；plugin 只寫啟動指令，並在 README 說明先安裝 binary。不在 plugin 裡附 binary，避免逐架構打包與
   簽章身分不一致（G2 綁的是簽章身分）。
-- **Codex 支援會改 §3 範圍**：現在寫「Claude Code 以外的 Agent client 不做」。要接 Codex 需要 Joseph 決定，
-  並補驗：G2 從 Codex 啟動時的 Keychain 行為、配對與批准、`uncertain` 不重送；工具說明兩邊各測一次。
+- **Codex 已納入 v1**（Joseph 12/13）：用 `codex mcp add` 接同一個執行檔，不需 plugin。仍須補驗：
+  G2 從 Codex 啟動時的 Keychain 行為、配對與批准、`uncertain` 不重送；工具說明兩邊各測一次。
+  每次等待手機 45 秒後回 `pending`，低於 Codex 預設 60 秒的工具逾時。
 - **更廣的上架**：OpenAI 公開目錄的 remote MCP 只接受無認證或 OAuth，不接受 API key。要上 ChatGPT 或
   公開目錄的遠端版本，等於做 §14 延後的 Keyala 託管 remote MCP（OAuth），另案評估，不在此估。
 - **成本（粗估）**：plugin 檔案兩邊合計約半天；binary 發布（Homebrew tap、版本檢查與更新）1–3 天；
@@ -494,7 +496,8 @@ Key：個人 Gemini · 末四碼 1234
   已定、不需再決定：ElevenLabs 音訊 adapter 確認收到即刪、最多 24 小時；counters 30 天；adapter journal
   已結束的 7 天、未解決的 `uncertain` 不刪（Logs 設計）。
 - [ ] KEYALA-28 優先級（目前 P3），本案先做其 Key 識別子集。
-- [ ] Plugin 發布（§14.1）：是否支援 Codex（改 §3 範圍）；根目錄 marketplace 檔案歸誰；是否送官方目錄。
+- [x] 是否支援 Codex：支援，v1 就做（Joseph 12/13）。
+- [ ] Plugin 發布（§14.1）：根目錄 marketplace 檔案歸誰；是否送官方目錄。
 
 ## 21. 審查與修訂紀錄
 
@@ -536,3 +539,7 @@ Key 不放 URL）；Logs Phase 1 欄位併入 P1（§12、§19）；寫入 Agent
 
 **v2.2（2026-12-12，Claude）**：新增 §14.1 plugin 發布（Claude Code 與 Codex 共用自架 marketplace、binary
 另以 Homebrew tap 發布、官方目錄延後、成本粗估）與 §20 待決項。依 Joseph 要求加入，尚未經 Codex 審查。
+
+**v2.3（2026-12-13，Claude）**：Joseph 決定 Codex 納入 v1（§3、§14.1、§20）。`keyala-agent` 第一版在
+`sdk/agent-mcp/`：`pair`／`status`／`mcp`，三個 MCP 工具、journal、Keychain（未簽章，G2 未做）。MCP 改為自行
+實作的最小 stdio JSON-RPC（§14）。
