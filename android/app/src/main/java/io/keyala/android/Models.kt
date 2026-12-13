@@ -23,6 +23,26 @@ fun canonicalOrigin(raw: String, debug: Boolean): String {
     val port = if (uri.port == -1 || uri.port == (if (uri.scheme == "https") 443 else 80)) "" else ":${uri.port}"
     return "${uri.scheme}://$host$port"
 }
+internal fun editedPairingCode(value: String, server: String): String {
+    var raw = value.trim()
+    if (raw.startsWith("KY-", ignoreCase = true)) {
+        val rest = raw.drop(3).trim()
+        if ("://" in rest || rest.startsWith("KY-", true) || rest.startsWith("KC-")) raw = rest
+    }
+    if ("://" in raw) return reviewLink(raw, server)?.takeIf { it.kind == "connect" }?.id ?: raw
+    val compact = raw.filterNot(Char::isWhitespace)
+    return if (compact.startsWith("KC-")) compact else compact.uppercase()
+}
+
+internal fun unreadCount(rows: List<JsonObject>, opened: Set<String>) =
+    rows.count { it.text("status") == "pending" && it.text("id") !in opened }
+
+internal fun unreadLabel(count: Int) = when {
+    count <= 0 -> null
+    count > 99 -> "99+"
+    else -> count.toString()
+}
+
 fun pairingCode(raw: String): String? = raw.trim().uppercase(java.util.Locale.ROOT).takeIf {
     Regex("KY-([A-Z0-9]{4}|[A-Z0-9]{8})").matches(it)
 }

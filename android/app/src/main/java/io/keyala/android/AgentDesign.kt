@@ -8,6 +8,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -66,9 +67,12 @@ internal object AgentColors {
 }
 
 @Composable
-internal fun AgentConnectEntry(initialCode: String = "", onDismiss: () -> Unit, onReview: (String) -> Unit) {
-    var raw by remember(initialCode) { mutableStateOf(initialCode) }
-    val normalized = pairingCode(raw)
+internal fun AgentConnectEntry(initialCode: String, server: String, onDismiss: () -> Unit, onReview: (String) -> Unit) {
+    val focus = remember { androidx.compose.ui.focus.FocusRequester() }
+    var field by remember(initialCode) {
+        mutableStateOf(androidx.compose.ui.text.input.TextFieldValue(initialCode, androidx.compose.ui.text.TextRange(initialCode.length)))
+    }
+    val normalized = pairingCode(field.text) ?: couponCode(field.text, server)
     Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         Surface(Modifier.fillMaxWidth().padding(horizontal = 20.dp).widthIn(max = 520.dp), shape = RoundedCornerShape(24.dp), color = MaterialTheme.colorScheme.surface) {
             Column(Modifier.padding(22.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
@@ -77,13 +81,17 @@ internal fun AgentConnectEntry(initialCode: String = "", onDismiss: () -> Unit, 
                     Text(stringResource(R.string.agent_connect_title), Modifier.weight(1f), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
                 }
                 OutlinedTextField(
-                    value = raw,
-                    onValueChange = { raw = it },
-                    modifier = Modifier.fillMaxWidth(),
+                    value = field,
+                    onValueChange = {
+                        val edited = editedPairingCode(it.text, server)
+                        field = if (edited == it.text) it else androidx.compose.ui.text.input.TextFieldValue(edited, androidx.compose.ui.text.TextRange(edited.length))
+                    },
+                    modifier = Modifier.fillMaxWidth().focusRequester(focus),
                     label = { Text(stringResource(R.string.agent_connection_code)) },
                     singleLine = true,
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Ascii, capitalization = androidx.compose.ui.text.input.KeyboardCapitalization.Characters),
                 )
+                LaunchedEffect(initialCode) { if (initialCode == "KY-") focus.requestFocus() }
                 Button(onClick = { normalized?.let(onReview) }, enabled = normalized != null, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
                     Text(stringResource(R.string.agent_review))
                 }

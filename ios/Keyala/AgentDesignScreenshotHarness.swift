@@ -78,6 +78,7 @@ struct AgentDesignScreenshotOptions {
         case "pairing-review": NavigationStack { ConnectAppView(initialCode: "KY-7Q4M2XKD", screenshotPreview: preview, screenshotReview: true) }
         case "connected-list": NavigationStack { GrantsView() }
         case "pending-inbox": NavigationStack { InboxView() }
+        case "usage-picker": NavigationStack { VaultView() }
         case "request-review": NavigationStack { RequestDetailView(request: request("pending"), expandFullRequestOnAppear: true) }
         case "request-access": NavigationStack { RequestDetailView(request: request("pending"), showAccessOnAppear: true, initialAccessPolicy: Policy(mode: "count", remainingCount: 4)) }
         case "terminal-history": NavigationStack { InboxView(initialHistory: true) }

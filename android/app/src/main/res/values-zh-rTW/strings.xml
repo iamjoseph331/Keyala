@@ -341,4 +341,8 @@
     <string name="agent_connect_invalid_code">連線碼無效或已過期。</string>
     <string name="agent_connect_preview_error">無法載入預覽，請檢查連線後重試。</string>
     <string name="agent_retry_preview">重試</string>
+    <string name="pair_manual">輸入配對碼</string>
+    <string name="stay_here">留在這裡</string>
+    <string name="activity_countdown">%1$d 秒後回到活動紀錄</string>
+    <string name="enable_settings">到系統設定開啟</string>
 </resources>

@@ -2,17 +2,17 @@ import Foundation
 
 struct Provider: RawRepresentable, Codable, CaseIterable, Identifiable, Hashable {
     var rawValue: String
-    init(rawValue: String) { self.rawValue = rawValue }
+    init(rawValue: String) { self.rawValue = rawValue == "grok" ? "xai" : rawValue }
     static let openAI = Provider(rawValue: "openai")
     static let anthropic = Provider(rawValue: "anthropic")
     static let openRouter = Provider(rawValue: "openrouter")
     static let gemini = Provider(rawValue: "gemini")
     static let allCases: [Provider] = [.openAI, .anthropic, .openRouter]
     var id: String { rawValue }
-    var title: String { ["openai": "OpenAI", "anthropic": "Anthropic", "openrouter": "OpenRouter", "elevenlabs": "ElevenLabs", "gemini": "Gemini (Google)", "grok": "Grok (X)"][rawValue] ?? rawValue }
-    var keyPlaceholder: String { ["openai": "sk-...", "anthropic": "sk-ant-...", "openrouter": "sk-or-v1-..."][rawValue] ?? "API key" }
+    var title: String { ["openai": "OpenAI", "anthropic": "Anthropic", "openrouter": "OpenRouter", "elevenlabs": "ElevenLabs", "gemini": "Gemini (Google)", "xai": "Grok (xAI)"][rawValue] ?? rawValue }
+    var keyPlaceholder: String { ["openai": "sk-...", "anthropic": "sk-ant-...", "openrouter": "sk-or-v1-...", "gemini": "AQ.Ab… or AIza…"][rawValue] ?? "API key" }
     var keysURL: URL { URL(string: ["openai": "https://platform.openai.com/api-keys", "anthropic": "https://platform.claude.com/settings/keys", "openrouter": "https://openrouter.ai/settings/keys"][rawValue] ?? "https://keyala.io/docs/")! }
-    init(from decoder: Decoder) throws { rawValue = try decoder.singleValueContainer().decode(String.self) }
+    init(from decoder: Decoder) throws { self.init(rawValue: try decoder.singleValueContainer().decode(String.self)) }
     func encode(to encoder: Encoder) throws { var c = encoder.singleValueContainer(); try c.encode(rawValue) }
 }
 
@@ -29,6 +29,16 @@ struct ProviderDefinition: Codable, Identifiable {
     var capabilities: [String]
     var consoleURL: String
     var provider: Provider { Provider(rawValue: id) }
+    var keyHint: String { provider == .gemini ? provider.keyPlaceholder : keyPatternHint }
+    var displayName: String { id == "xai" ? provider.title : name }
+
+    static func keyProviders(_ registry: [Self], excluding visible: [Provider] = []) -> [Provider] {
+        let candidates = registry.isEmpty ? Provider.allCases
+            : registry.filter { $0.capabilities.contains("key_check") }.map(\.provider)
+        var seen = Set(visible)
+        return candidates.filter { seen.insert($0).inserted }
+    }
+
     enum CodingKeys: String, CodingKey { case id, name, capabilities; case logoURL = "logo_url", keyPatternHint = "key_pattern_hint", consoleURL = "console_url" }
 }
 
@@ -148,11 +158,36 @@ struct RequestRecord: Codable, Identifiable {
 }
 
 enum RequestHistory {
+    // Before the app had a switch, OS authorization was the opt-in.
+    static func restoreNotifications(saved: Bool?, authorized: Bool) -> Bool {
+        authorized && (saved ?? true)
+    }
+
+    static func needsOlderPending(head: [RequestRecord], pageSize: Int, previousNewest: String?,
+                                  knownOlder: Bool, pollIsRecent: Bool) -> Bool {
+        guard head.count == pageSize else { return false }
+        // New requests enter at the head. Only a gap can hide new pending IDs.
+        guard let previousNewest, head.contains(where: { $0.id == previousNewest }) else { return true }
+        return knownOlder && !pollIsRecent
+    }
+
+    static func unreadLabel(_ count: Int) -> String? {
+        count == 0 ? nil : count > 99 ? "99+" : String(count)
+    }
+
+    static func shouldReturn(approvedHere: Bool, status: String, active: Bool, voiceOver: Bool) -> Bool {
+        approvedHere && active && !voiceOver && ["completed", "failed"].contains(status)
+    }
+
     static func merging(existing: [RequestRecord], incoming: [RequestRecord]) -> [RequestRecord] {
         var byID = existing.reduce(into: [String: RequestRecord]()) { $0[$1.id] = $1 }
         for received in incoming {
             var current = received
             if let old = byID[received.id] {
+                // A list fetch started before a decision may arrive after it.
+                if current.status == "pending" && old.status != "pending" { continue }
+                if ["completed", "failed", "denied", "expired"].contains(old.status),
+                   ["approved", "sending"].contains(current.status) { continue }
                 if current.payload == nil { current.payload = old.payload }
                 if current.response == nil { current.response = old.response }
                 if current.coupon == nil { current.coupon = old.coupon }
@@ -459,6 +494,20 @@ struct AppPreferences {
 }
 
 enum PairingLink {
+    static func edited(_ value: String, server: String) -> String {
+        var raw = value.trimmingCharacters(in: .whitespacesAndNewlines)
+        if raw.uppercased().hasPrefix("KY-") {
+            let rest = String(raw.dropFirst(3)).trimmingCharacters(in: .whitespacesAndNewlines)
+            if rest.contains("://") || rest.uppercased().hasPrefix("KY-") || rest.hasPrefix("KC-") { raw = rest }
+        }
+        if raw.contains("://") {
+            guard matchesServer(raw, activeServer: server), let parsed = code(from: raw) else { return raw }
+            return parsed
+        }
+        let compact = raw.filter { !$0.isWhitespace }
+        return compact.hasPrefix("KC-") ? compact : compact.uppercased()
+    }
+
     static func code(from text: String) -> String? {
         let input = text.trimmingCharacters(in: .whitespacesAndNewlines)
         let normalized = input.uppercased()

@@ -4,9 +4,13 @@ import android.app.Application
 import android.os.SystemClock
 import java.time.Instant
 import java.io.IOException
+import androidx.core.content.edit
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import io.keyala.android.platform.SessionVault
+import io.keyala.android.platform.inboxPrefs
+import io.keyala.android.platform.syncRequestBadges
+import io.keyala.android.platform.canNotify
 import io.keyala.android.platform.pushToken
 import io.keyala.android.platform.clearPush
 import io.keyala.android.platform.PushTokens
@@ -25,6 +29,36 @@ class KeyalaViewModel(application: Application) : AndroidViewModel(application) 
     val session = MutableStateFlow(vault.load(server.value))
     val methods = MutableStateFlow(buildJsonObject {})
     val me = MutableStateFlow(buildJsonObject {})
+    private val inbox = application.inboxPrefs()
+    val pushEnabled = MutableStateFlow(inbox.getBoolean("push", false))
+    val pushDenied = MutableStateFlow(false)
+    val approvedHere = MutableStateFlow(false)
+    val inboxDestination = MutableStateFlow<Boolean?>(null)
+    val recentActivity = MutableStateFlow<String?>(null)
+    val unread = MutableStateFlow(0)
+    private var opened = inbox.getStringSet("opened", emptySet()).orEmpty().toSet()
+
+    fun markOpened(id: String) {
+        opened = opened + id
+        inbox.edit { putStringSet("opened", opened) }
+        if (pushEnabled.value) getApplication<Application>().getSystemService(android.app.NotificationManager::class.java).cancel(id, id.hashCode())
+        updateUnread()
+    }
+
+    private fun updateUnread() {
+        unread.value = unreadCount(requests.value, opened)
+    }
+
+    fun returnToInbox(activity: Boolean) {
+        val item = detail.value ?: return
+        if (activity && (!approvedHere.value || item.text("status") !in setOf("completed", "failed"))) return
+        recentActivity.value = if (activity) item.text("id") else null
+        val summary = JsonObject(item - "payload" - "response")
+        history.value = listOf(summary) + history.value.filterNot { it.text("id") == item.text("id") }
+        closeRequest()
+        inboxDestination.value = activity
+    }
+
     val requests = MutableStateFlow<List<JsonObject>>(emptyList())
     val history = MutableStateFlow<List<JsonObject>>(emptyList())
     val grants = MutableStateFlow<List<JsonObject>>(emptyList())
@@ -95,6 +129,12 @@ class KeyalaViewModel(application: Application) : AndroidViewModel(application) 
         connected.value = false
         generation++; jobs.cancel(); jobs = SupervisorJob(); live = null; refreshing = false
         clearStatementCache(getApplication())
+        opened = emptySet()
+        inbox.edit { remove("opened") }
+        unread.value = 0
+        approvedHere.value = false
+        recentActivity.value = null
+        inboxDestination.value = null
         requests.value = emptyList(); history.value = emptyList(); grants.value = emptyList(); keys.value = emptyList(); providers.value = emptyList(); passkeys.value = emptyList()
         requestSelection.select(null); linkSelection.select(null); detail.value = null; preview.value = null; linkLoading.value = false; linkLoadError.value = null; pendingAgentConnectCode.value = null; connectedAgentLabel.value = null; me.value = buildJsonObject {}; preferences.value = buildJsonObject {}; oauth.value = null; flowId = null; busy.value = false; error.value = null
     }
@@ -135,16 +175,30 @@ class KeyalaViewModel(application: Application) : AndroidViewModel(application) 
         vault.showWalletTokens = metric == WalletMetric.Usage
         selectedWalletMetric.value = metric
     }
+    private var decisionRevision = 0
     fun refresh() {
         refreshWidgets()
         if (session.value == null || refreshing) return
         refreshing = true
+        val revisionAtStart = decisionRevision
+        val startedAt = System.currentTimeMillis()
         val epoch = generation
         launch {
             try {
                 val client = api
                 coroutineScope {
-                    val pending = async { client.call("GET", "/v1/me/requests?status=pending&limit=100").objects() }
+                    val pending = async {
+                        val rows = mutableListOf<JsonObject>()
+                        var cursor = ""
+                        do {
+                            val page = client.call("GET", "/v1/me/requests?status=pending&limit=100$cursor").objects()
+                            rows.addAll(page)
+                            val next = page.lastOrNull()?.text("id") ?: break
+                            if (page.size < 100 || cursor == "&before_id=$next") break
+                            cursor = "&before_id=$next"
+                        } while (isActive)
+                        rows.distinctBy { it.text("id") }
+                    }
                     val past = async { client.call("GET", "/v1/me/requests?limit=50").objects() }
                     val apps = async { client.call("GET", "/v1/me/grants").objects() }
                     val stored = async { client.call("GET", "/v1/me/keys").objects() }
@@ -153,11 +207,18 @@ class KeyalaViewModel(application: Application) : AndroidViewModel(application) 
                     val credentials = async { client.call("GET", "/v1/me/passkeys").objects() }
                     val results = listOf(pending.await(), past.await(), apps.await(), stored.await(), credentials.await())
                     val user = account.await(); val preference = prefs.await()
-                    if (epoch != generation) return@coroutineScope
+                    if (epoch != generation || revisionAtStart != decisionRevision) return@coroutineScope
                     connected.value = true
-                    requests.value = results[0]; history.value = (results[1] + history.value).distinctBy { it.text("id") }; grants.value = results[2]; keys.value = results[3]; passkeys.value = results[4]; me.value = user; preferences.value = preference
+                    val pendingItems = results[0]
+                    val ids = pendingItems.map { it.text("id") }.toSet()
+                    opened = opened.intersect(ids + listOfNotNull(detail.value?.text("id")))
+                    inbox.edit { putStringSet("opened", opened) }
+                    if (pushEnabled.value) getApplication<Application>().syncRequestBadges(ids - opened, startedAt)
+                    requests.value = pendingItems
+                    updateUnread()
+                    history.value = (results[1] + history.value).distinctBy { it.text("id") }; grants.value = results[2]; keys.value = results[3]; passkeys.value = results[4]; me.value = user; preferences.value = preference
                 }
-                detail.value?.text("id")?.let { id -> val revision = requestRevision; val result = client.call("GET", "/v1/me/requests/$id").jsonObject; if (requestSelection.matches(id, revision)) detail.value = result }
+                detail.value?.text("id")?.let { id -> val revision = requestRevision; val result = client.call("GET", "/v1/me/requests/$id").jsonObject; if (requestSelection.matches(id, revision) && revisionAtStart == decisionRevision) detail.value = result }
                 if (link.value != null && link.value?.kind != "connect") loadLink()
                 flowId?.let { oauth.value = client.call("GET", "/v1/me/oauth/openrouter/flows/$it").jsonObject }
             } finally { if (epoch == generation) refreshing = false }
@@ -172,11 +233,12 @@ class KeyalaViewModel(application: Application) : AndroidViewModel(application) 
         if (!Regex("[A-Za-z0-9_-]{1,128}").matches(id)) return
         pendingRequest = id
         if (session.value == null) return
+        approvedHere.value = false
         val revision = requestSelection.select(id)
         detail.value = null
         launch { val result = api.call("GET", "/v1/me/requests/$id").jsonObject; if (requestSelection.matches(id, revision)) { detail.value = result; pendingRequest = null } }
     }
-    fun closeRequest() { requestSelection.select(null); detail.value = null; pendingRequest = null }
+    fun closeRequest() { approvedHere.value = false; requestSelection.select(null); detail.value = null; pendingRequest = null }
     fun receive(raw: String) {
         couponCode(raw, server.value)?.let { coupons.openCode(it); return }
         if (raw.startsWith("keyala://oauth/openrouter")) { refresh(); return }
@@ -263,7 +325,17 @@ class KeyalaViewModel(application: Application) : AndroidViewModel(application) 
         if (approve && policy?.text("mode") == "trust" && !currentRequest.requestAllowsTrust()) { error.value = "trust_not_allowed"; return@action }
         val body = buildJsonObject { if (policy != null) put("policy", policy) }
         val result = api.call("POST", "/v1/me/requests/${id}/${if (approve) "approve" else "deny"}", body).jsonObject
-        if (requestSelection.matches(id, revision)) detail.value = result
+        if (generation != sessionEpoch) return@action
+        decisionRevision++
+        if (requestSelection.matches(id, revision)) {
+            detail.value = result
+            if (result.text("status") != "pending") {
+                requests.value = requests.value.filterNot { it.text("id") == id }
+                updateUnread()
+                if (approve) approvedHere.value = true
+                else if (result.text("status") == "denied") returnToInbox(false)
+            }
+        }
         refresh()
     }
     fun updateAgentPolicy(id: String, policy: JsonObject, verify: suspend () -> Boolean, stillSelected: () -> Boolean, done: () -> Unit) = action {
@@ -397,12 +469,28 @@ class KeyalaViewModel(application: Application) : AndroidViewModel(application) 
         }
     }
     fun setForeground(active: Boolean) { foreground = active; if (active) { refresh(); registerPush(); startLive() } else { live?.cancel(); live = null; widgetSync?.cancel() } }
+    fun setNotifications(enabled: Boolean) {
+        val allowed = enabled && getApplication<Application>().canNotify()
+        pushEnabled.value = allowed
+        pushDenied.value = enabled && !allowed
+        inbox.edit {
+            putBoolean("push", allowed)
+            putBoolean("denied", pushDenied.value)
+        }
+        if (allowed) registerPush()
+        else pushCleanup = viewModelScope.launch { runCatching { clearPush(getApplication()) } }
+    }
+
     fun registerPush() {
-        if (session.value == null) return
+        val allowed = getApplication<Application>().canNotify()
+        pushDenied.value = !allowed && inbox.getBoolean("denied", false)
+        if (!pushEnabled.value || session.value == null) return
+        if (!allowed) { setNotifications(true); return }
+        val epoch = generation
         launch {
             pushCleanup?.join()
             val token = runCatching { pushToken(getApplication()) }.getOrNull() ?: return@launch
-            if (session.value != null) runCatching { api.call("POST", "/v1/me/devices", json("fcm_token" to token)) }
+            if (pushEnabled.value && epoch == generation && session.value != null) runCatching { api.call("POST", "/v1/me/devices", json("fcm_token" to token)) }
         }
     }
     private fun startLive() {

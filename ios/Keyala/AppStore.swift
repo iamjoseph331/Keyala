@@ -9,7 +9,53 @@ import Security
 import WidgetKit
 
 @MainActor final class AppStore: ObservableObject {
-    @Published var requests: [RequestRecord] = []
+    @Published var requests: [RequestRecord] = [] {
+        didSet { updateUnread() }
+    }
+    @Published private(set) var unread = 0
+    @Published private(set) var notificationsEnabled: Bool
+    private let inboxDefaults: UserDefaults
+    private var opened: Set<String> {
+        didSet {
+            if opened != oldValue { inboxDefaults.set(Array(opened), forKey: "openedRequests") }
+        }
+    }
+    private var previousNewest: String?
+    private var lastPendingScan: ContinuousClock.Instant?
+
+    func isUnread(_ request: RequestRecord) -> Bool {
+        request.status == "pending" && !opened.contains(request.id)
+    }
+    var unreadLabel: String? { RequestHistory.unreadLabel(unread) }
+
+    func markOpened(_ id: String) {
+        guard requests.contains(where: { $0.id == id && $0.status == "pending" }),
+              opened.insert(id).inserted else { return }
+        updateUnread()
+    }
+
+    private func updateUnread() {
+        let pending = Set(requests.filter { $0.status == "pending" }.map(\.id))
+        opened.formIntersection(pending)
+        let count = pending.count - opened.count
+        guard count != unread else { return }
+        unread = count
+        if notificationsEnabled && !demoMode { setIconCount(unread) }
+    }
+
+    private func setIconCount(_ count: Int) {
+        UNUserNotificationCenter.current().setBadgeCount(count) { _ in }
+    }
+
+    func disableNotifications() {
+        notificationsEnabled = false
+        inboxDefaults.set(false, forKey: "notificationsEnabled")
+        registeredDeviceToken = nil
+        APNSDelegate.currentToken = nil
+        UIApplication.shared.unregisterForRemoteNotifications()
+        UNUserNotificationCenter.current().removeAllDeliveredNotifications()
+        setIconCount(0)
+    }
     @Published var hasOlderRequests = false
     @Published var isLoadingOlderRequests = false
     @Published var olderRequestsError: String?
@@ -73,6 +119,9 @@ import WidgetKit
     }
 
     init(defaults: UserDefaults = .standard) {
+        inboxDefaults = defaults
+        opened = Set(defaults.stringArray(forKey: "openedRequests") ?? [])
+        notificationsEnabled = defaults.bool(forKey: "notificationsEnabled")
         let preferences = AppPreferences.load(defaults)
         serverURL = preferences.serverURL
         demoMode = preferences.sampleData
@@ -278,6 +327,7 @@ import WidgetKit
         approvalAuthentication?.invalidate()
         approvalAuthentication = nil
         contextGeneration += 1
+        opened.removeAll()
         successNotice = nil
         pendingKeyProvider = nil
         infoMessage = nil
@@ -377,7 +427,7 @@ import WidgetKit
             infoMessage = "Server changed. Sign in again to load that server’s account."
         } catch { report(error) }
     }
-    func refresh() async {
+    func refresh(polling: Bool = false) async {
         if demoMode { if !demoLoaded { loadDemo() }; return }
         guard session != nil else { return }
         let generation = contextGeneration; let api = client
@@ -387,10 +437,36 @@ import WidgetKit
             async let grantRows = api.grants()
             async let providerRows = api.providers()
             let newRequests = try await req
+            let headIDs = Set(newRequests.map(\.id))
+            var older = requests.filter { $0.status == "pending" && !headIDs.contains($0.id) }
+            let recent = polling && lastPendingScan.map { $0.duration(to: .now) < .seconds(30) } == true
+            let scan = RequestHistory.needsOlderPending(head: newRequests, pageSize: requestPageSize,
+                previousNewest: previousNewest, knownOlder: !older.isEmpty, pollIsRecent: recent)
+            if scan, var cursor = newRequests.last?.id {
+                older = []
+                repeat {
+                    let page = try await api.requests(status: "pending", limit: 200, beforeID: cursor)
+                    older += page
+                    guard page.count == 200, let last = page.last?.id, last != cursor else { break }
+                    cursor = last
+                } while !Task.isCancelled
+            } else if newRequests.count < requestPageSize {
+                older = []
+            }
+            let waiting = newRequests.filter { $0.status == "pending" } + older
+            var extra: [RequestRecord] = []
+            for id in Set([pendingRequestID, activeRequestReviewID].compactMap { $0 }) where
+                !newRequests.contains(where: { $0.id == id }) && !waiting.contains(where: { $0.id == id }) {
+                if let record = try? await api.request(id: id) { extra.append(record) }
+            }
             let newKeys = try await keyRows; let newGrants = try await grantRows; let newProviders = try await providerRows
             guard generation == contextGeneration, !demoMode, !Task.isCancelled else { return }
+            previousNewest = newRequests.first?.id
+            if scan { lastPendingScan = .now }
             requestHistoryCursor.refresh(page: newRequests, existingIDs: Set(requests.map(\.id)), pageSize: requestPageSize)
-            requests = RequestHistory.merging(existing: requests, incoming: newRequests)
+            let pendingIDs = Set(waiting.map(\.id))
+            requests = RequestHistory.merging(existing: requests, incoming: newRequests + older + extra)
+                .filter { $0.status != "pending" || pendingIDs.contains($0.id) }
             hasOlderRequests = requestHistoryCursor.hasMore
             keys = newKeys; grants = newGrants; providers = newProviders
             connected = true
@@ -443,12 +519,13 @@ import WidgetKit
             if generation == contextGeneration { olderRequestsError = error.localizedDescription }
         }
     }
-    func decide(_ request: RequestRecord, approve: Bool, policy: Policy = .once, reviewed: Bool = false) async {
+    func decide(_ request: RequestRecord, approve: Bool, policy: Policy = .once, reviewed: Bool = false, confirmed: (String) -> Void = { _ in }) async {
         if demoMode {
             guard let index = requests.firstIndex(where: { $0.id == request.id }) else { return }
             requests[index].status = approve ? "completed" : "denied"
             infoMessage = approve ? "Demo only: request marked approved on this device. No provider call was sent." : "Demo only: request marked denied on this device."
             if approve { requests[index].response = .object(["demo_note": .string("Simulated approval. No provider was contacted."), "choices": .array([.object(["message": .object(["role": .string("assistant"), "content": .string("This is a clearly labeled Keyala demo response.")])])])]) }
+            confirmed(requests[index].status)
             return
         }
         guard let current = requests.first(where: { $0.id == request.id }), current.status == "pending" else { return }
@@ -512,6 +589,7 @@ import WidgetKit
             let detail = try await api.decide(id: request.id, approve: approve, policy: funding == nil ? policy : .once)
             guard generation == contextGeneration else { return }
             requests = RequestHistory.merging(existing: requests, incoming: [detail])
+            confirmed(detail.status)
             showSuccess(approve ? "Request approved." : "Request denied.")
             await refresh()
         } catch {
@@ -1085,12 +1163,15 @@ import WidgetKit
         do {
             let granted = try await center.requestAuthorization(options: [.alert, .badge, .sound])
             guard granted else { showPersistent("Notifications are off. Keyala refreshes requests whenever the app opens.", area: .notifications); return }
+            notificationsEnabled = true
+            inboxDefaults.set(true, forKey: "notificationsEnabled")
+            setIconCount(unread)
             UIApplication.shared.registerForRemoteNotifications()
             showSuccess("Notifications enabled.")
         } catch { report(error) }
     }
     func uploadDeviceToken(_ token: String) async {
-        guard !demoMode, session != nil, registeredDeviceToken != token else { return }
+        guard notificationsEnabled, !demoMode, session != nil, registeredDeviceToken != token else { return }
         let generation = contextGeneration; let api = client
         do { try await api.registerDevice(token: token); guard generation == contextGeneration else { return }; registeredDeviceToken = token }
         catch { report(error) }
@@ -1099,13 +1180,27 @@ import WidgetKit
         guard !demoMode, session != nil else { return }
         let generation = contextGeneration
         let settings = await UNUserNotificationCenter.current().notificationSettings()
-        guard generation == contextGeneration, settings.authorizationStatus == .authorized || settings.authorizationStatus == .provisional else { return }
+        guard generation == contextGeneration, !Task.isCancelled else { return }
+        let saved = inboxDefaults.object(forKey: "notificationsEnabled") as? Bool
+        let authorized = [.authorized, .provisional, .ephemeral].contains(settings.authorizationStatus)
+        let enabled = RequestHistory.restoreNotifications(saved: saved, authorized: authorized)
+        if saved == nil {
+            inboxDefaults.set(enabled, forKey: "notificationsEnabled")
+            notificationsEnabled = enabled
+        }
+        guard enabled else {
+            if notificationsEnabled { disableNotifications() }
+            return
+        }
+        setIconCount(unread)
         registeredDeviceToken = nil
         if let token = APNSDelegate.currentToken { await uploadDeviceToken(token) }
         else { UIApplication.shared.registerForRemoteNotifications() }
     }
     private func report(_ error: Error) { errorMessage = error.localizedDescription; showError = true }
     private func resetRequestPaging() {
+        previousNewest = nil
+        lastPendingScan = nil
         requests = []
         hasOlderRequests = false
         isLoadingOlderRequests = false
@@ -1169,11 +1264,11 @@ final class APNSDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCen
     func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse) async {
         guard response.actionIdentifier == UNNotificationDefaultActionIdentifier,
               let id = response.notification.request.content.userInfo["request_id"] as? String,
-              id.hasPrefix("req_"), id.count < 100 else { return }
+              id.range(of: "^req_[A-Za-z0-9_-]{1,96}$", options: .regularExpression) != nil else { return }
         await MainActor.run { NotificationCenter.default.post(name: .keyalaRequestTapped, object: id) }
     }
     func userNotificationCenter(_ center: UNUserNotificationCenter, willPresent notification: UNNotification) async -> UNNotificationPresentationOptions {
-        [.banner, .sound]
+        UserDefaults.standard.bool(forKey: "notificationsEnabled") ? [.banner, .sound] : []
     }
     func application(_ application: UIApplication, didRegisterForRemoteNotificationsWithDeviceToken deviceToken: Data) {
         let token = deviceToken.map { String(format: "%02.2hhx", $0) }.joined()

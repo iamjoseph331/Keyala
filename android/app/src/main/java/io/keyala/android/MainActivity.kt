@@ -16,7 +16,7 @@ import io.keyala.android.platform.Identity
 
 class MainActivity : FragmentActivity() {
     private lateinit var model: KeyalaViewModel
-    private val permission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { model.registerPush() }
+    private val permission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { model.setNotifications(true) }
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
@@ -26,7 +26,7 @@ class MainActivity : FragmentActivity() {
             KeyalaApp(model, identity,
                 scan = { GmsBarcodeScanning.getClient(this).startScan().addOnSuccessListener { it.rawValue?.let(model::receive) }.addOnFailureListener { model.error.value = "error_generic" } },
                 open = { url -> CustomTabsIntent.Builder().build().launchUrl(this, Uri.parse(url)) },
-                notifications = { if (Build.VERSION.SDK_INT >= 33) permission.launch(Manifest.permission.POST_NOTIFICATIONS) else model.registerPush() })
+                notifications = { if (Build.VERSION.SDK_INT >= 33) permission.launch(Manifest.permission.POST_NOTIFICATIONS) else model.setNotifications(true) })
         }
         handle(intent)
     }
@@ -37,7 +37,10 @@ class MainActivity : FragmentActivity() {
             intent.removeExtra(widgetTabExtra)
         }
         intent.dataString?.let(model::receive)
-        intent.getStringExtra("request_id")?.let(model::showRequest)
+        intent.getStringExtra("request_id")?.let {
+            intent.removeExtra("request_id")
+            model.showRequest(it)
+        }
     }
     override fun onStart() { super.onStart(); if (::model.isInitialized) model.setForeground(true) }
     override fun onStop() { if (::model.isInitialized) model.setForeground(false); super.onStop() }

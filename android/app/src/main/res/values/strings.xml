@@ -341,4 +341,8 @@
     <string name="agent_connect_invalid_code">This connection code is invalid or expired.</string>
     <string name="agent_connect_preview_error">Could not load the preview. Check your connection and retry.</string>
     <string name="agent_retry_preview">Retry</string>
+    <string name="pair_manual">Enter pairing code</string>
+    <string name="stay_here">Stay here</string>
+    <string name="activity_countdown">Activity in %1$d s</string>
+    <string name="enable_settings">Enable in system settings</string>
 </resources>

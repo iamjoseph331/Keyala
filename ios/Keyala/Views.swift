@@ -41,17 +41,24 @@ struct InboxView: View {
     @EnvironmentObject private var store: AppStore
     @AppStorage("allowSwipeOnce") private var allowSwipeOnce = false
     @State private var showHistory = false
+    @State private var recentID: String?
     @State private var selected: RequestRecord?
     @State private var decidingIDs: Set<String> = []
     init(initialHistory: Bool = false) { _showHistory = State(initialValue: initialHistory) }
-    private var visible: [RequestRecord] { showHistory ? store.requests.filter { $0.status != "pending" } : store.requests.filter { $0.status == "pending" } }
+    private var visible: [RequestRecord] { showHistory ? store.requests.filter { $0.status != "pending" }.sorted { $0.id == recentID && $1.id != recentID } : store.requests.filter { $0.status == "pending" } }
 
     var body: some View {
         List {
             Section {
-                R6PageTitle(title: "Inbox")
+                ViewThatFits(in: .horizontal) {
+                    HStack { R6PageTitle(title: "Inbox").fixedSize(); Spacer(); unreadSummary.fixedSize() }
+                    VStack(alignment: .leading) { R6PageTitle(title: "Inbox"); unreadSummary }
+                }
                 InfoBanner(areas: [.requests, .developer])
-                Picker("Request list", selection: $showHistory) {
+                Picker("Request list", selection: Binding(get: { showHistory }, set: {
+                    showHistory = $0
+                    recentID = nil
+                })) {
                     Text("Waiting").tag(false)
                     Text("Activity").tag(true)
                 }.pickerStyle(.segmented)
@@ -87,7 +94,8 @@ struct InboxView: View {
             if !visible.isEmpty {
                 Section(showHistory ? "Recent activity" : "\(visible.count) waiting for you") {
                     ForEach(visible) { request in
-                        Button { selected = request } label: { RequestCard(request: request) }.buttonStyle(.plain)
+                        Button { selected = request } label: { RequestCard(request: request, unread: store.isUnread(request)) }.buttonStyle(.plain)
+                            .accessibilityValue(store.isUnread(request) ? Text("Unread") : Text(""))
                             .modifier(R6SwipeReservedArea(enabled: allowSwipeOnce))
                             .listRowBackground(KeyalaStyle.panel)
                             .swipeActions(edge: .leading, allowsFullSwipe: false) {
@@ -118,12 +126,32 @@ struct InboxView: View {
             .navigationTitle("").navigationBarTitleDisplayMode(.inline)
             .refreshable { await store.refresh() }
             .onAppear { Task { await store.refresh() } }
-            .sheet(item: $selected) { RequestDetailView(request: request(for: $0)) }
+            .sheet(item: $selected) { item in
+                RequestDetailView(request: request(for: item), returned: { history in
+                    guard selected?.id == item.id else { return }
+                    recentID = history ? item.id : nil
+                    showHistory = history
+                    selected = nil
+                })
+            }
             .onChange(of: store.pendingRequestID) { _, _ in openNotificationRequest() }
             .onChange(of: store.requests.map(\.id)) { _, _ in openNotificationRequest() }
             .onChange(of: store.contextGeneration) { _, _ in selected = nil; decidingIDs = [] }
             .onAppear { openNotificationRequest() }
     }
+    @ViewBuilder private var unreadSummary: some View {
+        if let label = store.unreadLabel {
+            HStack(spacing: 6) {
+                Text("Unread").font(.subheadline).foregroundStyle(KeyalaStyle.muted)
+                Text(verbatim: label).font(.caption.bold()).monospacedDigit().foregroundStyle(.white)
+                    .padding(.horizontal, 6).padding(.vertical, 3).frame(minWidth: 22, minHeight: 22)
+                    .background(Color(red: 0.76, green: 0.12, blue: 0.20), in: Capsule())
+            }
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(Text(String(format: localized("Unread requests: %@"), String(store.unread))))
+        }
+    }
+
     private func allowOnce(_ request: RequestRecord) {
         guard allowSwipeOnce, request.canApproveWithSwipe, !decidingIDs.contains(request.id) else { selected = request; return }
         decidingIDs.insert(request.id)
@@ -155,6 +183,7 @@ struct ModeBanner: View {
 struct RequestCard: View {
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     let request: RequestRecord
+    let unread: Bool
     private var rowLayout: AnyLayout {
         dynamicTypeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 12)) : AnyLayout(HStackLayout(alignment: .top, spacing: 12))
     }
@@ -170,11 +199,18 @@ struct RequestCard: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
         rowLayout {
-            if request.isAgent { AgentTerminalTile(size: 38) }
-            else {
-                Text(String(request.appName.prefix(1)).uppercased()).font(.headline).foregroundStyle(KeyalaStyle.teal)
-                    .frame(width: 38, height: 38).background(KeyalaStyle.teal.opacity(0.10), in: RoundedRectangle(cornerRadius: 11))
-            }
+            Group {
+                if request.isAgent { AgentTerminalTile(size: 38) }
+                else {
+                    Text(String(request.appName.prefix(1)).uppercased()).font(.headline).foregroundStyle(KeyalaStyle.teal)
+                        .frame(width: 38, height: 38).background(KeyalaStyle.teal.opacity(0.10), in: RoundedRectangle(cornerRadius: 11))
+                }
+            }.overlay(alignment: .topTrailing) {
+                if unread {
+                    Circle().fill(KeyalaStyle.teal).frame(width: 10, height: 10)
+                        .overlay(Circle().stroke(KeyalaStyle.panel, lineWidth: 2)).offset(x: 2, y: -2)
+                }
+            }.accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 5) {
                 if request.isAgent {
                     Text(request.clientLabel?.isEmpty == false ? request.clientLabel ?? request.appName : request.appName).font(.headline).foregroundStyle(KeyalaStyle.cream).lineLimit(2)
@@ -250,6 +286,17 @@ struct RequestDetailView: View {
     @State private var access = Policy.once
     @State private var policyCurrentDate = Date.now
     let request: RequestRecord
+    var returned: (Bool) -> Void = { _ in }
+    @Environment(\.scenePhase) private var phase
+    @Environment(\.accessibilityVoiceOverEnabled) private var voiceOver
+    @State private var approvedHere = false
+    @State private var remaining = 0
+    private var counting: Bool {
+        RequestHistory.shouldReturn(approvedHere: approvedHere, status: current.status, active: phase == .active, voiceOver: voiceOver)
+    }
+    private func stay() {
+        if counting { approvedHere = false; remaining = 0 }
+    }
     var showAccessOnAppear = false
     var expandFullRequestOnAppear = false
     var initialAccessPolicy = Policy.once
@@ -389,6 +436,12 @@ struct RequestDetailView: View {
                         if requireDeviceAuthentication { Text("Confirm with Face ID, Touch ID or your device passcode.").font(.footnote).foregroundStyle(KeyalaStyle.muted) }
                     }.padding(.horizontal, 20).padding(.vertical, 12).background(KeyalaStyle.navy)
                 }
+                if counting && remaining > 0 {
+                    HStack {
+                        Text(String(format: localized("Activity in %lld s"), Int64(remaining)))
+                        Button("Stay here", action: stay).frame(minHeight: 44)
+                    }.font(.footnote).padding(.horizontal).background(.regularMaterial)
+                }
             }.background(KeyalaStyle.navy).localizedNavigationTitle("Review request").navigationBarTitleDisplayMode(.inline)
                 .toolbar { ToolbarItem(placement: .topBarTrailing) { Button("Done") { dismiss() } } }
                 .sheet(isPresented: $showPolicy) {
@@ -402,6 +455,7 @@ struct RequestDetailView: View {
                 .onChange(of: current.coupon?.id) { _, id in if id != nil { showPolicy = false } }
                 .onChange(of: store.contextGeneration) { _, _ in dismiss() }
                 .onAppear {
+                    store.markOpened(request.id)
                     store.setActiveRequestReview(request.id)
                     if showAccessOnAppear {
 #if DEBUG
@@ -424,7 +478,22 @@ struct RequestDetailView: View {
                 }
                 .onReceive(Timer.publish(every: 1, on: .main, in: .common).autoconnect()) { policyCurrentDate = $0 }
                 .task(id: "\(request.id):\(current.status)") { loadingDetail = true; await store.loadRequestDetails(id: current.id); loadingDetail = false }
-                .refreshable { await store.loadRequestDetails(id: current.id) }
+                .refreshable { stay(); await store.loadRequestDetails(id: current.id) }
+                .simultaneousGesture(DragGesture(minimumDistance: 3).onChanged { _ in stay() })
+                .simultaneousGesture(LongPressGesture(minimumDuration: 0.3).onEnded { _ in stay() })
+                .simultaneousGesture(TapGesture().onEnded { stay() })
+                .onChange(of: fullRequestExpanded) { _, _ in stay() }
+                .onChange(of: responseExpanded) { _, _ in stay() }
+                .onChange(of: voiceOver) { _, enabled in if enabled { approvedHere = false } }
+                .task(id: counting) {
+                    remaining = 0
+                    guard counting else { return }
+                    for second in (1...15).reversed() {
+                        remaining = second
+                        do { try await Task.sleep(for: .seconds(1)) } catch { return }
+                    }
+                    if counting && !Task.isCancelled { returned(true) }
+                }
         }.presentationDetents([.large])
     }
     private func json(_ value: JSONValue) -> some View {
@@ -435,9 +504,11 @@ struct RequestDetailView: View {
         deciding = true
         decisionTask = Task {
             defer { deciding = false }
-            await store.decide(current, approve: approve, policy: approve ? access : .once, reviewed: true)
-            guard !Task.isCancelled else { return }
-            if !approve && current.status == "denied" { dismiss() }
+            await store.decide(current, approve: approve, policy: approve ? access : .once, reviewed: true) { status in
+                guard !Task.isCancelled else { return }
+                if !approve && status == "denied" { returned(false) }
+                if approve && !voiceOver { approvedHere = true }
+            }
         }
     }
 }
@@ -579,6 +650,9 @@ struct GrantsView: View {
                 R6Action(id: "coupons", title: "Coupons", systemImage: "ticket") { showCoupons = true },
                 R6Action(id: "scan", title: "Scan QR code", systemImage: "qrcode.viewfinder") {
                     NotificationCenter.default.post(name: .keyalaConnectApp, object: true)
+                },
+                R6Action(id: "manual", title: "Enter pairing code", systemImage: "keyboard") {
+                    NotificationCenter.default.post(name: .keyalaConnectApp, object: "manual")
                 }
         ]))
         .toolbar(.hidden, for: .navigationBar)
@@ -1613,15 +1687,15 @@ struct SettingsView: View {
                         if value { showSwipeWarning = true } else { allowSwipeOnce = false }
                     })).labelsHidden()
                 }.frame(minHeight: 44)
-                Button {
-                    Task { await manageNotifications() }
-                } label: {
-                    HStack {
-                        LabeledContent("Notifications") { Text(notificationTitle) }
-                        Image(systemName: "chevron.right").font(.caption.weight(.semibold))
-                            .foregroundStyle(KeyalaStyle.muted).accessibilityHidden(true)
-                    }.frame(minHeight: 44)
-                }.buttonStyle(.plain).disabled(notificationStatus == nil)
+                Toggle("Notifications", isOn: Binding(get: { store.notificationsEnabled }, set: { enabled in
+                    if enabled { Task { await manageNotifications() } }
+                    else { store.disableNotifications() }
+                })).disabled(notificationStatus == nil || notificationStatus == .denied)
+                if notificationStatus == .denied {
+                    Button("Enable in system settings") {
+                        if let url = URL(string: UIApplication.openNotificationSettingsURLString) { openURL(url) }
+                    }
+                }
             }
             Section("Billing") {
                 routingRow
@@ -1710,14 +1784,6 @@ struct SettingsView: View {
         }
     }
 
-    private var notificationTitle: LocalizedStringKey {
-        switch notificationStatus {
-        case .authorized, .provisional, .ephemeral: "On"
-        case .denied, .notDetermined: "Off"
-        default: "—"
-        }
-    }
-
     @ViewBuilder private var routingRow: some View {
         if store.account == nil {
             NavigationLink {
@@ -1789,12 +1855,8 @@ struct SettingsView: View {
     }
 
     private func manageNotifications() async {
-        if notificationStatus == .notDetermined {
-            await store.requestNotifications()
-            await readNotificationStatus()
-        } else if let url = URL(string: UIApplication.openSettingsURLString) {
-            openURL(url)
-        }
+        await store.requestNotifications()
+        await readNotificationStatus()
     }
 }
 
@@ -1833,6 +1895,9 @@ struct DeveloperOptionsView: View {
 struct ConnectAppView: View {
     var addingKey = false
     var autoScan = false
+    var manualEntry = false
+    @FocusState private var focusCode: Bool
+    @State private var didFocus = false
     var initialCode: String? = nil
     var screenshotPreview: ConnectPreview? = nil
     var screenshotReview = false
@@ -1864,7 +1929,7 @@ struct ConnectAppView: View {
     private var codeEntryBinding: Binding<String> {
         Binding(get: { code }, set: { value in
             guard value != code else { return }
-            code = value
+            code = PairingLink.edited(value, server: store.serverURL)
             reviewRequested = false
             pairing = nil
             selectedKeyID = nil
@@ -1874,6 +1939,14 @@ struct ConnectAppView: View {
         Form {
             Section("Connection code") {
                 TextField("KY-…", text: codeEntryBinding)
+                    .focused($focusCode)
+                    .task {
+                        guard manualEntry, !didFocus, store.pendingConnectCode == nil else { return }
+                        didFocus = true
+                        code = "KY-"
+                        await Task.yield()
+                        focusCode = true
+                    }
                     .textInputAutocapitalization(.characters).autocorrectionDisabled().disabled(deciding)
                 if loading { ProgressView("Loading connection…") }
                 Button("Review") { previewRequestRevision += 1; reviewRequested = true }
@@ -1882,7 +1955,7 @@ struct ConnectAppView: View {
                     Text("This connection belongs to a different Keyala server. Choose the matching server in Settings > Developer options, then scan again. Your server has not changed.")
                         .font(.footnote).foregroundStyle(KeyalaStyle.warning)
                 }
-                if !code.isEmpty && enteredCode == nil {
+                if !code.isEmpty && code != "KY-" && enteredCode == nil {
                     Text("Enter the KY- connection code.").font(.footnote).foregroundStyle(KeyalaStyle.muted)
                 }
             }

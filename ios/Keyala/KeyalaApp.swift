@@ -56,7 +56,7 @@ struct KeyalaApp: App {
                     guard scenePhase == .active else { return }
                     await store.restorePushRegistration()
                     while !Task.isCancelled {
-                        await store.refresh()
+                        await store.refresh(polling: true)
                         await store.refreshWidgetSnapshot()
                         do { try await Task.sleep(for: .seconds(5)) }
                         catch { return }
@@ -123,6 +123,7 @@ struct RootView: View {
     @AppStorage("firstUseGuideCompleted") private var firstUseGuideCompleted = false
     @State private var selection = 0
     @State private var activeSheet: RootSheet?
+    @State private var manualEntry = false
     @State private var connectAutoScan = false
     private enum RootSheet: Identifiable {
         case settings, connect, computer
@@ -148,7 +149,7 @@ struct RootView: View {
             } else {
                 TabView(selection: $selection) {
                     NavigationStack { InboxView().toolbar { actions } }
-                        .tabItem { LanguageTabLabel(title: "Inbox", systemImage: "tray") }.tag(0)
+                        .tabItem { LanguageTabLabel(title: "Inbox", systemImage: "tray") }.badge(store.unreadLabel.map { Text(verbatim: $0) }).tag(0)
                     NavigationStack { GrantsView().toolbar { actions } }
                         .tabItem { LanguageTabLabel(title: "Apps", systemImage: "square.grid.2x2") }.tag(1)
                     NavigationStack { VaultView().toolbar { actions } }
@@ -170,7 +171,7 @@ struct RootView: View {
                 switch sheet {
                 case .settings:
                     SettingsView(presentedInSheet: true).toolbar { ToolbarItem(placement: .cancellationAction) { Button("Done") { activeSheet = nil } } }
-                case .connect: ConnectAppView(autoScan: connectAutoScan)
+                case .connect: ConnectAppView(autoScan: connectAutoScan, manualEntry: manualEntry)
                 case .computer: ComputerKeySetupView()
                 case .enroll(let id): EnrollmentView(id: id).id(id)
                 case .webLogin(let id): WebLoginApprovalView(id: id).id(id)
@@ -196,7 +197,7 @@ struct RootView: View {
             activeSheet = .computer
         }
         .onReceive(NotificationCenter.default.publisher(for: .keyalaOpenKeys)) { note in store.pendingKeyProvider = note.object as? Provider; selection = 2 }
-        .onReceive(NotificationCenter.default.publisher(for: .keyalaConnectApp)) { note in connectAutoScan = note.object as? Bool ?? false; activeSheet = .connect }
+        .onReceive(NotificationCenter.default.publisher(for: .keyalaConnectApp)) { note in manualEntry = note.object as? String == "manual"; connectAutoScan = note.object as? Bool ?? false; activeSheet = .connect }
         .onReceive(NotificationCenter.default.publisher(for: .keyalaSwitchTab)) { note in
             if activeSheet == nil, let tab = note.object as? Int, (0...3).contains(tab) { selection = tab }
         }
@@ -208,7 +209,7 @@ struct RootView: View {
         if let id = store.pendingWebLoginID { activeSheet = .webLogin(id) }
         else if let id = store.pendingEnrollmentID { activeSheet = .enroll(id) }
         else if let code = store.pendingCouponCode { activeSheet = .coupon(code) }
-        else if store.pendingConnectCode != nil { connectAutoScan = false; activeSheet = .connect }
+        else if store.pendingConnectCode != nil { manualEntry = false; connectAutoScan = false; activeSheet = .connect }
     }
 
     @ToolbarContentBuilder private var actions: some ToolbarContent {

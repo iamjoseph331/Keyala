@@ -2,6 +2,8 @@ import Foundation
 
 @main enum R6PresentationChecks {
     static func main() throws {
+        precondition(UsageDisplayMode.money.title == "Cost (USD)")
+        precondition(UsageDisplayMode.usage.title == "Tokens used")
         var list = ProviderWatchlist()
         precondition(list.visible(keyVendors: []) == ["openai", "anthropic", "openrouter"])
         list.hide("anthropic", keyVendors: [])
@@ -72,7 +74,9 @@ import Foundation
         let caps = ["proxy", "key_check", "oauth"]
         precondition(KeySetupMethod.available(provider: .openRouter, capabilities: caps) == [.paste, .computer, .signIn])
         precondition(KeySetupMethod.available(provider: .openAI, capabilities: caps) == [.paste, .computer])
-        precondition(KeySetupMethod.available(provider: Provider(rawValue: "gemini"), capabilities: caps) == [.paste])
+        for id in ["gemini", "xai", "elevenlabs"] {
+            precondition(KeySetupMethod.available(provider: Provider(rawValue: id), capabilities: caps) == [.paste, .computer])
+        }
         precondition(KeySetupMethod.available(provider: Provider(rawValue: "elevenlabs"), capabilities: ["key_check", "usage_connection"]) == [.paste])
         precondition(KeySetupMethod.available(provider: .openRouter, capabilities: []) == [])
         precondition(SuccessNotice(message: "Saved").id != SuccessNotice(message: "Saved").id)
@@ -93,8 +97,6 @@ import Foundation
         precondition(MainTabSwipe.destination(from: 1, horizontal: -80, vertical: 0) == nil)
         precondition(MainTabSwipe.destination(from: 1, horizontal: -100, vertical: 100) == nil)
         precondition(MainTabSwipe.destination(from: -1, horizontal: -120, vertical: 0) == nil)
-        precondition(ComingSoonProvider.ids == ["gemini", "grok", "elevenlabs"])
-        precondition(!ComingSoonProvider.contains(.openAI))
         let removalKey = KeyRecord(id: "remove-key", provider: .openAI, label: "Fixture", lastFour: "fake")
         let removal = ProviderRemoval(provider: .openAI, keys: [removalKey], generation: 0)
         precondition(removal.confirms("OpenAI") && removal.confirms(" openai "))

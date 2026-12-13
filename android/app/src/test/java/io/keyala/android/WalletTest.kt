@@ -7,6 +7,20 @@ import java.time.LocalDate
 import java.util.Locale
 
 class WalletTest {
+    @Test fun keyChoicesFollowRegistryOrderAndRequireKeyCheck() {
+        val registry = wireJson.parseToJsonElement("""
+            [{"id":"elevenlabs","capabilities":["key_check"]},
+             {"id":"gemini","capabilities":["proxy","key_check"],"key_pattern_hint":"Gemini API key"},
+             {"id":"xai","capabilities":["proxy","key_check"]},
+             {"id":"other","capabilities":["proxy"]}]
+        """).objects()
+        val choices = keyProviders(registry)
+        assertEquals(listOf("elevenlabs", "gemini", "xai"), choices.map { it.text("id") })
+        assertEquals("AQ.Ab… or AIza…", choices[1].keyHint())
+        assertTrue(keyProviders(registry.takeLast(1)).isEmpty())
+        assertEquals(listOf("openai", "anthropic", "openrouter"), keyProviders(emptyList()).map { it.text("id") })
+    }
+
     @Test fun selectsOnlyActiveKeysForFrozenBillingVendor() {
         val direct = json("id" to "direct", "vendor" to "openai", "status" to "active")
         val routed = json("id" to "routed", "vendor" to "openrouter", "status" to "active")
