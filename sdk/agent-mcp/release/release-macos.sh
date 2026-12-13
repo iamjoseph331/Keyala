@@ -17,11 +17,14 @@ cd "$(dirname "$0")/.."
 IDENTIFIER=io.keyala.agent
 VERSION=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
 TARBALL=keyala-agent-$VERSION-macos-universal.tar.gz
+# macOS rust-objcopy needs the matching toolchain's libLLVM when stripping.
+rust_lib="$(rustc --print sysroot)/lib"
 DIST=dist
 rm -rf "$DIST" && mkdir -p "$DIST"
 
 for t in aarch64-apple-darwin x86_64-apple-darwin; do
-  cargo build --release --locked --target "$t"
+  DYLD_LIBRARY_PATH="$rust_lib${DYLD_LIBRARY_PATH:+:$DYLD_LIBRARY_PATH}" \
+    cargo build --release --locked --target "$t"
 done
 lipo -create -output "$DIST/keyala-agent" \
   target/aarch64-apple-darwin/release/keyala-agent target/x86_64-apple-darwin/release/keyala-agent
