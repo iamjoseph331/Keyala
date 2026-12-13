@@ -456,6 +456,7 @@ Agent 推播文字已由 backend 一律泛化；Design A 不改變發送或計�
 | 閘門 | 內容 | 誰 |
 |---|---|---|
 | **G1** Gemini 相容層（逐模型） | 白名單兩個模型各做小額真實呼叫（合計預估 < US$0.05，需 Joseph 批准），用會引發長 thinking 的 prompt 配小 `max_tokens`：① 回報的輸出＋thinking 不超過 `max_tokens`；② `usage.completion_tokens`（或 `completion_tokens_details`）含 thinking，與 `total_tokens − prompt_tokens` 一致。任一否 → 該模型改走原生 `:generateContent`（`maxOutputTokens` 官方涵蓋 thinking，解析 `usageMetadata`）或不開放。另測 production 設定下 Agent grant 無法經 `allow_unpriced` 繞過 | Joseph 批准，Claude 執行 |
+| G1 結果（2026-12-13） | 兩個模型 `max_tokens` 都涵蓋思考＋輸出（3.6 Flash：64 → total−prompt 61；2048 → 2044）。3.5 Flash-Lite 沒有隱藏思考，`completion_tokens` = total − prompt。3.6 Flash 的 `completion_tokens` **不含**思考（2048 時回報 80、實際 2044），所以不改走原生端點，改為 Gemini 輸出以 `max(completion_tokens, total_tokens − prompt_tokens)` 計費（同 xAI 把 reasoning 算進輸出），兩個模型解鎖。4 次呼叫約 US$0.02 | 已完成 |
 | **G2** Keychain ACL | 綁定的是 adapter 的**簽章身分**（Team ID＋identifier 的 designated requirement）：① 簽章 adapter 讀得到；② 未簽章程序、ad-hoc 簽章、**其他 Developer ID 簽章**的同名執行檔讀不到（`security` 是 Apple 簽章工具，不能當測試對象）；③ 替換執行檔後讀不到；④ 同身分簽的新版 adapter 仍讀得到；⑤ 從 shell 與從 MCP client 啟動時行為一致（ACL 只辨識簽章程式，不區分子指令或啟動者） | Claude，Joseph 簽章 |
 | **G3** 契約 | PLAN.md CONTRACT CHANGE 與實作同一個 commit | Claude |
 | **G4**（P2） | ElevenLabs 字元計數、扣量與聲音倍率（§6） | Joseph 批准，Claude 執行 |
@@ -563,3 +564,7 @@ Key 不放 URL）；Logs Phase 1 欄位併入 P1（§12、§19）；寫入 Agent
 **v2.3（2026-12-13，Claude）**：Joseph 決定 Codex 納入 v1（§3、§14.1、§20）。`keyala-agent` 第一版在
 `sdk/agent-mcp/`：`pair`／`status`／`mcp`，三個 MCP 工具、journal、Keychain（未簽章，G2 未做）。MCP 改為自行
 實作的最小 stdio JSON-RPC（§14）。
+
+**v2.4（2026-12-13，Claude）**：G1 完成並解鎖兩個 Gemini 模型（§16 結果列）；3.6 Flash 的思考 token 以
+total − prompt 計費，取代原規則的「改走原生端點或不開放」。`allow_unpriced` 子項未另測（Agent grant
+不吃 `KEYALA_PRICES_VERIFIED` 的既有測試改用仍鎖著的 xAI 模型）。

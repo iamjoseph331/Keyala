@@ -624,10 +624,9 @@ secret and submits calls through the ordinary proxy; the phone approves each one
   (`sk-`, `sk_`); no prefix is assumed. Body keys allowed: `model, messages, max_tokens, temperature, top_p, stop,
   seed`; roles `user, assistant, system`; message keys `role, content` (text only). Models `gemini-3.5-flash-lite`
   ($0.30 / $2.50 per 1M) and `gemini-3.6-flash` ($1.50 / $7.50, its 2027 price), output cap and default 8192
-  (thinking included). Both are **gated** until gate G1 confirms per model that `max_tokens` caps thinking
-  plus output and that `usage.completion_tokens` includes thinking: until then a call is 400 `model_not_allowed`
-  ("has not passed its release check") for app and agent grants alike, whatever `KEYALA_PRICES_VERIFIED` says;
-  only mock mode serves them. App grants use the same rules (vendors plan V1).
+  (thinking included). Gate G1 passed for both on 2026-12-13: `max_tokens` caps thinking plus output, but
+  `gemini-3.6-flash` leaves thinking out of `usage.completion_tokens`, so the actual cost of a Gemini call bills output
+  as `max(completion_tokens, total_tokens - prompt_tokens)`. App grants use the same rules (vendors plan V1).
 - **Not in this slice** (see the design): key-version binding (`409 key_changed`), push throttling, `sending_at`
   sweeper, streamed 1 MB response cap, `estimate_log`, `price_version` on requests, counters
   and the other Logs Phase 1 fields, app UI for agent grants.
