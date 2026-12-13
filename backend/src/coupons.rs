@@ -385,6 +385,28 @@ async fn ledger(
 
 // ---------- spending: hold, settle, release ----------
 
+/// The batch of a coupon `user` already holds for `app`/`vendor` that can still fund calls (soonest to expire first).
+/// A connect without a coupon code uses it, so an app never has to know whether its users pay or a coupon does.
+pub(crate) async fn held_batch(
+    s: &AppState,
+    user: &str,
+    app: &str,
+    vendor: &str,
+) -> R<Option<String>> {
+    Ok(sqlx::query_scalar(
+        "SELECT c.batch_id FROM coupons c JOIN coupon_batches b ON b.id=c.batch_id JOIN apps a ON a.id=b.app_id \
+         WHERE c.user_id=?1 AND b.app_id=?2 AND b.vendor=?3 AND c.closed_at IS NULL AND c.expires_at>?4 AND c.remaining_micro>0 \
+         AND b.revoked_at IS NULL AND b.stopped_at IS NULL AND a.deleted_at IS NULL \
+         AND b.funding=(SELECT u.transport FROM users u WHERE u.id=?1) ORDER BY c.expires_at, c.id LIMIT 1",
+    )
+    .bind(user)
+    .bind(app)
+    .bind(vendor)
+    .bind(now())
+    .fetch_optional(&s.db)
+    .await?)
+}
+
 /// Can `coupon_id` fund a call (or, with `model: None`, a connect) of `user` on `app`/`vendor` right now? The coupon
 /// must be the user's, bound to this app and vendor (anything else is "not found": no information about other
 /// people's coupons), usable, cover the model and the estimate. Nothing is reserved here.

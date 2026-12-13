@@ -3020,3 +3020,79 @@ async fn coupons_stay_on_the_original_providers() {
         assert_eq!(s, 400, "{vendor}");
     }
 }
+
+#[tokio::test]
+async fn a_claimed_coupon_funds_a_plain_connect_unless_a_key_is_named() {
+    let e = env().await;
+    let b = e.create_batch(1.0, 3.0).await;
+    let u = sess(&e.c, &e.base, "plain@x.co").await;
+    let plain = || async {
+        let (s, c) = jv(e
+            .c
+            .post(format!("{}/v1/connect", e.base))
+            .bearer_auth(&e.app_secret)
+            .json(&json!({"vendor": "openai"}))
+            .send()
+            .await
+            .unwrap())
+        .await;
+        assert_eq!(s, 200, "{c}");
+        c["connect_code"].as_str().unwrap().to_string()
+    };
+    // before claiming: an ordinary connect, and no key means no grant
+    let cc = plain().await;
+    let (_, p) = e.get(&u, &format!("/v1/me/connect/{cc}")).await;
+    assert_eq!(p["coupon"], Value::Null);
+    let (s, v) = e
+        .post(
+            &u,
+            &format!("/v1/me/connect/{cc}/approve"),
+            json!({"policy": {"mode": "ask"}}),
+        )
+        .await;
+    assert_eq!((s, v["error"]["type"].clone()), (409, json!("no_key")));
+    // after claiming on the phone, the same app code (no coupon_code) is funded by the coupon
+    let (s, c) = e.claim(&u, b["coupon_code"].as_str().unwrap()).await;
+    assert_eq!(s, 200, "{c}");
+    let cc = plain().await;
+    let (_, p) = e.get(&u, &format!("/v1/me/connect/{cc}")).await;
+    assert_eq!(p["coupon"]["batch_id"], b["id"]);
+    assert_eq!(p["requires_ask"], true);
+    assert_eq!(p["keys"], json!([]));
+    let (s, g) = e
+        .post(
+            &u,
+            &format!("/v1/me/connect/{cc}/approve"),
+            json!({"policy": {"mode": "ask"}}),
+        )
+        .await;
+    assert_eq!(s, 200, "{g}");
+    assert_eq!(g["coupon"]["id"], c["id"]);
+    assert_eq!(g["key_id"], Value::Null);
+    // naming one of the user's keys opts out of the coupon
+    let (s, k) = e
+        .post(
+            &u,
+            "/v1/me/keys",
+            json!({"vendor": "openai", "name": "own", "api_key": "sk-test-OWNKEY0000"}),
+        )
+        .await;
+    assert_eq!(s, 201, "{k}");
+    let cc = plain().await;
+    let (s, g) = e
+        .post(
+            &u,
+            &format!("/v1/me/connect/{cc}/approve"),
+            json!({"policy": {"mode": "ask"}, "key_id": k["id"]}),
+        )
+        .await;
+    assert_eq!(s, 200, "{g}");
+    assert_eq!(g["coupon"], Value::Null);
+    assert_eq!(g["key_id"], k["id"]);
+    // a used-up or expired coupon is no longer picked up
+    e.expire_coupon(c["id"].as_str().unwrap()).await;
+    let cc = plain().await;
+    let (_, p) = e.get(&u, &format!("/v1/me/connect/{cc}")).await;
+    assert_eq!(p["coupon"], Value::Null);
+    e.invariant(b["id"].as_str().unwrap()).await;
+}

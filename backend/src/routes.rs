@@ -777,7 +777,8 @@ pub async fn preview_connect(
 ) -> R<Json<Value>> {
     let u = auth_session(&s, &h).await?;
     let c = pending_connect(&s, &u, &code).await?;
-    let sponsored = c.coupon_batch_id.is_some();
+    let batch = coupon_batch(&s, &u, &c, None).await?;
+    let sponsored = batch.is_some();
     let agent = c.kind == "agent";
     // agent grants are never routed through OpenRouter: the phone approves calls to the provider the agent named
     let billing = if sponsored || agent {
@@ -785,7 +786,7 @@ pub async fn preview_connect(
     } else {
         billing_for(&s, &u, &c.vendor).await?
     };
-    let coupon = match &c.coupon_batch_id {
+    let coupon = match &batch {
         Some(b) => crate::coupons::preview_for(&s, &u, b).await?,
         None => Value::Null,
     };
@@ -841,7 +842,7 @@ pub async fn approve_connect(
     } else {
         p
     };
-    let sponsored = c.coupon_batch_id.clone();
+    let sponsored = coupon_batch(&s, &u, &c, b.key_id.as_deref()).await?;
     if sponsored.is_some() && p.mode != "ask" {
         return Err(sponsored_ask_only());
     }
@@ -931,6 +932,21 @@ pub async fn approve_connect(
     let g = grant_for_user(&s, &u, &gid).await?;
     emit(&s, &u, "grant.updated", &g.json());
     Ok(Json(g.json()))
+}
+
+/// The coupon batch funding this connect: the code the app sent, otherwise a coupon this user already holds for
+/// this app and vendor (apps need not know about coupons). Agents never use coupons, and naming a key at approval
+/// opts out of the held coupon.
+async fn coupon_batch(
+    s: &AppState,
+    user: &str,
+    c: &ConnectRow,
+    key_id: Option<&str>,
+) -> R<Option<String>> {
+    if c.coupon_batch_id.is_some() || c.kind != "app" || key_id.is_some() {
+        return Ok(c.coupon_batch_id.clone());
+    }
+    crate::coupons::held_batch(s, user, &c.app_id, &c.vendor).await
 }
 
 /// The key a new grant uses. Given: must be the user's active key of this billing vendor. Absent: the only active
