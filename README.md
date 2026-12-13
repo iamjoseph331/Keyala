@@ -123,18 +123,47 @@ and the [API contract](docs/PLAN.md).
 
 ## 🤖 For coding agents (preview)
 
-Claude Code and Codex can call Gemini, OpenAI, OpenRouter or xAI with your key through
-[`keyala-agent`](sdk/agent-mcp/), a local MCP server. The agent never sees the key, and every call
-waits for your Allow on the phone.
+Claude Code and Codex can call Gemini through [`keyala-agent`](sdk/agent-mcp/), a local MCP
+server. Your API key stays in Keyala. You review each call on your phone by default.
+This preview requires the **staging** app. Production access is disabled.
+
+**1. Install on macOS** (Apple silicon or Intel). The binary is signed and notarized.
+The trust command applies only to this formula.
 
 ```sh
-keyala-agent pair --vendor gemini --server https://staging.keyala.io   # you, in your terminal
-claude mcp add keyala -- keyala-agent mcp
-codex mcp add keyala -- keyala-agent mcp
+brew tap iamjoseph331/keyala
+brew trust --formula iamjoseph331/keyala/keyala-agent
+brew install keyala-agent
 ```
 
-Staging only while it is being dogfooded; the binary is not signed yet. Design:
-[docs/keyala-for-agents.md](docs/keyala-for-agents.md) (繁體中文).
+**2. Pair in your own terminal.**
+
+```sh
+keyala-agent pair --vendor gemini --server https://staging.keyala.io
+```
+
+Enter the code in Keyala within 10 minutes, choose your Gemini key and approve.
+Check the account and key in your terminal, then press Enter. Pair again after 24 hours.
+
+**3. Connect your client.** Skip the plugin if you already registered Keyala with `mcp add`.
+
+Claude Code
+
+```sh
+claude plugin marketplace add 'iamjoseph331/Keyala#keyala-agent-v0.1.0' --sparse .claude-plugin sdk/agent-mcp/plugin
+claude plugin install keyala@keyala
+```
+
+Codex
+
+```sh
+codex plugin marketplace add iamjoseph331/Keyala --ref keyala-agent-v0.1.0 --sparse .claude-plugin --sparse sdk/agent-mcp/plugin
+codex plugin add keyala@keyala
+```
+
+For a direct MCP connection instead, run `claude mcp add keyala -- keyala-agent mcp`
+or `codex mcp add keyala -- keyala-agent mcp`. See the [agent guide](site/agents/keyala-for-agents.md)
+for request tracking and [the design](docs/keyala-for-agents.md) for details (繁體中文).
 
 ## 📱 For users
 
