@@ -682,7 +682,7 @@ pub async fn apps_delete(
         return Err(not_found("app"));
     }
     let gids: Vec<String> = sqlx::query_scalar(
-        "UPDATE grants SET revoked_at=? WHERE app_id=? AND revoked_at IS NULL RETURNING id",
+        "UPDATE grants SET revoked_at=?, revoked_source='app_deleted' WHERE app_id=? AND revoked_at IS NULL RETURNING id",
     )
     .bind(now())
     .bind(&id)
@@ -694,7 +694,7 @@ pub async fn apps_delete(
     .bind(&id)
     .fetch_all(&mut *tx)
     .await?;
-    let denied = crate::ops::deny_unsent(&mut tx, ids).await?;
+    let denied = crate::ops::deny_unsent(&mut tx, ids, "app_deleted", None).await?;
     sqlx::query("UPDATE connect_codes SET status='denied' WHERE app_id=? AND status='pending'")
         .bind(&id)
         .execute(&mut *tx)

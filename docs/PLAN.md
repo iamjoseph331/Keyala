@@ -67,7 +67,9 @@ Developer DX goal: **change one line — the base URL** — and use the official
 - Budget/count consumption is an **atomic reservation** in one SQL transaction before sending;
   settled to actual cost from vendor `usage` afterwards (refund the difference).
 - Each request executes **at most once** (status transition `approved → sending` guarded in SQL).
-  Timeout/network error after send → status `uncertain`, reserved amount kept, **never retried**.
+  Timeout/network error after send → status `uncertain`, reserved amount kept, **never retried**. A request still
+  `sending` 10 minutes after `sending_at` (a write failed after the claim) is swept to `uncertain` (`stuck`); the
+  result write is conditional on `status='sending'`, so a late finish never settles a swept request a second time.
 - Provider URLs are fixed constants; nothing from the request picks the upstream host.
 - A grant is bound to exactly one user + app + vendor and a fixed funding source at connection approval:
   the user's key for BYOK, or its Coupon batch's dedicated key for sponsored calls. The caller cannot
@@ -89,13 +91,24 @@ Grant    { "id", "app": App, "vendor": "openai"|"anthropic"|"openrouter"|"gemini
            "created_at", "last_used_at", "spent_usd", "request_count",
            "key_id": null|"key_…", "key": KeyLabel|null,   // key_id null only for coupon grants
            "kind": "app"|"agent",                          // agent = a local agent paired with POST /v1/agent/connect
-           "client_label": null|string }                   // what the agent said it is (self-reported, never verified)
+           "client_label": null|string,                    // what the agent said it is (self-reported, never verified)
+           "created_audit_id": null|"aud_…",               // audit id of the session that approved the connect (null before migration 0029)
+           "revoked_at": null, "revoked_source": null|"app"|"web"|"stop_all"|"app_deleted", "revoked_audit_id": null|"aud_…",
+           "blocked_30d": { "since", "total": 0, "by_reason": {"<error type>": n} } }  // GET /v1/me/grants only, see § Records
 Request  { "id", "grant_id", "app": App, "vendor", "model", "endpoint",
            "status": "pending"|"approved"|"sending"|"denied"|"expired"|"completed"|"failed"|"uncertain",
            "estimated_usd", "actual_usd", "created_at", "decided_at", "completed_at",
            "key_id": null|"key_…", "key_version": null|1, "key": KeyLabel|null,  // frozen at dispatch (approved -> sending); null before, for coupon calls and for calls older than KEYALA-28
            "input_tokens": null|int, "output_tokens": null|int,
            "grant_kind": "app"|"agent", "client_label": null|"…",  // from the request's grant; label = agent's self-description
+           "decided_source": null|"app"|"policy"|"expiry"|"grant_revoked"|"stop_all"|"app_deleted"|"claim_refused"|"coupon_revoked"|"coupon_closed",
+           "decided_audit_id": null|"aud_…",   // the deciding session's audit id (app, grant_revoked, stop_all)
+           "sending_at": null|rfc3339,         // when the send was claimed
+           "outcome_reason": null|"completed"|"usage_missing"|"upstream_error"|"upstream_unreachable"|"no_key"|"uncertain",
+           "upstream_status": null|int, "upstream_request_id": null|"…",  // provider's id only when it is 8-64 of [A-Za-z0-9_-]
+           "uncertain_reason": null|"startup_recovery"|"timeout"|"network"|"response_cut"|"stuck", "uncertain_at": null|rfc3339,
+           "review": null|{ "verdict": "executed"|"not_executed"|"still_unknown", "reviewed_at" },  // operator review of an uncertain call
+           "price_version": null|"…",          // price table version of the estimate; null before migration 0029
            "purged": false,             // true = payload/response removed by the 30-day retention
            "payload": {...},            // full request body (detail view only; null when purged)
            "response": {...} }          // full vendor response (detail view only; null when purged)
@@ -127,6 +140,9 @@ KeyLabel { "id", "name", "vendor", "last4", "removed": bool }   // survives remo
   the wrapped data key is in them too and the master key opens it. The newest `KEYALA_BACKUP_KEEP` files are kept
   (one per `KEYALA_BACKUP_INTERVAL_SECS`, so about that many days while the server runs); older files are removed
   only after the next backup succeeds, so outages or skipped backups keep them longer.
+- Records (migration 0029, all metadata, see § Records): decision evidence and execution outcome on `requests`,
+  grant origin on `grants`, `sessions.audit_id`; `counters` (30 days); `estimate_log` (13 months, no user, grant or
+  request id). Account deletion and the restore-time replay remove `counters` rows of the account.
 - Logs (stdout, kept by the host): one `event=http` line per request with a server-generated id (also returned
   as `X-Request-Id`), a known method, the route template (never the path or query), status, error type and
   milliseconds; `/healthz` is not logged. Provider, push and database errors are logged as bounded reason codes,
@@ -233,7 +249,7 @@ Foreign, unknown or removed ids are 404 `not_found` for every `/v1/me/keys/{id}�
 | POST | `/v1/me/connect/{code}/deny` | |
 
 Code lookups (`GET`, `approve`, `deny` above): 10 unknown codes per account per 10 minutes, then 429 `rate_limited` for every code, the right one included, until the window passes.
-| GET | `/v1/me/grants` | `[Grant]` |
+| GET | `/v1/me/grants` | `[Grant]`, each with `blocked_30d` (§ Records) |
 | PATCH | `/v1/me/grants/{id}` | `{policy}` → `Grant`. Agent grant: `ask`, `count` or `budget` (400 `trust_not_allowed`); its `expires_at` is kept, whatever the body says |
 | DELETE | `/v1/me/grants/{id}` | revoke |
 | GET | `/v1/me/requests?status=&limit=&before_id=` | `[Request]` without payload/response; newest first by created_at DESC,id DESC. Optional before_id is an exclusive cursor scoped to this user (foreign/missing ID: 404). |
@@ -437,6 +453,34 @@ storage:{db_bytes,wal_bytes,free_bytes,min_free_mb,backups,backup_bytes}, servic
 `metrics_daily`: one row of totals per finished UTC day (users, new_users, active_users, requests, completed, denied,
 expired, failed, uncertain, db_bytes), written by the sweeper soon after 00:00 UTC, numbers only, kept indefinitely.
 `GET /v1/status` (public) -> `{ok, paused, db, version}`, HTTP 503 when the database does not answer. `KEYALA_BACKUP_DIR` (+ `KEYALA_BACKUP_KEEP`, default 7; `KEYALA_BACKUP_INTERVAL_SECS`, default 86400) writes `VACUUM INTO` backups in-process, counted from the newest file. Each deletion appends `deleted <user_id> <time>` (no email) to `deleted-accounts.log` beside the database for restore replay. See docs/ops/.
+
+### Records (KEYALA-37 Phase 1, migration `0029_records.sql`)
+Metadata only, from fixed lists; nothing a caller wrote (model strings, labels beyond `client_label`, error text) is
+stored. Definitions: Notion "Keyala Logs 與紀錄設計" §6-7 and docs/keyala-for-agents.md §9, §12.
+- **Audit id.** Every session gets `audit_id` (`aud_…`, random, not a credential; existing sessions got one in the
+  migration). It is written with the decision (`decided_audit_id`) and on grants (`created_audit_id` at connect
+  approval, `revoked_audit_id`), and stays after sign-out. It shows which signed-in session acted, not who held the phone.
+- **Request fields** (Request JSON above): set in the same statement as the transition they describe. `decided_source`
+  `policy` = auto-approved by the stored policy; `claim_refused` = the send claim found the grant revoked or expired,
+  the coupon closed, or agents switched off. `price_version` is set at creation.
+- **Grant fields:** `revoked_source` is the revoking session's scope (`app`|`web`) for `DELETE /v1/me/grants/{id}`,
+  `stop_all`, or `app_deleted` (the developer deleted the app; no audit id).
+- **Counters** (`counters`, 30 days, hourly rows counted up): a proxy call refused before a request row exists
+  (`kind=rejected`, reason = the response's error type, server faults not counted) and push failures (`push_failed`,
+  `apns_*`/`fcm_*` reason codes, no user, device or token). Refusals before the grant token is verified have no user
+  or grant. `GET /v1/me/grants` adds `blocked_30d: {since, total, by_reason}` to every grant: refusals for that grant
+  since `since` = the latest of 30 days ago, the grant's `created_at` and when counting started (migration 0029). The
+  total is complete from `since`; an absent field (older servers) means unknown, never 0.
+- **Estimate log** (`estimate_log`, 13 months): one row per pricing refusal (`model_not_allowed`, `model_not_priced`,
+  `model_not_routable`, `cost_over_limit`, `cost_not_estimable`; `outcome=rejected`) and per finished token call
+  (`completed`, `unmetered` = no usage reported, `uncertain`), with token ceilings, estimate, reported usage and
+  `deviation_ppm`. `model` is a registry id or null, `endpoint` a Keyala route constant, time a UTC day. No user, grant
+  or request id. Text-to-speech calls are not logged here (priced from input, nothing to calibrate).
+- **Review of an uncertain call:** `POST /v1/ops/requests/{id}/review {verdict: executed|not_executed|still_unknown}`
+  (operators only, same 404 as an unknown route otherwise; 404 if the request is not `uncertain`) records the verdict,
+  the operator's user id (not returned to the user) and the time. The status stays `uncertain`; nothing is resent,
+  refunded or settled. A later review replaces an earlier one.
+- Dogfood queries: `docs/ops/records.sql`.
 
 ### ElevenLabs TTS (vendor `elevenlabs`, app and agent grants)
 Design: `docs/vendors-plan.md` §3 and `docs/keyala-for-agents.md` §6.

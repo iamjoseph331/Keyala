@@ -15,6 +15,7 @@ mod plaza;
 pub mod pricing;
 mod proxy;
 mod push;
+mod records;
 mod routes;
 mod statements;
 mod usage;
@@ -348,7 +349,7 @@ pub type AppState = Arc<Inner>;
 
 pub use coupons::{process_outbox, reconcile_hold, sweep_coupons, MailMock, SentMail};
 pub use ops::snapshot_metrics;
-pub use proxy::{purge_audio, purge_expired_content, send_request, RETENTION_DAYS};
+pub use proxy::{purge_audio, purge_expired_content, send_request, sweep_stuck, RETENTION_DAYS};
 pub use usage_connections::sweep as sweep_usage_snapshots;
 
 pub async fn build_app(cfg: Config) -> Result<Router, Box<dyn std::error::Error>> {
@@ -370,7 +371,8 @@ pub async fn build_state(cfg: Config) -> Result<AppState, Box<dyn std::error::Er
     // one transaction: every old (user, vendor) key becomes a keys row with its own id, or nothing changes
     keys::migrate_legacy_keys(&db, &cfg.master_key).await?;
     // a crash mid-send means we cannot know whether the vendor got it: never retry.
-    sqlx::query("UPDATE requests SET status='uncertain' WHERE status='sending'")
+    sqlx::query("UPDATE requests SET status='uncertain', outcome_reason='uncertain', uncertain_reason='startup_recovery', uncertain_at=? WHERE status='sending'")
+        .bind(now())
         .execute(&db)
         .await?;
     // a crash mid-exchange: OpenRouter codes are single use, so never retry; say so instead
@@ -546,6 +548,7 @@ pub fn router(state: AppState) -> Router {
             get(ops::operators).post(ops::add_operator),
         )
         .route("/v1/ops/operators/remove", post(ops::remove_operator))
+        .route("/v1/ops/requests/{id}/review", post(ops::review_request))
         .route("/v1/me/sessions/revoke-all", post(ops::revoke_sessions))
         .route("/v1/me/stop-all", post(ops::stop_all))
         .route("/v1/me/delete", post(ops::delete_account))
@@ -1033,9 +1036,18 @@ pub const ACT: Level = 1;
 pub const WEB_TTL_SECS: i64 = 12 * 3600;
 
 pub async fn auth_level(s: &AppState, h: &HeaderMap, level: Level) -> R<String> {
+    Ok(auth_audit(s, h, level).await?.0)
+}
+/// The session's user, its scope (`app` | `web`) and its audit id: a random, non-credential id written on the
+/// requests and grants this session decides, so the evidence outlives the session.
+pub async fn auth_audit(
+    s: &AppState,
+    h: &HeaderMap,
+    level: Level,
+) -> R<(String, String, Option<String>)> {
     let t = bearer(h, "keyala_sess_").ok_or_else(unauthorized)?;
-    let (uid, scope): (String, String) = sqlx::query_as(
-        "SELECT user_id, scope FROM sessions WHERE token_hash=? AND (expires_at IS NULL OR expires_at>?)",
+    let (uid, scope, audit): (String, String, Option<String>) = sqlx::query_as(
+        "SELECT user_id, scope, audit_id FROM sessions WHERE token_hash=? AND (expires_at IS NULL OR expires_at>?)",
     )
     .bind(hash_token(t))
     .bind(now())
@@ -1049,7 +1061,7 @@ pub async fn auth_level(s: &AppState, h: &HeaderMap, level: Level) -> R<String> 
             "this needs the Keyala app on your phone; a web session cannot do it",
         ));
     }
-    Ok(uid)
+    Ok((uid, scope, audit))
 }
 pub async fn auth_session(s: &AppState, h: &HeaderMap) -> R<String> {
     auth_level(s, h, ACT).await
@@ -1300,8 +1312,8 @@ macro_rules! key_label_sql {
     };
 }
 
-pub const GRANT_SELECT: &str = concat!("SELECT g.id, g.user_id, g.app_id, g.vendor, COALESCE(g.billing_vendor, g.vendor) AS billing_vendor, g.mode, g.remaining_count, g.remaining_micro, g.alert_micro, g.expires_at, g.created_at, g.last_used_at, g.spent_micro, g.request_count, g.coupon_id, g.key_id, g.kind, g.client_label, g.revoked_at, ", key_label_sql!("gk"), " AS key_json, a.name AS app_name, a.homepage AS app_homepage, a.icon_url AS app_icon_url, ", coupon_json_sql!(), " AS coupon_json FROM grants g JOIN apps a ON a.id=g.app_id LEFT JOIN keys gk ON gk.id=g.key_id LEFT JOIN coupons c ON c.id=g.coupon_id LEFT JOIN coupon_batches b ON b.id=c.batch_id");
-pub const REQUEST_SELECT: &str = concat!("SELECT r.id, r.grant_id, r.user_id, r.app_id, r.vendor, COALESCE(r.billing_vendor, r.vendor) AS billing_vendor, r.upstream_model, r.model, r.endpoint, r.status, r.estimated_micro, r.actual_micro, r.reserved_micro, r.reserved_count, r.policy_gen, r.payload, r.response, r.http_status, r.purged, r.created_at, r.decided_at, r.completed_at, r.coupon_id, r.key_id, r.key_version, r.input_tokens, r.output_tokens, r.unit, r.est_qty, r.actual_qty, r.qty_method, r.computed_micro, ", key_label_sql!("rk"), " AS key_json, a.name AS app_name, a.homepage AS app_homepage, a.icon_url AS app_icon_url, ", coupon_json_sql!(), " AS coupon_json, rg.kind AS grant_kind, rg.client_label AS client_label FROM requests r JOIN apps a ON a.id=r.app_id JOIN grants rg ON rg.id=r.grant_id LEFT JOIN keys rk ON rk.id=r.key_id LEFT JOIN coupons c ON c.id=r.coupon_id LEFT JOIN coupon_batches b ON b.id=c.batch_id");
+pub const GRANT_SELECT: &str = concat!("SELECT g.id, g.user_id, g.app_id, g.vendor, COALESCE(g.billing_vendor, g.vendor) AS billing_vendor, g.mode, g.remaining_count, g.remaining_micro, g.alert_micro, g.expires_at, g.created_at, g.last_used_at, g.spent_micro, g.request_count, g.coupon_id, g.key_id, g.kind, g.client_label, g.revoked_at, g.created_audit_id, g.revoked_source, g.revoked_audit_id, ", key_label_sql!("gk"), " AS key_json, a.name AS app_name, a.homepage AS app_homepage, a.icon_url AS app_icon_url, ", coupon_json_sql!(), " AS coupon_json FROM grants g JOIN apps a ON a.id=g.app_id LEFT JOIN keys gk ON gk.id=g.key_id LEFT JOIN coupons c ON c.id=g.coupon_id LEFT JOIN coupon_batches b ON b.id=c.batch_id");
+pub const REQUEST_SELECT: &str = concat!("SELECT r.id, r.grant_id, r.user_id, r.app_id, r.vendor, COALESCE(r.billing_vendor, r.vendor) AS billing_vendor, r.upstream_model, r.model, r.endpoint, r.status, r.estimated_micro, r.actual_micro, r.reserved_micro, r.reserved_count, r.policy_gen, r.payload, r.response, r.http_status, r.purged, r.created_at, r.decided_at, r.completed_at, r.coupon_id, r.key_id, r.key_version, r.input_tokens, r.output_tokens, r.unit, r.est_qty, r.actual_qty, r.qty_method, r.computed_micro, r.decided_source, r.decided_audit_id, r.sending_at, r.outcome_reason, r.upstream_status, r.upstream_request_id, r.uncertain_reason, r.uncertain_at, r.review_verdict, r.reviewed_at, r.price_version, ", key_label_sql!("rk"), " AS key_json, a.name AS app_name, a.homepage AS app_homepage, a.icon_url AS app_icon_url, ", coupon_json_sql!(), " AS coupon_json, rg.kind AS grant_kind, rg.client_label AS client_label FROM requests r JOIN apps a ON a.id=r.app_id JOIN grants rg ON rg.id=r.grant_id LEFT JOIN keys rk ON rk.id=r.key_id LEFT JOIN coupons c ON c.id=r.coupon_id LEFT JOIN coupon_batches b ON b.id=c.batch_id");
 
 pub fn app_json(id: &str, name: &str, homepage: &Option<String>, icon: &Option<String>) -> Value {
     json!({"id": id, "name": name, "homepage": homepage, "icon_url": icon})
@@ -1332,6 +1344,9 @@ pub struct GrantRow {
     /// what the agent said it is when pairing; never verified
     pub client_label: Option<String>,
     pub revoked_at: Option<String>,
+    created_audit_id: Option<String>,
+    revoked_source: Option<String>,
+    revoked_audit_id: Option<String>,
     key_json: Option<String>,
     app_name: String,
     app_homepage: Option<String>,
@@ -1358,7 +1373,9 @@ impl GrantRow {
                "spent_usd": usd(self.spent_micro), "request_count": self.request_count,
                "coupon": coupon_value(&self.coupon_json),
                "key_id": self.key_id, "key": coupon_value(&self.key_json),
-               "kind": self.kind, "client_label": self.client_label})
+               "kind": self.kind, "client_label": self.client_label,
+               "created_audit_id": self.created_audit_id, "revoked_at": self.revoked_at,
+               "revoked_source": self.revoked_source, "revoked_audit_id": self.revoked_audit_id})
     }
 }
 
@@ -1400,6 +1417,17 @@ pub struct RequestRow {
     qty_method: Option<String>,
     /// price computed from the input (TTS), never presented as reported usage
     computed_micro: Option<i64>,
+    decided_source: Option<String>,
+    decided_audit_id: Option<String>,
+    sending_at: Option<String>,
+    outcome_reason: Option<String>,
+    upstream_status: Option<i64>,
+    upstream_request_id: Option<String>,
+    uncertain_reason: Option<String>,
+    uncertain_at: Option<String>,
+    review_verdict: Option<String>,
+    reviewed_at: Option<String>,
+    pub price_version: Option<String>,
     key_json: Option<String>,
     app_name: String,
     app_homepage: Option<String>,
@@ -1425,7 +1453,13 @@ impl RequestRow {
             "input_tokens": self.input_tokens, "output_tokens": self.output_tokens,
             "unit": self.unit, "est_qty": self.est_qty, "actual_qty": self.actual_qty, "qty_method": self.qty_method,
             "computed_usd": self.computed_micro.map(usd),
-            "grant_kind": self.grant_kind, "client_label": self.client_label});
+            "grant_kind": self.grant_kind, "client_label": self.client_label,
+            "decided_source": self.decided_source, "decided_audit_id": self.decided_audit_id,
+            "sending_at": self.sending_at, "outcome_reason": self.outcome_reason,
+            "upstream_status": self.upstream_status, "upstream_request_id": self.upstream_request_id,
+            "uncertain_reason": self.uncertain_reason, "uncertain_at": self.uncertain_at,
+            "review": self.review_verdict.as_ref().map(|v| json!({"verdict": v, "reviewed_at": self.reviewed_at})),
+            "price_version": self.price_version});
         if detail && self.purged != 0 {
             // content removed by the retention sweep; only metadata is left
             v["payload"] = Value::Null;

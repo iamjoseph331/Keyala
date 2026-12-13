@@ -489,13 +489,14 @@ pub(crate) async fn session_for(
     let tok = new_token("keyala_sess_");
     let exp = web.then(|| after(WEB_TTL_SECS));
     sqlx::query(
-        "INSERT INTO sessions (token_hash,user_id,created_at,scope,expires_at) VALUES (?,?,?,?,?)",
+        "INSERT INTO sessions (token_hash,user_id,created_at,scope,expires_at,audit_id) VALUES (?,?,?,?,?,?)",
     )
     .bind(hash_token(&tok))
     .bind(uid)
     .bind(now())
     .bind(if web { "web" } else { "app" })
     .bind(&exp)
+    .bind(new_id("aud"))
     .execute(&s.db)
     .await?;
     let mut v = json!({"session_token": tok, "user": {"id": uid, "email": email, "auth_provider": provider}});
@@ -825,7 +826,7 @@ pub async fn approve_connect(
     Path(code): Path<String>,
     J(b): J<ApproveConnect>,
 ) -> R<Json<Value>> {
-    let u = auth_session(&s, &h).await?;
+    let (u, _, audit) = auth_audit(&s, &h, ACT).await?;
     let c = pending_connect(&s, &u, &code).await?;
     let agent = c.kind == "agent";
     let p = match b.policy {
@@ -921,7 +922,7 @@ pub async fn approve_connect(
             return Err(not_found("key"));
         }
     }
-    sqlx::query("INSERT INTO grants (id,user_id,app_id,vendor,mode,created_at,country,billing_vendor,coupon_id,key_id,kind,client_label) VALUES (?,?,?,?,'ask',?,?,?,?,?,?,?)").bind(&gid).bind(&u).bind(&c.app_id).bind(&c.vendor).bind(now()).bind(country(&s, &h)).bind(frozen).bind(&coupon_id).bind(&key_id).bind(&c.kind).bind(&c.client_label).execute(&mut *tx).await?;
+    sqlx::query("INSERT INTO grants (id,user_id,app_id,vendor,mode,created_at,country,billing_vendor,coupon_id,key_id,kind,client_label,created_audit_id) VALUES (?,?,?,?,'ask',?,?,?,?,?,?,?,?)").bind(&gid).bind(&u).bind(&c.app_id).bind(&c.vendor).bind(now()).bind(country(&s, &h)).bind(frozen).bind(&coupon_id).bind(&key_id).bind(&c.kind).bind(&c.client_label).bind(&audit).execute(&mut *tx).await?;
     set_policy(&mut tx, &gid, &p).await?;
     tx.commit().await?;
     if coupon_id.is_some() {
@@ -1230,10 +1231,35 @@ pub async fn list_grants(State(s): State<AppState>, h: HeaderMap) -> R<Json<Valu
     let rows: Vec<GrantRow> = sqlx::query_as(&format!(
         "{GRANT_SELECT} WHERE g.user_id=? AND g.revoked_at IS NULL ORDER BY g.created_at DESC"
     ))
-    .bind(u)
+    .bind(&u)
     .fetch_all(&s.db)
     .await?;
-    Ok(Json(rows.iter().map(GrantRow::json).collect()))
+    // refusals counted per grant (records.rs). Coverage starts when counting started (migration 0029) and reaches
+    // back at most 30 days, never before the grant existed: `since` says from when the total is complete.
+    let started: Option<String> =
+        sqlx::query_scalar("SELECT strftime('%Y-%m-%dT%H:%M:%fZ', installed_on) FROM _sqlx_migrations WHERE version=29")
+            .fetch_optional(&s.db)
+            .await?;
+    let window = after(-crate::records::COUNTER_DAYS * 86_400);
+    let mut blocked = crate::records::blocked_30d(&s, &u).await?;
+    Ok(Json(
+        rows.iter()
+            .map(|g| {
+                let mut v = g.json();
+                let since = [
+                    Some(window.clone()),
+                    started.clone(),
+                    v["created_at"].as_str().map(String::from),
+                ]
+                .into_iter()
+                .flatten()
+                .max();
+                let (total, by_reason) = blocked.remove(&g.id).unwrap_or_default();
+                v["blocked_30d"] = json!({"since": since, "total": total, "by_reason": by_reason});
+                v
+            })
+            .collect(),
+    ))
 }
 
 #[derive(Deserialize)]
@@ -1267,12 +1293,14 @@ pub async fn revoke_grant(
     h: HeaderMap,
     Path(id): Path<String>,
 ) -> R<StatusCode> {
-    let u = auth_level(&s, &h, READ).await?;
+    let (u, scope, audit) = auth_audit(&s, &h, READ).await?;
     let mut tx = s.db.begin().await?;
     let r = sqlx::query(
-        "UPDATE grants SET revoked_at=? WHERE id=? AND user_id=? AND revoked_at IS NULL",
+        "UPDATE grants SET revoked_at=?, revoked_source=?, revoked_audit_id=? WHERE id=? AND user_id=? AND revoked_at IS NULL",
     )
     .bind(now())
+    .bind(&scope)
+    .bind(&audit)
     .bind(&id)
     .bind(&u)
     .execute(&mut *tx)
@@ -1281,9 +1309,10 @@ pub async fn revoke_grant(
         return Err(not_found("grant"));
     }
     sqlx::query(
-        "UPDATE requests SET status='denied', decided_at=? WHERE grant_id=? AND status='pending'",
+        "UPDATE requests SET status='denied', decided_at=?, decided_source='grant_revoked', decided_audit_id=? WHERE grant_id=? AND status='pending'",
     )
     .bind(now())
+    .bind(&audit)
     .bind(&id)
     .execute(&mut *tx)
     .await?;
