@@ -593,7 +593,7 @@ CONTRACT CHANGE (additive). An ordinary stored key can be opted in to show what 
 - **Tests.** `backend/tests/flow.rs` (KEYALA-42 block) with `KEYALA_VENDOR_MOCK=1` canned answers selected by markers in the fake key; no external call.
 
 ### Keyala For Agents (thin slice, migration `0023_agent.sql`)
-CONTRACT CHANGE (additive). A local agent (Claude Code through the `keyala-agent` MCP server) pairs without an app
+CONTRACT CHANGE (additive). A local agent (Claude Code or Codex through the `keyala-agent` MCP server in `sdk/agent-mcp/`) pairs without an app
 secret and submits calls through the ordinary proxy; the phone approves each one. Design and the parts not built yet:
 `docs/keyala-for-agents.md`.
 - **Switch.** `KEYALA_AGENTS=1` turns this on; unset = off. Off: `/v1/agent/*` is
