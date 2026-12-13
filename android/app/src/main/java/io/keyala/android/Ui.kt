@@ -402,7 +402,7 @@ import androidx.compose.ui.semantics.contentDescription
             }
     }
 }
-@Composable private fun ReviewCountdown(vm: KeyalaViewModel, request: JsonObject, revision: Int): Int {
+@Composable private fun reviewCountdown(vm: KeyalaViewModel, request: JsonObject, revision: Int): Int {
     val approved by vm.approvedHere.collectAsStateWithLifecycle()
     val owner = LocalLifecycleOwner.current
     val manager = LocalContext.current.getSystemService(android.view.accessibility.AccessibilityManager::class.java)
@@ -449,7 +449,7 @@ private fun Modifier.observeReview(seconds: Int, stay: () -> Unit): Modifier =
 @Composable private fun RequestDialog(vm: KeyalaViewModel, request: JsonObject, revision: Int, verify: suspend () -> Boolean) {
     val ready by vm.connected.collectAsStateWithLifecycle()
     val busy by vm.busy.collectAsStateWithLifecycle()
-    val seconds = ReviewCountdown(vm, request, revision)
+    val seconds = reviewCountdown(vm, request, revision)
     val stay = { vm.approvedHere.value = false }
     if (request.isAgentRequest()) {
         AgentRequestReview(vm, request, revision, verify, ready, busy, seconds, stay)

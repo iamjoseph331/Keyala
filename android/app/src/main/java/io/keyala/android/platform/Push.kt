@@ -66,12 +66,13 @@ suspend fun clearPush(context: Context) {
 }
 // Launchers that support numbers sum active notification counts. Keep one
 // alert per request, and include pending items that arrived without an alert.
-internal fun Context.syncRequestBadges(unread: Set<String>) {
+internal fun Context.syncRequestBadges(unread: Set<String>, startedAt: Long) {
     if (!inboxPrefs().getBoolean("push", false) || !canNotify()) return
     val manager = getSystemService(NotificationManager::class.java)
     val active = manager.activeNotifications.filter { it.tag?.startsWith("req_") == true }
     val visible = active.filter { it.tag in unread }
-    active.filterNot { it.tag in unread }.forEach { manager.cancel(it.tag, it.id) }
+    // A push arriving during this refresh can be newer than the pending list.
+    active.filter { it.postTime < startedAt && it.tag !in unread }.forEach { manager.cancel(it.tag, it.id) }
     visible.forEachIndexed { index, alert ->
         val count = if (index == 0) unread.size - visible.size + 1 else 1
         if (alert.notification.number != count) {

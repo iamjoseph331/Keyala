@@ -4,6 +4,7 @@ import android.app.Application
 import android.os.SystemClock
 import java.time.Instant
 import java.io.IOException
+import androidx.core.content.edit
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import io.keyala.android.platform.SessionVault
@@ -39,7 +40,7 @@ class KeyalaViewModel(application: Application) : AndroidViewModel(application) 
 
     fun markOpened(id: String) {
         opened = opened + id
-        inbox.edit().putStringSet("opened", opened).apply()
+        inbox.edit { putStringSet("opened", opened) }
         if (pushEnabled.value) getApplication<Application>().getSystemService(android.app.NotificationManager::class.java).cancel(id, id.hashCode())
         updateUnread()
     }
@@ -129,7 +130,7 @@ class KeyalaViewModel(application: Application) : AndroidViewModel(application) 
         generation++; jobs.cancel(); jobs = SupervisorJob(); live = null; refreshing = false
         clearStatementCache(getApplication())
         opened = emptySet()
-        inbox.edit().remove("opened").apply()
+        inbox.edit { remove("opened") }
         unread.value = 0
         approvedHere.value = false
         recentActivity.value = null
@@ -180,6 +181,7 @@ class KeyalaViewModel(application: Application) : AndroidViewModel(application) 
         if (session.value == null || refreshing) return
         refreshing = true
         val revisionAtStart = decisionRevision
+        val startedAt = System.currentTimeMillis()
         val epoch = generation
         launch {
             try {
@@ -210,8 +212,8 @@ class KeyalaViewModel(application: Application) : AndroidViewModel(application) 
                     val pendingItems = results[0]
                     val ids = pendingItems.map { it.text("id") }.toSet()
                     opened = opened.intersect(ids + listOfNotNull(detail.value?.text("id")))
-                    inbox.edit().putStringSet("opened", opened).apply()
-                    if (pushEnabled.value) getApplication<Application>().syncRequestBadges(ids - opened)
+                    inbox.edit { putStringSet("opened", opened) }
+                    if (pushEnabled.value) getApplication<Application>().syncRequestBadges(ids - opened, startedAt)
                     requests.value = pendingItems
                     updateUnread()
                     history.value = (results[1] + history.value).distinctBy { it.text("id") }; grants.value = results[2]; keys.value = results[3]; passkeys.value = results[4]; me.value = user; preferences.value = preference
@@ -471,7 +473,10 @@ class KeyalaViewModel(application: Application) : AndroidViewModel(application) 
         val allowed = enabled && getApplication<Application>().canNotify()
         pushEnabled.value = allowed
         pushDenied.value = enabled && !allowed
-        inbox.edit().putBoolean("push", allowed).putBoolean("denied", pushDenied.value).apply()
+        inbox.edit {
+            putBoolean("push", allowed)
+            putBoolean("denied", pushDenied.value)
+        }
         if (allowed) registerPush()
         else pushCleanup = viewModelScope.launch { runCatching { clearPush(getApplication()) } }
     }
