@@ -1,0 +1,20 @@
+[package]
+name = "keyala-agent"
+version = "0.1.0"
+edition = "2021"
+description = "Local MCP server and CLI that lets a coding agent call an AI vendor through Keyala, one phone approval per call"
+license = "MIT"
+publish = false
+
+[dependencies]
+reqwest = { version = "0.12", default-features = false, features = ["blocking", "rustls-tls"] }
+serde_json = "1"
+sha2 = "0.10"
+rand = "0.8"
+
+[target.'cfg(target_os = "macos")'.dependencies]
+security-framework = "3"
+
+[profile.release]
+lto = "thin"
+strip = true
