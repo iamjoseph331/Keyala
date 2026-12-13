@@ -396,7 +396,7 @@ struct RequestDetailView: View {
                         guard !current.isAgent || store.canReviewAgentRequest(current, at: .now) else { return }
                         access = policy
                         showPolicy = false
-                    }
+                    }.environment(\.dynamicTypeSize, dynamicTypeSize)
                 }
                 .onChange(of: current.allowsTrust) { _, allowed in if !allowed && access.mode == "trust" { access = .once } }
                 .onChange(of: current.coupon?.id) { _, id in if id != nil { showPolicy = false } }
@@ -502,7 +502,14 @@ struct ApprovalPolicyView: View {
             }.safeAreaInset(edge: .bottom) {
                 if agentMode { applyButton.padding(.horizontal, 16).padding(.vertical, 10).background(KeyalaStyle.navy) }
             }.scrollContentBackground(.hidden).background(KeyalaStyle.navy).localizedNavigationTitle(agentMode ? "Access for this agent" : "Access for this app").navigationBarTitleDisplayMode(.inline)
-                .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } } }
+                .toolbar {
+                    ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
+                    if agentMode {
+                        ToolbarItem(placement: .principal) {
+                            Text("Access for this agent").font(.headline).multilineTextAlignment(.center).lineLimit(2).minimumScaleFactor(0.7)
+                        }
+                    }
+                }
         }.presentationDetents(agentMode ? [.large] : [.medium, .large])
             .onAppear {
                 mode = initialPolicy.mode
@@ -513,7 +520,7 @@ struct ApprovalPolicyView: View {
     }
 
     private var applyButton: some View {
-        Button(actionTitle) { onApprove(Policy(mode: mode, remainingCount: mode == "count" ? count : nil, remainingUSD: mode == "budget" ? budget : nil, alertUSDPerDay: mode == "trust" ? alert : nil)) }
+        Button { onApprove(Policy(mode: mode, remainingCount: mode == "count" ? count : nil, remainingUSD: mode == "budget" ? budget : nil, alertUSDPerDay: mode == "trust" ? alert : nil)) } label: { Text(LocalizedStringKey(actionTitle)) }
             .disabled(isApplying || !canApply || (mode == "trust" && !allowsTrust))
             .fontWeight(.semibold).frame(maxWidth: .infinity).buttonStyle(.borderedProminent)
             .tint(KeyalaStyle.teal).foregroundStyle(KeyalaStyle.buttonText)
@@ -1065,6 +1072,7 @@ struct GrantCard: View {
 }
 
 struct GrantDetailView: View {
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @EnvironmentObject private var store: AppStore
     @Environment(\.dismiss) private var dismiss
     @State private var now = Date.now
@@ -1165,7 +1173,7 @@ struct GrantDetailView: View {
                         guard !updating else { return }
                         updating = true
                         Task { defer { updating = false }; if await store.update(grant, policy: policy, expectedGeneration: contextGenerationAtOpen) { showPolicy = false } }
-                    }
+                    }.environment(\.dynamicTypeSize, dynamicTypeSize)
                 }
                 .onChange(of: current.isAgent) { _, agent in if agent { showRebind = false } }
                 .onReceive(Timer.publish(every: 1, on: .main, in: .common).autoconnect()) { now = $0 }
