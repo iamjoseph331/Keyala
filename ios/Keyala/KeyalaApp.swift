@@ -43,9 +43,7 @@ struct KeyalaApp: App {
                 .tint(KeyalaStyle.teal)
                 .task {
 #if DEBUG
-                    if let screenshotOptions {
-                        return
-                    }
+                    guard screenshotOptions == nil else { return }
 #endif
                     await store.start()
                 }
