@@ -6,7 +6,9 @@ with your own key; it never sees the key, and you approve each call on your phon
 The plugin does not include the binary. Install and pair it first:
 
 ```bash
-brew install iamjoseph331/keyala/keyala-agent
+brew tap iamjoseph331/keyala
+brew trust --formula iamjoseph331/keyala/keyala-agent
+brew install keyala-agent
 keyala-agent pair --vendor gemini
 ```
 

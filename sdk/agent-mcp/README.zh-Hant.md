@@ -9,9 +9,12 @@
 ## 1. 安裝
 
 ```bash
-brew install iamjoseph331/keyala/keyala-agent
+brew tap iamjoseph331/keyala
+brew trust --formula iamjoseph331/keyala/keyala-agent
+brew install keyala-agent
 ```
 
+Homebrew 安裝第三方 tap 前要先信任它；`brew trust --formula` 只信任這一個 formula。
 更新：`brew upgrade keyala-agent`。有新版本時，`keyala-agent status` 會提示。
 
 ## 2. 配對（由你在自己的終端機執行）

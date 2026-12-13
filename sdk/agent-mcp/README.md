@@ -11,9 +11,12 @@ its saved connection can only be read by that signed binary.
 ## 1. Install
 
 ```bash
-brew install iamjoseph331/keyala/keyala-agent
+brew tap iamjoseph331/keyala
+brew trust --formula iamjoseph331/keyala/keyala-agent
+brew install keyala-agent
 ```
 
+Homebrew asks you to trust a tap before it installs from it; `brew trust --formula` trusts only this formula.
 Update with `brew upgrade keyala-agent`. `keyala-agent status` says when a newer version is out.
 
 ## 2. Pair (you, in your own terminal)

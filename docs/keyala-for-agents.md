@@ -374,8 +374,9 @@ Plugin 只是包裝：`plugin.json`、啟動 `keyala-agent mcp` 的 MCP 設定�
 - **擁有權**：marketplace 檔案在 repo 根目錄，不在 AGENTS.md 擁有權表內；plugin 本體放 `sdk/agent-mcp/plugin/`
   （Claude），根目錄的 marketplace 檔案為 Shared（Joseph 12/13）。
 - **實作（KEYALA-50，2026-12-13）**：
-  - Homebrew tap 放獨立 repo `iamjoseph331/homebrew-keyala`（Joseph 12/13 選定；一行
-    `brew install iamjoseph331/keyala/keyala-agent`，不必 clone 整個 Keyala repo）。執行檔放 Keyala 的 GitHub Release
+  - Homebrew tap 放獨立 repo `iamjoseph331/homebrew-keyala`（Joseph 12/13 選定；不必 clone 整個 Keyala repo）。目前的 Homebrew 不再自動 tap，且要求先信任：
+    `brew tap iamjoseph331/keyala`、`brew trust --formula iamjoseph331/keyala/keyala-agent`、`brew install keyala-agent`。
+    0.1.0 已發布（2026-12-13，Developer ID 簽章＋公證）。執行檔放 Keyala 的 GitHub Release
     `keyala-agent-v<版本>`（universal tarball＋`.sha256`）；formula 由 `sdk/agent-mcp/release/release-macos.sh`
     從 `keyala-agent.rb.in` 產生。更新走 `brew upgrade`；`keyala-agent status` 查 GitHub Release 提示新版（`mcp` 不查）。
   - 簽章 identifier 固定 `io.keyala.agent`、hardened runtime、公證；Keychain 項目信任的是這個 designated requirement，

@@ -1,7 +1,7 @@
 {
   "name": "keyala",
   "version": "0.1.0",
-  "description": "Call Gemini, OpenAI, OpenRouter or xAI with your own key through Keyala. The agent never sees the key, and you approve every call on your phone. Needs the keyala-agent binary (brew install iamjoseph331/keyala/keyala-agent).",
+  "description": "Call Gemini, OpenAI, OpenRouter or xAI with your own key through Keyala. The agent never sees the key, and you approve every call on your phone. Needs the keyala-agent binary (Homebrew tap iamjoseph331/keyala).",
   "author": { "name": "Keyala", "url": "https://keyala.io" },
   "homepage": "https://github.com/iamjoseph331/Keyala/tree/main/sdk/agent-mcp",
   "repository": "https://github.com/iamjoseph331/Keyala",

@@ -11,9 +11,12 @@ macOS のみ（Apple シリコンと Intel）。配布版の実行ファイル�
 ## 1. インストール
 
 ```bash
-brew install iamjoseph331/keyala/keyala-agent
+brew tap iamjoseph331/keyala
+brew trust --formula iamjoseph331/keyala/keyala-agent
+brew install keyala-agent
 ```
 
+Homebrew はサードパーティの tap を信頼してからでないとインストールしません。`brew trust --formula` はこの formula だけを信頼します。
 更新は `brew upgrade keyala-agent`。新しいバージョンがあると `keyala-agent status` が知らせます。
 
 ## 2. ペアリング（ご自身のターミナルで実行）
