@@ -18,14 +18,41 @@ struct KeyalaApp: App {
     }
 
     var body: some Scene {
+#if DEBUG
+        let screenshotOptions = AgentDesignScreenshotOptions.read()
+#endif
         WindowGroup {
-            RootView()
+            Group {
+#if DEBUG
+                if let screenshotOptions {
+                    AgentDesignScreenshotHost(options: screenshotOptions)
+                } else {
+                    RootView()
+                }
+#else
+                RootView()
+#endif
+            }
                 .environmentObject(store)
                 .environment(\.locale, (AppLanguage(rawValue: appLanguage) ?? .system).locale)
+#if DEBUG
+                .preferredColorScheme(screenshotOptions?.colorScheme ?? preferredScheme)
+#else
                 .preferredColorScheme(preferredScheme)
+#endif
                 .tint(KeyalaStyle.teal)
-                .task { await store.start() }
+                .task {
+#if DEBUG
+                    if let screenshotOptions {
+                        return
+                    }
+#endif
+                    await store.start()
+                }
                 .task(id: scenePhase) {
+#if DEBUG
+                    guard screenshotOptions == nil else { return }
+#endif
                     guard scenePhase == .active else { return }
                     await store.restorePushRegistration()
                     while !Task.isCancelled {
