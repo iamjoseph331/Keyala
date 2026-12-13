@@ -1124,6 +1124,15 @@ import WidgetKit
     }
 
 #if DEBUG
+    func loadAgentInteractiveFixture() async throws {
+        guard Bundle.main.bundleIdentifier == "app.keyala.kfadesignqa" else { throw CancellationError() }
+        serverURL = "http://127.0.0.1:18800"
+        allowLocalHTTP = true
+        demoMode = false
+        session = try await client.devLogin(email: "iphone15qa@example.com")
+        await refresh()
+    }
+
     func loadAgentDesignFixtures(screen: String) {
         demoMode = true
         demoLoaded = true

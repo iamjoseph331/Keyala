@@ -53,8 +53,17 @@ struct AgentDesignScreenshotOptions {
             guard !fixturesReady else { return }
             UserDefaults.standard.set(options.language, forKey: "appLanguage")
             UserDefaults.standard.set(options.appearance, forKey: "appearance")
-            store.loadAgentDesignFixtures(screen: options.screen)
+            if options.screen == "interactive-root" {
+                do { try await store.loadAgentInteractiveFixture() }
+                catch { store.errorMessage = error.localizedDescription; store.showError = true }
+            } else {
+                store.loadAgentDesignFixtures(screen: options.screen)
+            }
             fixturesReady = true
+            if options.screen == "interactive-root" {
+                try? await Task.sleep(for: .seconds(1))
+                NotificationCenter.default.post(name: .keyalaConnectApp, object: false)
+            }
             guard options.screen == "connected-list" else { return }
             try? await Task.sleep(for: .milliseconds(8_500))
             store.showSuccess(String(format: localized("Connected %@"), "Claude Code"))
@@ -64,6 +73,7 @@ struct AgentDesignScreenshotOptions {
     @ViewBuilder private var screenshotScreen: some View {
         Group {
         switch options.screen {
+        case "interactive-root": RootView()
         case "entry": NavigationStack { ConnectAppView(initialCode: "KY-7Q4M2XKD") }
         case "pairing-review": NavigationStack { ConnectAppView(initialCode: "KY-7Q4M2XKD", screenshotPreview: preview, screenshotReview: true) }
         case "connected-list": NavigationStack { GrantsView() }
