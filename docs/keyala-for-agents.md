@@ -372,7 +372,7 @@ Plugin 只是包裝：`plugin.json`、啟動 `keyala-agent mcp` 的 MCP 設定�
   Codex 補驗約 1 天；官方目錄送審與每版審查是持續成本。金錢成本接近 0（Apple Developer Program 已有）。
 - **順序**：P1 adapter 通過 dogfood → repo 內自架 marketplace（兩邊共用）→ 有真實使用者要求再送官方目錄。
 - **擁有權**：marketplace 檔案在 repo 根目錄，不在 AGENTS.md 擁有權表內；plugin 本體放 `sdk/agent-mcp/plugin/`
-  （Claude），根目錄的 marketplace 檔案歸屬待定（§20）。
+  （Claude），根目錄的 marketplace 檔案為 Shared（Joseph 12/13）。
 - **實作（KEYALA-50，2026-12-13）**：
   - Homebrew tap 放獨立 repo `iamjoseph331/homebrew-keyala`（Joseph 12/13 選定；一行
     `brew install iamjoseph331/keyala/keyala-agent`，不必 clone 整個 Keyala repo）。執行檔放 Keyala 的 GitHub Release
@@ -533,7 +533,7 @@ Agent 推播文字已由 backend 一律泛化；Design A 不改變發送或計�
   已結束的 7 天、未解決的 `uncertain` 不刪（Logs 設計）。
 - [ ] KEYALA-28 優先級（目前 P3），本案先做其 Key 識別子集。
 - [x] 是否支援 Codex：支援，v1 就做（Joseph 12/13）。
-- [ ] Plugin 發布（§14.1）：根目錄 marketplace 檔案歸誰；是否送官方目錄。Homebrew tap 已定：獨立 repo `homebrew-keyala`（12/13）。
+- [ ] Plugin 發布（§14.1）：是否送官方目錄。已定（12/13）：根目錄 marketplace 檔案為 Shared；Homebrew tap 為獨立 repo `homebrew-keyala`。
 
 ## 21. 審查與修訂紀錄
 

@@ -40,7 +40,7 @@ local log at `.local/coordination/LOG.md`.
 | `ios/` (SwiftUI app) | Codex |
 | `android/` (Kotlin / Compose app) | Codex |
 | `site/` + `README.md` (GitHub Pages and demo media) | Codex |
-| `docs/PLAN.md`, `AGENTS.md`, `roadmaps.md` | Shared |
+| `docs/PLAN.md`, `AGENTS.md`, `roadmaps.md`, `.claude-plugin/marketplace.json` | Shared |
 
 Task-specific handoffs and temporary ownership changes go in the local log.
 The public API contract is the seam between parallel backend and client work.
