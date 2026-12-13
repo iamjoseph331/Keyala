@@ -107,19 +107,17 @@ pub static MODELS: &[Model] = &[
         ..m("openrouter", "anthropic/claude-haiku-5.5", 100_000, 500_000)
     },
     // Gemini (OpenAI-compatible endpoint), Standard tier, checked 2026-12-06 at https://ai.google.dev/gemini-api/docs/pricing.
-    // Output includes thinking. 3.6 Flash uses its 2027-01-01 price (the higher one). `gated` until gate G1
-    // (docs/keyala-for-agents.md §16) shows, per model, that `max_tokens` caps thinking + output and that
-    // `usage.completion_tokens` includes thinking.
+    // Output includes thinking. 3.6 Flash uses its 2027-01-01 price (the higher one). Gate G1 passed 2026-12-13
+    // (docs/keyala-for-agents.md §16): `max_tokens` caps thinking + output for both, but 3.6 Flash leaves thinking
+    // out of `completion_tokens`, so `actual_cost` bills Gemini output as `total_tokens - prompt_tokens`.
     Model {
         default_max: 8192,
         max_cap: 8192,
-        gated: true,
         ..m("gemini", "gemini-3.5-flash-lite", 300_000, 2_500_000)
     },
     Model {
         default_max: 8192,
         max_cap: 8192,
-        gated: true,
         ..m("gemini", "gemini-3.6-flash", 1_500_000, 7_500_000)
     },
     // xAI Grok over the Responses API, standard tier, checked 2026-12-12 at https://docs.grok.com/developers/pricing.
@@ -715,7 +713,11 @@ pub fn actual_cost(vendor: &str, model: &Model, resp: &Value) -> Option<i64> {
     } else {
         ("input_tokens", "output_tokens")
     };
-    let (it, ot) = (u.get(i)?.as_i64()?, u.get(o)?.as_i64()?);
+    let (it, mut ot) = (u.get(i)?.as_i64()?, u.get(o)?.as_i64()?);
+    if vendor == "gemini" {
+        // thinking is billed as output but may be missing from completion_tokens (G1, 3.6 Flash)
+        ot = ot.max(u["total_tokens"].as_i64().unwrap_or(0) - it);
+    }
     let (ip, op) = model.rates(it);
     Some(cost(it, ip) + cost(ot, op))
 }
@@ -723,6 +725,20 @@ pub fn actual_cost(vendor: &str, model: &Model, resp: &Value) -> Option<i64> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn gemini_bills_hidden_thinking_as_output() {
+        let m = lookup("gemini", "gemini-3.6-flash").unwrap();
+        assert!(!m.gated);
+        // G1: completion_tokens 80, total 2087, prompt 43 -> 2044 output tokens billed
+        let r = serde_json::json!({"usage": {"prompt_tokens": 43, "completion_tokens": 80, "total_tokens": 2087}});
+        let thin = serde_json::json!({"usage": {"prompt_tokens": 43, "completion_tokens": 2044}});
+        assert_eq!(
+            actual_cost("gemini", m, &r),
+            actual_cost("gemini", m, &thin)
+        );
+        assert!(actual_cost("gemini", m, &r) > actual_cost("openai", m, &r));
+    }
 
     #[test]
     fn xai_responses_are_strict_unstored_and_priced_with_reasoning() {

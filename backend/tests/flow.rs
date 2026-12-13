@@ -11270,14 +11270,23 @@ async fn agent_grants_ignore_the_prices_verified_override() {
         .unwrap();
     let (ct, n) = keyala_server::encrypt(
         &[7u8; 32],
-        &keyala_server::key_aad(&uid, "gemini", "key_g"),
-        "AIzaTEST-gemini-KEY1234",
+        &keyala_server::key_aad(&uid, "xai", "key_g"),
+        "xai-TEST-KEY1234",
     );
-    sqlx::query("INSERT INTO keys (id,user_id,vendor,name,last4,ciphertext,nonce,created_at,updated_at,secret_updated_at) VALUES ('key_g',?,'gemini','g','1234',?,?,'t','t','t')")
+    sqlx::query("INSERT INTO keys (id,user_id,vendor,name,last4,ciphertext,nonce,created_at,updated_at,secret_updated_at) VALUES ('key_g',?,'xai','g','1234',?,?,'t','t','t')")
         .bind(&uid).bind(ct).bind(n).execute(&t.state.db).await.unwrap();
-    let (tok, _) = agent_pair(&t, "gemini").await;
-    let r = agent_call(&t, &tok, Some("k"), gmsg()).await;
-    assert_eq!(error_type(r).await, "model_not_allowed"); // gated until G1
+    // Gemini passed G1; xAI models are still gated (GX), and the override must not open them for an agent
+    let (tok, _) = agent_pair(&t, "xai").await;
+    let r =
+        t.c.post(format!("{}/v1/xai/responses", t.base))
+            .bearer_auth(&tok)
+            .header("X-Keyala-Wait", "0")
+            .header("Idempotency-Key", "k")
+            .json(&json!({"model": "grok-4.20-0309-non-reasoning", "input": "hi"}))
+            .send()
+            .await
+            .unwrap();
+    assert_eq!(error_type(r).await, "model_not_allowed");
 }
 
 #[tokio::test]
