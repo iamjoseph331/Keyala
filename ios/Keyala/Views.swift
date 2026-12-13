@@ -2038,6 +2038,9 @@ struct ConnectAppView: View {
             .onChange(of: store.linkGeneration) { _, _ in scannedValue = nil; showScanner = false }
             .onChange(of: store.contextGeneration) { _, _ in pairing = nil; selectedKeyID = nil; showPairPolicy = false; showScanner = false; scannerGeneration = nil }
             .task(id: previewTaskID) { await loadPreview() }
+            .alert("Keyala", isPresented: $store.showError) {
+                Button("OK", role: .cancel) { }
+            } message: { Text(store.errorMessage) }
             .sheet(isPresented: $showPairPolicy) { ApprovalPolicyView { policy in showPairPolicy = false; decide(approve: true, policy: policy) } }
             .sheet(isPresented: $showScanner, onDismiss: processScannedValue) {
                 NavigationStack {
