@@ -5,6 +5,7 @@ struct SupportReport: View {
     @EnvironmentObject private var store: AppStore
     @Environment(\.dismiss) private var dismiss
     @State private var composing = false
+    @State private var mailFailed = false
     let context: ReportContext
     @State private var steps = ""
     @State private var expected = ""
@@ -25,9 +26,9 @@ struct SupportReport: View {
         Form {
             Section {
                 Text("Leave out keys, passwords, codes, QR images, private conversations and personal details.").font(.footnote)
-                TextField("Steps to reproduce", text: $steps, axis: .vertical)
-                TextField("Expected result", text: $expected, axis: .vertical)
-                TextField("Actual result", text: $actual, axis: .vertical)
+                field("Steps to reproduce", text: $steps)
+                field("Expected result", text: $expected)
+                field("Actual result", text: $actual)
             }
             Section {
                 Toggle("Include diagnostics", isOn: $details)
@@ -54,10 +55,13 @@ struct SupportReport: View {
         .alert(Text(verbatim: notice ?? ""), isPresented: Binding(get: { notice != nil }, set: { if !$0 { notice = nil } })) {
             Button("OK") {}
         }
-        .sheet(isPresented: $composing) {
+        .interactiveDismissDisabled(!steps.isEmpty || !expected.isEmpty || !actual.isEmpty)
+        .sheet(isPresented: $composing, onDismiss: {
+            if mailFailed { mailFailed = false; unavailable() }
+        }) {
             ReportMail(bodyText: report) { failed in
+                mailFailed = failed
                 composing = false
-                if failed { unavailable() }
             }
         }
         .onAppear {
@@ -67,6 +71,15 @@ struct SupportReport: View {
             let model = withUnsafeBytes(of: info.machine) { String(decoding: $0.prefix { $0 != 0 }, as: UTF8.self) }
             snapshot = context.diagnostics(server: store.serverURL, demo: store.demoMode,
                                            device: "iOS " + UIDevice.current.systemVersion + " / " + model, date: .now)
+        }
+    }
+
+    private func field(_ title: LocalizedStringKey, text: Binding<String>) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(title).font(.subheadline.bold()).accessibilityHidden(true)
+            TextField("", text: text, axis: .vertical)
+                .accessibilityLabel(Text(title))
+                .textFieldStyle(.roundedBorder)
         }
     }
 

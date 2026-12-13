@@ -1142,7 +1142,10 @@ struct ReportContext: Identifiable {
         let source: String? = ["failed", "expired", "uncertain", "denied", "completed"].first { $0 == status }
         let known = ["no_key", "upstream_error", "upstream_unreachable", "keyala_uncertain", "network_error",
                      "invalid_key", "invalid_link", "coupon_expired", "coupon_not_found", "invalid_response",
-                     "unauthorized", "http_400", "http_401", "http_403", "http_404", "http_409", "http_429", "http_500", "http_503"]
+                     "unauthorized", "http_400", "http_401", "http_403", "http_404", "http_409", "http_429", "http_500", "http_503",
+            "http_402", "http_422", "http_502", "http_504", "trust_not_allowed", "coupon_revoked",
+            "invalid_server", "logout_unconfirmed", "error_generic", "no_credentials", "request_in_flight",
+            "coupon_exhausted", "coupon_claim_limit", "coupon_model_not_allowed", "coupon_policy_required"]
         let code: String? = known.first { $0 == error }
         category = [source, code].compactMap { $0 }.joined(separator: "/")
         requestID = id.flatMap { $0.count == 20 && $0.range(of: "^req_[A-Za-z0-9_-]{16}$", options: .regularExpression) != nil ? $0 : nil }
@@ -1150,8 +1153,8 @@ struct ReportContext: Identifiable {
 
     func diagnostics(server: String, demo: Bool, device: String, date: Date) -> String {
         let environment = switch server {
-        case AppPreferences.productionURL: "production"
-        case AppPreferences.stagingURL: "staging"
+        case AppPreferences.productionURL, AppPreferences.legacyProductionURL: "production"
+        case AppPreferences.stagingURL, AppPreferences.legacyStagingURL: "staging"
         case AppPreferences.reviewURL: "review"
         default: "custom"
         }
@@ -1163,7 +1166,7 @@ struct ReportContext: Identifiable {
         return """
         Keyala \(version) (\(build)) / \(demo ? "demo" : environment)
         \(device) / \(AppLanguage.selected.localization)
-        \(formatter.string(from: date)) (\(TimeZone.current.identifier))
+        \(formatter.string(from: date))
         \(category.isEmpty ? "general" : category)
         """
     }
