@@ -366,6 +366,9 @@ struct RequestDetailView: View {
                             }.font(.subheadline)
                         }
                     }
+                    ForEach(current.recordNotes, id: \.self) { note in
+                        Text(note).font(.subheadline)
+                    }
                     if current.status == "uncertain" {
                         Label(current.isAgent ? "Uncertain: final cost unknown. Not retried." : "The provider may have processed and charged for this request. It will not be retried automatically.", systemImage: "exclamationmark.triangle")
                             .font(.footnote).foregroundStyle(KeyalaStyle.warning)
@@ -1199,6 +1202,18 @@ struct GrantDetailView: View {
                             Button { showPolicy = true } label: { Label("Change policy", systemImage: "slider.horizontal.3").frame(maxWidth: .infinity).padding(14).background(.white.opacity(0.08), in: Capsule()) }.disabled(updating)
                         } else {
                             Text("Coupon calls must be approved one at a time.").font(.footnote).foregroundStyle(KeyalaStyle.muted)
+                        }
+                    }
+                    if let blocked = current.blockedCalls {
+                        Card {
+                            VStack(alignment: .leading, spacing: 8) {
+                                LabeledContent("Blocked in the last 30 days", value: blocked.total.formatted()).font(.headline)
+                                let since = AgentAccessRules.expiryDate(blocked.since)?.formatted(date: .abbreviated, time: .shortened) ?? blocked.since
+                                Text(String(format: localized("Counting since %@"), since)).font(.footnote)
+                                ForEach(blocked.byReason.sorted { $0.key < $1.key }, id: \.key) { entry in
+                                    LabeledContent(GrantRecord.BlockedCalls.label(for: entry.key), value: entry.value.formatted())
+                                }
+                            }
                         }
                     }
                     if updating { ProgressView() }
@@ -2581,6 +2596,15 @@ struct PrivacyView: View {
                 Text("Keyala stores request contents, provider responses, timestamps and usage-derived costs so you can inspect them later. Approved request contents are sent to the selected provider, and the calling app receives the response. That app may keep its own copy.")
                 Text("When OpenRouter routing is enabled, requests go through OpenRouter and its downstream providers and use OpenRouter credits.")
                 Text("Treat prompts and responses as account data. Avoid including information you do not want the selected provider or calling app to receive.")
+            }
+            Section("Privacy and data retention") {
+                Text("Requests and responses (the prompt, the reply, timestamps, model and computed cost) are stored so you can review them in the app. They are stored encrypted, and the prompt and reply are deleted 30 days after you decide on the request (or earlier if you delete your account). The exception is a request whose outcome is uncertain (the provider may or may not have received it): its content is kept until that is resolved or you delete your account. Cost, model and timestamps stay so the history and totals still add up.")
+                Text("Text-to-speech audio is stored encrypted and deleted as soon as the app that asked for it confirms it received it, or 24 hours after the call at the latest.")
+                Text("Records kept with your account, so you can tell who allowed each call and how it ended: how it was decided (on your phone, by a policy you set, by expiry or by revoking), a random id of the signed-in session that decided it (not your device or your identity), when it was sent, the provider's status code and request id, and why an outcome is uncertain. They stay until you delete your account. For an agent connection, the name the agent gave itself is stored and shown as self-reported.")
+                Text("Counts of calls refused before a request was recorded (reason, provider, model, hour) are kept 30 days; the app shows the totals for your own connections. A calibration log of estimated against reported cost (provider, model, size, UTC day; no account, connection or request id) is kept 13 months.")
+                Text("Server logs list each HTTP request's route, status and duration, and errors as fixed reason codes. They never contain keys, prompts, replies, emails, account ids or IP addresses, and the hosting service keeps them for a limited time (about 7 days).")
+                Text("Data goes to: the provider you chose (your key and the request), the app that made the request (the response), the hosting service this server runs on and its network edge (Cloudflare), which carry the traffic and supply your country code, and Apple or Google to deliver notifications to your phone. Your sign-in identity comes from Apple, Google, a passkey or the operator's own login.")
+                Text("Developer reports are aggregates only (counts, cost, model, country code). They never include prompts, responses, keys or personal identifiers.")
             }
             Section("Control and support") {
                 Text("Remove a provider key in Keys or disconnect an app in Apps. Removing a key does not delete your provider account or cancel a provider subscription. Already-sent requests cannot be recalled.")

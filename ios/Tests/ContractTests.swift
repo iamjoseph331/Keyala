@@ -3,6 +3,20 @@ import Foundation
 @main
 enum ContractTests {
     static func main() throws {
+        let blockedGrant = try JSONDecoder().decode(GrantRecord.self, from: Data(#"{"id":"g","app":{"name":"Test"},"vendor":"openai","policy":{"mode":"ask"},"blocked_30d":{"since":"2026-12-12T01:02:03Z","total":3,"by_reason":{"cost_over_limit":3,"bad":null}}}"#.utf8))
+        precondition(blockedGrant.blockedCalls?.since == "2026-12-12T01:02:03Z")
+        precondition(blockedGrant.blockedCalls?.total == 3 && blockedGrant.blockedCalls?.byReason["cost_over_limit"] == 3)
+        let empty = try JSONDecoder().decode(GrantRecord.BlockedCalls.self, from: Data(#"{"since":"2026-12-12T01:02:03Z","total":0,"by_reason":{}}"#.utf8))
+        precondition(empty.total == 0 && blockedGrant.blockedCalls?.byReason.count == 1)
+        precondition(GrantRecord.BlockedCalls.label(for: "cost_over_limit") != "cost_over_limit")
+        precondition(GrantRecord.BlockedCalls.label(for: "future") == "future")
+        var reviewed = try JSONDecoder().decode(RequestRecord.self, from: Data(#"{"id":"r","model":"test","vendor":"openai","created_at":"2026-12-12T01:02:03Z","status":"uncertain","decided_source":"policy","uncertain_reason":"timeout","review":{"verdict":"executed"}}"#.utf8))
+        precondition(reviewed.status == "uncertain" && reviewed.recordNotes.count == 3)
+        precondition(reviewed.recordNotes.last == localized("Operator review suggests the call ran. The outcome remains uncertain."))
+        reviewed.status = "failed"
+        reviewed.decidedSource = "unknown"
+        precondition(reviewed.recordNotes.isEmpty)
+
         let reportID = "req_0123456789ABCDEF"
         let support = ReportContext(status: "failed", error: "upstream_error", id: reportID)
         let reportSummary = support.diagnostics(server: AppPreferences.stagingURL, demo: false, device: "Simulator", date: .now)
@@ -83,6 +97,7 @@ enum ContractTests {
         budgetGrant.maxRequests = nil
         budgetGrant.budgetMicrousd = 1_250_000
         precondition(budgetGrant.accessPolicy.mode == "budget" && budgetGrant.accessPolicy.remainingUSD == 1.25)
+        precondition(expiringAgent.blockedCalls == nil)
         let agentRequest = try JSONDecoder().decode(RequestRecord.self, from: Data("""
         {"id":"req_agent","grant_id":"gr_agent","grant_kind":"agent","app":{"id":"app_local_agent","name":"Local agent"},"vendor":"gemini","model":"gemini-test","status":"pending","created_at":"2026-12-12T00:00:00Z","estimated_usd":0.01,"payload":{"messages":[]},"key":{"id":"key_removed","name":"Personal Gemini","vendor":"gemini","last4":"1234","removed":true}}
         """.utf8))
