@@ -16,7 +16,9 @@ A *“first few calls free”* counter built into an app is easy to get wrong. A
 
 Keyala Coupons bring those tasks into an existing connection and approval flow. A developer chooses a total budget, the allowance per coupon, the app, provider, models and dates, then shares the invitation with the intended audience. Keyala allocates the allowance when a user claims it and checks sponsored requests on the server. The developer can follow every batch through analytics for **claims, successful use and spending**, without building a separate reporting system.
 
-Keyala follows a non-profit principle: **Coupon issuance, management and usage analytics are provided free of charge.** The developer pays the API provider directly, with no additional Keyala service fee. Within the sponsored allowance, the user gets a free trial without supplying a personal key. The goal is to put the developer’s budget into API usage for their trial, and give them visibility and control over that expense.
+Keyala is a non-commercial concept project: Keyala charges nothing, you pay your providers directly (a coupon is paid by its issuer), and the best part is having fun building it.
+
+**Coupon issuance, management and usage analytics are provided free of charge.** The developer pays the API provider directly, with no additional Keyala service fee. Within the sponsored allowance, the user gets a free trial without supplying a personal key. The goal is to put the developer’s budget into API usage for their trial, and give them visibility and control over that expense.
 
 A shareable invitation is not an identity-bound guest list, and Keyala’s accounting budget is not a provider-side billing guarantee. The sections below explain those boundaries and the controls that are implemented today. For the screen-by-screen steps, see the [Coupon tutorial](/news/2026-12-06-coupon-tutorial/en/).
 

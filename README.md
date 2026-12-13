@@ -14,6 +14,8 @@
   OpenAI, Anthropic or OpenRouter key and approve every call on their iPhone.</em>
 </p>
 
+Keyala is a non-commercial concept project: Keyala charges nothing, you pay your providers directly (a coupon is paid by its issuer), and the best part is having fun building it.
+
 <p align="center">
   <a href="https://keyala.io/"><img src="https://img.shields.io/badge/Website-keyala.io-3D7A57?style=for-the-badge" alt="Website: keyala.io"></a>
   <a href="https://app.keyala.io/console"><img src="https://img.shields.io/badge/Console-app.keyala.io-1F1B16?style=for-the-badge" alt="Web console: app.keyala.io"></a>

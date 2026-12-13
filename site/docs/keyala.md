@@ -333,3 +333,5 @@ See `backend/README.md` for the full list and a curl walkthrough of the whole lo
 - The server operator can decrypt a stored key in order to forward an approved call, so users trust the operator and the provider. Your app never receives the key.
 - Text-only calls, no streaming, a fixed model allowlist; unsupported things fail loudly instead of being silently changed.
 - Account deletion removes live keys, grants and history; backups roll off after a retention window instead of being erased instantly.
+
+Keyala is a non-commercial concept project: Keyala charges nothing, you pay your providers directly (a coupon is paid by its issuer), and the best part is having fun building it.
