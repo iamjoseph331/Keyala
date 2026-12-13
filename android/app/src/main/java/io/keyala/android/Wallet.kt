@@ -20,6 +20,19 @@ internal fun keyLabel(key: JsonObject) =
     listOf(key.text("name"), key.text("last4").takeIf(String::isNotBlank)?.let { "••••$it" }.orEmpty())
         .filter(String::isNotBlank).joinToString(" ").ifBlank { key.text("id") }
 
+private val fallbackKeyProviders = listOf(
+    json("id" to "openai", "name" to "OpenAI"),
+    json("id" to "anthropic", "name" to "Anthropic"),
+    json("id" to "openrouter", "name" to "OpenRouter"),
+)
+
+internal fun keyProviders(registry: List<JsonObject>) =
+    if (registry.isEmpty()) fallbackKeyProviders
+    else registry.filter { it.hasCapability("key_check") && it.text("id").isNotBlank() }
+
+internal fun JsonObject.keyHint() =
+    if (text("id") == "gemini") "AQ.Ab… or AIza…" else text("key_pattern_hint")
+
 internal fun eligibleKeys(keys: List<JsonObject>, vendor: String) =
     keys.filter { it.text("vendor") == vendor && it.text("status") != "removed" }
 
@@ -147,7 +160,8 @@ internal data class WalletScope(val type: String, val id: String? = null, val ve
             }
         }
     }
-    if (selected == null) Action(Text.AddKey, !busy && providers.isNotEmpty()) { editor = "new" }
+    val addable = remember(providers) { keyProviders(providers) }
+    if (selected == null) Action(Text.AddKey, !busy && addable.isNotEmpty()) { editor = "new" }
     if ((vendor == null || vendor == "openrouter") && providers.any { item ->
         item.text("id") == "openrouter" && (item["capabilities"] as? JsonArray)?.contains(JsonPrimitive("oauth")) == true
     }) {
@@ -177,7 +191,7 @@ internal data class WalletScope(val type: String, val id: String? = null, val ve
     }
     editor?.let { mode ->
         val editing = selected.takeIf { mode == "metadata" }
-        KeyEditor(vm, verify, providers, vendor, project, editing) { editor = null; reload++ }
+        KeyEditor(vm, verify, addable, vendor, project, editing) { editor = null; reload++ }
     }
     if (rotate && selected != null) RotateKey(vm, verify, selected) { rotate = false; reload++ }
     if (remove && selected != null) ConfirmDialog(Text.Delete, Text.NoKeyFallback, { remove = false }) {
@@ -205,14 +219,14 @@ internal data class WalletScope(val type: String, val id: String? = null, val ve
             providers.forEach { item ->
                 Choice(item.text("name").ifBlank { item.text("id") }, vendor == item.text("id")) { vendor = item.text("id") }
             }
-            Hint(providers.find { it.text("id") == vendor }?.text("key_pattern_hint").orEmpty())
+            Hint(providers.find { it.text("id") == vendor }?.keyHint().orEmpty())
             SecretField(secret, { secret = it })
         }
         WalletInput(name, { name = it }, Text.KeyName)
         WalletInput(project, { project = it }, Text.Project)
         WalletInput(purpose, { purpose = it }, Text.Purpose)
         Hint(t(Text.KeyPrivacy))
-        Action(Text.Save, !busy && name.trim().length in 1..60 && project.trim().length <= 60 && purpose.trim().length <= 200 && (existing != null || (secret.isNotBlank() && vendor.isNotBlank()))) {
+        Action(Text.Save, !busy && name.trim().length in 1..60 && project.trim().length <= 60 && purpose.trim().length <= 200 && (existing != null || (secret.isNotBlank() && providers.any { it.text("id") == vendor }))) {
             val body = buildJsonObject {
                 put("name", name.trim())
                 put("purpose", purpose.trim().takeIf(String::isNotEmpty)?.let(::JsonPrimitive) ?: JsonNull)

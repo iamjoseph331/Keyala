@@ -350,8 +350,8 @@ and check that each widget shows its empty state on its next system refresh.
 ## R6 compact screens
 
 Expanded Keys and Apps actions show text labels beside their icons. Add provider
-uses a local fallback catalog: Gemini (Google), Grok (X), and ElevenLabs can be
-added to the watchlist as Coming soon placeholders, without enrolling a key.
+lists providers with the server’s key_check capability in registry order.
+Until the registry loads, it offers OpenAI, Anthropic and OpenRouter.
 Existing stored keys remain available. Settings identifies OpenAI and Anthropic
 by their marks and keeps OpenRouter in the routing text.
 

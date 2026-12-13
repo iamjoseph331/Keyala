@@ -41,16 +41,24 @@ struct InboxView: View {
     @EnvironmentObject private var store: AppStore
     @AppStorage("allowSwipeOnce") private var allowSwipeOnce = false
     @State private var showHistory = false
+    @State private var recentID: String?
     @State private var selected: RequestRecord?
     @State private var decidingIDs: Set<String> = []
-    private var visible: [RequestRecord] { showHistory ? store.requests.filter { $0.status != "pending" } : store.requests.filter { $0.status == "pending" } }
+    init(initialHistory: Bool = false) { _showHistory = State(initialValue: initialHistory) }
+    private var visible: [RequestRecord] { showHistory ? store.requests.filter { $0.status != "pending" }.sorted { $0.id == recentID && $1.id != recentID } : store.requests.filter { $0.status == "pending" } }
 
     var body: some View {
         List {
             Section {
-                R6PageTitle(title: "Inbox")
+                ViewThatFits(in: .horizontal) {
+                    HStack { R6PageTitle(title: "Inbox").fixedSize(); Spacer(); unreadSummary.fixedSize() }
+                    VStack(alignment: .leading) { R6PageTitle(title: "Inbox"); unreadSummary }
+                }
                 InfoBanner(areas: [.requests, .developer])
-                Picker("Request list", selection: $showHistory) {
+                Picker("Request list", selection: Binding(get: { showHistory }, set: {
+                    showHistory = $0
+                    recentID = nil
+                })) {
                     Text("Waiting").tag(false)
                     Text("Activity").tag(true)
                 }.pickerStyle(.segmented)
@@ -86,7 +94,8 @@ struct InboxView: View {
             if !visible.isEmpty {
                 Section(showHistory ? "Recent activity" : "\(visible.count) waiting for you") {
                     ForEach(visible) { request in
-                        Button { selected = request } label: { RequestCard(request: request) }.buttonStyle(.plain)
+                        Button { selected = request } label: { RequestCard(request: request, unread: store.isUnread(request)) }.buttonStyle(.plain)
+                            .accessibilityValue(store.isUnread(request) ? Text("Unread") : Text(""))
                             .modifier(R6SwipeReservedArea(enabled: allowSwipeOnce))
                             .listRowBackground(KeyalaStyle.panel)
                             .swipeActions(edge: .leading, allowsFullSwipe: false) {
@@ -117,12 +126,32 @@ struct InboxView: View {
             .navigationTitle("").navigationBarTitleDisplayMode(.inline)
             .refreshable { await store.refresh() }
             .onAppear { Task { await store.refresh() } }
-            .sheet(item: $selected) { RequestDetailView(request: request(for: $0)) }
+            .sheet(item: $selected) { item in
+                RequestDetailView(request: request(for: item), returned: { history in
+                    guard selected?.id == item.id else { return }
+                    recentID = history ? item.id : nil
+                    showHistory = history
+                    selected = nil
+                })
+            }
             .onChange(of: store.pendingRequestID) { _, _ in openNotificationRequest() }
             .onChange(of: store.requests.map(\.id)) { _, _ in openNotificationRequest() }
             .onChange(of: store.contextGeneration) { _, _ in selected = nil; decidingIDs = [] }
             .onAppear { openNotificationRequest() }
     }
+    @ViewBuilder private var unreadSummary: some View {
+        if let label = store.unreadLabel {
+            HStack(spacing: 6) {
+                Text("Unread").font(.subheadline).foregroundStyle(KeyalaStyle.muted)
+                Text(verbatim: label).font(.caption.bold()).monospacedDigit().foregroundStyle(.white)
+                    .padding(.horizontal, 6).padding(.vertical, 3).frame(minWidth: 22, minHeight: 22)
+                    .background(Color(red: 0.76, green: 0.12, blue: 0.20), in: Capsule())
+            }
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(Text(String(format: localized("Unread requests: %@"), String(store.unread))))
+        }
+    }
+
     private func allowOnce(_ request: RequestRecord) {
         guard allowSwipeOnce, request.canApproveWithSwipe, !decidingIDs.contains(request.id) else { selected = request; return }
         decidingIDs.insert(request.id)
@@ -154,32 +183,92 @@ struct ModeBanner: View {
 struct RequestCard: View {
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     let request: RequestRecord
+    let unread: Bool
     private var rowLayout: AnyLayout {
         dynamicTypeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 12)) : AnyLayout(HStackLayout(alignment: .top, spacing: 12))
     }
+    private var displayedAmount: String {
+        if request.isAgent {
+            if request.status == "completed", let actual = request.actualCostMicrousd {
+                return String(format: "$%.3f", Double(actual) / 1_000_000)
+            }
+            return String(format: "$%.2f", Double(request.estimatedCostMicrousd) / 1_000_000)
+        }
+        return request.status == "completed" ? request.actualUSD : request.estimatedUSD
+    }
     var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
         rowLayout {
-            Text(String(request.appName.prefix(1)).uppercased()).font(.headline).foregroundStyle(KeyalaStyle.teal)
-                .frame(width: 38, height: 38).background(KeyalaStyle.teal.opacity(0.10), in: RoundedRectangle(cornerRadius: 11))
+            Group {
+                if request.isAgent { AgentTerminalTile(size: 38) }
+                else {
+                    Text(String(request.appName.prefix(1)).uppercased()).font(.headline).foregroundStyle(KeyalaStyle.teal)
+                        .frame(width: 38, height: 38).background(KeyalaStyle.teal.opacity(0.10), in: RoundedRectangle(cornerRadius: 11))
+                }
+            }.overlay(alignment: .topTrailing) {
+                if unread {
+                    Circle().fill(KeyalaStyle.teal).frame(width: 10, height: 10)
+                        .overlay(Circle().stroke(KeyalaStyle.panel, lineWidth: 2)).offset(x: 2, y: -2)
+                }
+            }.accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 5) {
-                Text(request.appName).font(.headline).foregroundStyle(KeyalaStyle.cream).lineLimit(2)
-                Text(request.provider.title).font(.subheadline).foregroundStyle(KeyalaStyle.muted)
-                Text(request.status == "pending" ? "Tap to review what it sends" : request.createdAt.asDate).font(.caption).foregroundStyle(KeyalaStyle.muted)
+                if request.isAgent {
+                    Text(request.clientLabel?.isEmpty == false ? request.clientLabel ?? request.appName : request.appName).font(.headline).foregroundStyle(KeyalaStyle.cream).lineLimit(2)
+                    Text("Local agent").font(.caption2.weight(.medium)).foregroundStyle(KeyalaStyle.teal)
+                        .padding(.horizontal, 6).padding(.vertical, 2).background(KeyalaStyle.teal.opacity(0.12), in: Capsule())
+                } else { Text(request.appName).font(.headline).foregroundStyle(KeyalaStyle.cream).lineLimit(2) }
+                HStack(spacing: 5) {
+                    ProviderMark(provider: request.provider, size: 16).accessibilityHidden(true)
+                    Text(request.isAgent ? request.model : request.provider.title).font(.subheadline).foregroundStyle(KeyalaStyle.muted).lineLimit(1)
+                }
+                if !request.isAgent || request.status != "pending" {
+                    Text(request.status == "pending" ? "Tap to review what it sends" : request.createdAt.asDate).font(.caption).foregroundStyle(KeyalaStyle.muted)
+                }
             }
             if !dynamicTypeSize.isAccessibilitySize { Spacer(minLength: 6) }
             VStack(alignment: dynamicTypeSize.isAccessibilitySize ? .leading : .trailing, spacing: 5) {
-                Text(request.status == "completed" ? request.actualUSD : request.estimatedUSD).font(.subheadline.weight(.semibold)).monospacedDigit().foregroundStyle(KeyalaStyle.cream)
-                Text(request.status == "completed" ? "Actual" : "Estimated").font(.caption2).foregroundStyle(KeyalaStyle.muted)
-                if request.status != "pending" { StatusPill(status: request.status) }
+                Text(request.isAgent && request.status == "uncertain" ? String(format: localized("%@ est."), displayedAmount) : displayedAmount).font(.subheadline.weight(.semibold)).monospacedDigit().foregroundStyle(KeyalaStyle.cream)
+                if !request.isAgent { Text(request.status == "completed" ? "Actual" : "Estimated").font(.caption2).foregroundStyle(KeyalaStyle.muted) }
+                if request.status != "pending" || request.isAgent { StatusPill(status: request.status, isAgent: request.isAgent) }
             }
         }.padding(.vertical, 8).contentShape(Rectangle())
+        if request.isAgent && request.status == "uncertain" {
+            Label("Uncertain: final cost unknown. Not retried.", systemImage: "exclamationmark.triangle")
+                .font(.caption).foregroundStyle(KeyalaStyle.warning).fixedSize(horizontal: false, vertical: true)
+        }
+        }
     }
 }
 
 struct StatusPill: View {
     let status: String
+    var isAgent = false
     var color: Color { status == "pending" ? KeyalaStyle.warning : (["completed", "approved"].contains(status) ? KeyalaStyle.teal : KeyalaStyle.muted) }
-    var body: some View { Text(LocalizedStringKey(status == "pending" ? "Needs review" : status.capitalized)).font(.caption2.weight(.semibold)).foregroundStyle(color).padding(.horizontal, 8).padding(.vertical, 4).background(color.opacity(0.10), in: Capsule()) }
+    private var label: String {
+        let label: String
+        if isAgent {
+            switch status {
+            case "pending": label = "Pending"
+            case "completed": label = "Done"
+            case "approved", "sending": label = "In progress"
+            default: label = status.capitalized
+            }
+        } else { label = status == "pending" ? "Needs review" : status.capitalized }
+        return label
+    }
+    var body: some View { Text(LocalizedStringKey(label)).font(.caption2.weight(.semibold)).foregroundStyle(color).padding(.horizontal, 8).padding(.vertical, 4).background(color.opacity(0.10), in: Capsule()) }
+}
+
+private struct AgentTerminalTile: View {
+    var size: CGFloat = 56
+    var body: some View {
+        Image(systemName: "terminal")
+            .font(.system(size: size * 0.42, weight: .medium))
+            .foregroundStyle(KeyalaStyle.teal)
+            .frame(width: size, height: size)
+            .background(KeyalaStyle.teal.opacity(0.14), in: RoundedRectangle(cornerRadius: size * 0.28))
+            .accessibilityLabel("Local agent")
+    }
 }
 
 struct RequestDetailView: View {
@@ -191,42 +280,68 @@ struct RequestDetailView: View {
     @State private var showPolicy = false
     @State private var loadingDetail = false
     @State private var deciding = false
+    @State private var decisionTask: Task<Void, Never>?
     @State private var responseExpanded = true
+    @State private var fullRequestExpanded = false
     @State private var access = Policy.once
+    @State private var policyCurrentDate = Date.now
     let request: RequestRecord
+    var returned: (Bool) -> Void = { _ in }
+    @Environment(\.scenePhase) private var phase
+    @Environment(\.accessibilityVoiceOverEnabled) private var voiceOver
+    @State private var approvedHere = false
+    @State private var remaining = 0
+    private var counting: Bool {
+        RequestHistory.shouldReturn(approvedHere: approvedHere, status: current.status, active: phase == .active, voiceOver: voiceOver)
+    }
+    private func stay() {
+        if counting { approvedHere = false; remaining = 0 }
+    }
+    var showAccessOnAppear = false
+    var expandFullRequestOnAppear = false
+    var initialAccessPolicy = Policy.once
     private var current: RequestRecord { store.requests.first(where: { $0.id == request.id }) ?? request }
+    private var agentCanReview: Bool { !current.isAgent || store.canReviewAgentRequest(current, at: policyCurrentDate) }
     private var decisionLayout: AnyLayout {
         dynamicTypeSize.isAccessibilitySize ? AnyLayout(VStackLayout(spacing: 10)) : AnyLayout(HStackLayout(spacing: 12))
     }
     private var accessTitle: String {
         switch access.mode {
-        case "count": "This and the next calls"
-        case "budget": "Within a budget"
+        case "count": current.isAgent ? "Next calls" : "This and the next calls"
+        case "budget": current.isAgent ? "Budget" : "Within a budget"
         case "trust": "Trust this app"
         default: "This call only"
         }
+    }
+    private var displayedEstimate: String {
+        current.isAgent ? String(format: "$%.2f", Double(current.estimatedCostMicrousd) / 1_000_000) : current.estimatedUSD
     }
     var body: some View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 22) {
                     VStack(spacing: 10) {
-                        Text(String(current.appName.prefix(1)).uppercased())
-                            .font(.title.bold()).foregroundStyle(KeyalaStyle.teal)
-                            .frame(width: 60, height: 60).background(KeyalaStyle.teal.opacity(0.10), in: RoundedRectangle(cornerRadius: 17))
                         if current.isAgent {
-                            AgentIdentity(clientLabel: current.clientLabel)
-                            Text("Data goes to \(current.provider.title)").font(.subheadline)
+                            AgentTerminalTile()
+                            AgentIdentity(clientLabel: current.clientLabel, centered: true)
                         } else {
+                            Text(String(current.appName.prefix(1)).uppercased())
+                                .font(.title.bold()).foregroundStyle(KeyalaStyle.teal)
+                                .frame(width: 60, height: 60).background(KeyalaStyle.teal.opacity(0.10), in: RoundedRectangle(cornerRadius: 17))
                             Text(current.appName).font(.title2.bold()).multilineTextAlignment(.center)
                         }
-                        Text("\(current.provider.title) / \(current.model)").font(.subheadline).foregroundStyle(KeyalaStyle.muted).multilineTextAlignment(.center)
+                        HStack(spacing: 6) {
+                            if current.isAgent { Image(systemName: "arrow.right").accessibilityHidden(true) }
+                            ProviderMark(provider: current.provider, size: 18).accessibilityHidden(true)
+                            Text(current.provider.title)
+                            Text(current.model)
+                        }.font(.subheadline).foregroundStyle(KeyalaStyle.muted).multilineTextAlignment(.center)
                         if current.coupon == nil, current.billingVendor == .openRouter && current.provider != .openRouter {
                             Label("Billed through OpenRouter credits", systemImage: "arrow.triangle.branch").font(.subheadline).foregroundStyle(KeyalaStyle.teal)
                             if let model = current.upstreamModel { Text(model).font(.caption).textSelection(.enabled) }
                         }
-                        StatusPill(status: current.status)
-                        Text(current.status == "completed" ? current.actualCostMicrousd.map { String(format: "$%.6f", Double($0) / 1_000_000) } ?? "Not reported" : current.estimatedUSD)
+                        StatusPill(status: current.status, isAgent: current.isAgent)
+                        Text(current.status == "completed" ? current.actualCostMicrousd.map { String(format: "$%.6f", Double($0) / 1_000_000) } ?? "Not reported" : (current.isAgent && current.status == "uncertain" ? String(format: localized("%@ est."), displayedEstimate) : displayedEstimate))
                             .font(.system(size: priceSize, weight: .semibold)).monospacedDigit().minimumScaleFactor(0.6).lineLimit(1)
                         Text(current.status == "completed" ? "Cost from reported usage" : "Estimated cost")
                             .font(.subheadline).foregroundStyle(KeyalaStyle.muted)
@@ -235,8 +350,23 @@ struct RequestDetailView: View {
                     if let coupon = current.coupon {
                         CouponDetails(coupon: coupon)
                     }
+                    if current.isAgent, current.status != "pending", let key = current.keyLabel {
+                        Card {
+                            HStack(alignment: .top) {
+                                Text("Key").foregroundStyle(KeyalaStyle.muted)
+                                Spacer(minLength: 8)
+                                VStack(alignment: .trailing, spacing: 4) {
+                                    Text(key.name).foregroundStyle(KeyalaStyle.cream).multilineTextAlignment(.trailing)
+                                    HStack(spacing: 6) {
+                                        Text("••••\(key.last4)").monospacedDigit()
+                                        if key.removed == true { Text("Removed").foregroundStyle(KeyalaStyle.warning) }
+                                    }.font(.caption).foregroundStyle(KeyalaStyle.muted)
+                                }
+                            }.font(.subheadline)
+                        }
+                    }
                     if current.status == "uncertain" {
-                        Label("The provider may have processed and charged for this request. It will not be retried automatically.", systemImage: "exclamationmark.triangle")
+                        Label(current.isAgent ? "Uncertain: final cost unknown. Not retried." : "The provider may have processed and charged for this request. It will not be retried automatically.", systemImage: "exclamationmark.triangle")
                             .font(.footnote).foregroundStyle(KeyalaStyle.warning)
                     }
                     if current.status == "sending" { ProgressView("Waiting for the provider…") }
@@ -258,14 +388,22 @@ struct RequestDetailView: View {
                                         Text("Full request").font(.headline)
                                         json(payload)
                                     } else {
-                                        DisclosureGroup("Full request") { json(payload) }
+                                        DisclosureGroup(isExpanded: $fullRequestExpanded) {
+                                            json(payload)
+                                        } label: {
+                                            if current.isAgent {
+                                                HStack { Text("Full request"); Spacer(); Text(String(format: localized("%@ chars"), payload.prettyPrinted.count.formatted())).foregroundStyle(KeyalaStyle.muted) }
+                                            } else { Text("Full request") }
+                                        }
                                     }
                                 }
                             }
                         }
                     }
-                    Text("The estimate reserves an allowance; it is not a guarantee of the provider’s final charge.")
-                        .font(.footnote).foregroundStyle(KeyalaStyle.muted)
+                    if !current.isAgent {
+                        Text("The estimate reserves an allowance; it is not a guarantee of the provider’s final charge.")
+                            .font(.footnote).foregroundStyle(KeyalaStyle.muted)
+                    }
                     if current.status == "pending" {
                         Card {
                             if current.coupon != nil {
@@ -273,7 +411,7 @@ struct RequestDetailView: View {
                             } else {
                                 Button { showPolicy = true } label: {
                                     HStack { Text("Allow").foregroundStyle(KeyalaStyle.muted); Spacer(); Text(LocalizedStringKey(accessTitle)); Image(systemName: "chevron.down").font(.caption) }
-                                }.buttonStyle(.plain).disabled(deciding)
+                                }.buttonStyle(.plain).disabled(deciding || !agentCanReview)
                             }
                         }
 
@@ -293,21 +431,69 @@ struct RequestDetailView: View {
                             Button { decide(approve: true) } label: {
                                 HStack { if deciding { ProgressView() }; Text("Allow").lineLimit(1); if requireDeviceAuthentication { Image(systemName: "lock.shield") } }.frame(maxWidth: .infinity)
                             }.buttonStyle(.borderedProminent).tint(KeyalaStyle.teal).foregroundStyle(KeyalaStyle.buttonText)
-                                .disabled(loadingDetail || current.payload == nil || current.coupon.map { $0.status != .active } == true)
+                                .disabled(loadingDetail || current.payload == nil || current.coupon.map { $0.status != .active } == true || !agentCanReview)
                         }.controlSize(.large).disabled(deciding)
                         if requireDeviceAuthentication { Text("Confirm with Face ID, Touch ID or your device passcode.").font(.footnote).foregroundStyle(KeyalaStyle.muted) }
                     }.padding(.horizontal, 20).padding(.vertical, 12).background(KeyalaStyle.navy)
                 }
+                if counting && remaining > 0 {
+                    HStack {
+                        Text(String(format: localized("Activity in %lld s"), Int64(remaining)))
+                        Button("Stay here", action: stay).frame(minHeight: 44)
+                    }.font(.footnote).padding(.horizontal).background(.regularMaterial)
+                }
             }.background(KeyalaStyle.navy).localizedNavigationTitle("Review request").navigationBarTitleDisplayMode(.inline)
                 .toolbar { ToolbarItem(placement: .topBarTrailing) { Button("Done") { dismiss() } } }
                 .sheet(isPresented: $showPolicy) {
-                    ApprovalPolicyView(allowsTrust: current.allowsTrust, includesCurrentCall: true, actionTitle: "Use this access") { policy in access = policy; showPolicy = false }
+                    ApprovalPolicyView(allowsTrust: current.allowsTrust, includesCurrentCall: true, agentMode: current.isAgent, canApply: agentCanReview, actionTitle: "Use this access", initialPolicy: access) { policy in
+                        guard !current.isAgent || store.canReviewAgentRequest(current, at: .now) else { return }
+                        access = policy
+                        showPolicy = false
+                    }.environment(\.dynamicTypeSize, dynamicTypeSize)
                 }
                 .onChange(of: current.allowsTrust) { _, allowed in if !allowed && access.mode == "trust" { access = .once } }
                 .onChange(of: current.coupon?.id) { _, id in if id != nil { showPolicy = false } }
                 .onChange(of: store.contextGeneration) { _, _ in dismiss() }
+                .onAppear {
+                    store.markOpened(request.id)
+                    store.setActiveRequestReview(request.id)
+                    if showAccessOnAppear {
+#if DEBUG
+                        if Bundle.main.bundleIdentifier == "app.keyala.kfadesignqa" {
+                            DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) {
+                                guard current.status == "pending" else { return }
+                                showPolicy = true
+                            }
+                        } else { showPolicy = true }
+#else
+                        showPolicy = true
+#endif
+                    }
+                    if expandFullRequestOnAppear { fullRequestExpanded = true }
+                    if current.isAgent { access = initialAccessPolicy }
+                }
+                .onDisappear {
+                    decisionTask?.cancel()
+                    if store.activeRequestReviewID == request.id { store.setActiveRequestReview(nil) }
+                }
+                .onReceive(Timer.publish(every: 1, on: .main, in: .common).autoconnect()) { policyCurrentDate = $0 }
                 .task(id: "\(request.id):\(current.status)") { loadingDetail = true; await store.loadRequestDetails(id: current.id); loadingDetail = false }
-                .refreshable { await store.loadRequestDetails(id: current.id) }
+                .refreshable { stay(); await store.loadRequestDetails(id: current.id) }
+                .simultaneousGesture(DragGesture(minimumDistance: 3).onChanged { _ in stay() })
+                .simultaneousGesture(LongPressGesture(minimumDuration: 0.3).onEnded { _ in stay() })
+                .simultaneousGesture(TapGesture().onEnded { stay() })
+                .onChange(of: fullRequestExpanded) { _, _ in stay() }
+                .onChange(of: responseExpanded) { _, _ in stay() }
+                .onChange(of: voiceOver) { _, enabled in if enabled { approvedHere = false } }
+                .task(id: counting) {
+                    remaining = 0
+                    guard counting else { return }
+                    for second in (1...15).reversed() {
+                        remaining = second
+                        do { try await Task.sleep(for: .seconds(1)) } catch { return }
+                    }
+                    if counting && !Task.isCancelled { returned(true) }
+                }
         }.presentationDetents([.large])
     }
     private func json(_ value: JSONValue) -> some View {
@@ -316,10 +502,13 @@ struct RequestDetailView: View {
     private func decide(approve: Bool) {
         guard !deciding else { return }
         deciding = true
-        Task {
+        decisionTask = Task {
             defer { deciding = false }
-            await store.decide(current, approve: approve, policy: approve ? access : .once, reviewed: true)
-            if !approve && current.status == "denied" { dismiss() }
+            await store.decide(current, approve: approve, policy: approve ? access : .once, reviewed: true) { status in
+                guard !Task.isCancelled else { return }
+                if !approve && status == "denied" { returned(false) }
+                if approve && !voiceOver { approvedHere = true }
+            }
         }
     }
 }
@@ -333,33 +522,97 @@ struct ApprovalPolicyView: View {
     var isApplying = false
     var allowsTrust = true
     var includesCurrentCall = false
+    var agentMode = false
+    var budgetTitle = "Total budget"
+    var canApply = true
     var actionTitle = "Apply access"
+    var initialPolicy = Policy.once
     var onApprove: (Policy) -> Void
     var body: some View {
         NavigationStack {
             Form {
-                Section("Approval scope") {
-                    Picker("Allow", selection: $mode) { Text("Once").tag("ask"); Text("Next calls").tag("count"); Text("Budget").tag("budget"); if allowsTrust { Text("Trust this app").tag("trust") } }
-                    if mode == "count" {
-                        Stepper("\(count) requests", value: $count, in: 1...100)
-                        if includesCurrentCall { Text("Next calls includes this call.").font(.footnote) }
+                if agentMode {
+                    Section {
+                        agentOption("Once", selected: "ask")
+                        agentOption("Next calls", selected: "count", subtitle: includesCurrentCall ? "Includes this call" : nil)
+                        if mode == "count" {
+                            HStack {
+                                Text(String(format: localized("%d calls"), count))
+                                Spacer()
+                                Stepper("", value: $count,
+                                        in: agentMode ? (includesCurrentCall ? 1...1_000_000 : 0...1_000_000) : 1...100)
+                                    .labelsHidden()
+                                    .accessibilityLabel(Text(String(format: localized("%d calls"), count)))
+                            }.disabled(!canApply)
+                        }
+                        agentOption("Budget", selected: "budget", subtitle: includesCurrentCall ? "Includes this call" : nil)
+                        if mode == "budget" {
+                            HStack {
+                                Text(LocalizedStringKey(agentMode && includesCurrentCall ? "Budget" : budgetTitle))
+                                Spacer()
+                                TextField("USD", value: $budget,
+                                          format: .number.precision(.fractionLength(agentMode ? 2...6 : 2...2)))
+                                    .keyboardType(.decimalPad).multilineTextAlignment(.trailing).frame(width: 100)
+                                    .disabled(!canApply)
+                            }
+                        }
                     }
-                    if mode == "budget" { HStack { Text("Total budget"); Spacer(); TextField("USD", value: $budget, format: .number.precision(.fractionLength(2))).keyboardType(.decimalPad).multilineTextAlignment(.trailing).frame(width: 100) } }
-                    if mode == "trust" { HStack { Text("Daily alert"); Spacer(); TextField("USD", value: $alert, format: .number.precision(.fractionLength(2))).keyboardType(.decimalPad).multilineTextAlignment(.trailing).frame(width: 100) } }
+                } else {
+                    Section("Approval scope") {
+                        Picker("Allow", selection: $mode) { Text("Once").tag("ask"); Text("Next calls").tag("count"); Text("Budget").tag("budget"); if allowsTrust { Text("Trust this app").tag("trust") } }
+                        if mode == "count" {
+                            Stepper(agentMode ? "\(count) calls" : "\(count) requests", value: $count, in: 1...100)
+                            if includesCurrentCall { Text("Next calls includes this call.").font(.footnote) }
+                        }
+                        if mode == "budget" { HStack { Text("Total budget"); Spacer(); TextField("USD", value: $budget, format: .number.precision(.fractionLength(2))).keyboardType(.decimalPad).multilineTextAlignment(.trailing).frame(width: 100) } }
+                        if mode == "trust" { HStack { Text("Daily alert"); Spacer(); TextField("USD", value: $alert, format: .number.precision(.fractionLength(2))).keyboardType(.decimalPad).multilineTextAlignment(.trailing).frame(width: 100) } }
+                    }
+                    Section { Text("You can change or remove app access any time. Estimates are not guaranteed final charges.").font(.footnote).foregroundStyle(KeyalaStyle.muted) }
+                    Section { applyButton }
                 }
-                Section { Text("You can change or remove app access any time. Estimates are not guaranteed final charges.").font(.footnote).foregroundStyle(KeyalaStyle.muted) }
-                Section {
-                    Button(actionTitle) { onApprove(Policy(mode: mode, remainingCount: mode == "count" ? count : nil, remainingUSD: mode == "budget" ? budget : nil, alertUSDPerDay: mode == "trust" ? alert : nil)) }
-                        .disabled(isApplying || (mode == "trust" && !allowsTrust))
-                        .fontWeight(.semibold)
-                        .frame(maxWidth: .infinity)
-                        .buttonStyle(.borderedProminent)
-                        .tint(KeyalaStyle.teal)
-                        .foregroundStyle(KeyalaStyle.navy)
+            }.safeAreaInset(edge: .bottom) {
+                if agentMode { applyButton.padding(.horizontal, 16).padding(.vertical, 10).background(KeyalaStyle.navy) }
+            }.scrollContentBackground(.hidden).background(KeyalaStyle.navy).localizedNavigationTitle(agentMode ? "Access for this agent" : "Access for this app").navigationBarTitleDisplayMode(.inline)
+                .toolbar {
+                    ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
+                    if agentMode {
+                        ToolbarItem(placement: .principal) {
+                            Text("Access for this agent").font(.headline).multilineTextAlignment(.center).lineLimit(2).minimumScaleFactor(0.7)
+                        }
+                    }
                 }
-            }.scrollContentBackground(.hidden).background(KeyalaStyle.navy).localizedNavigationTitle("Access for this app").navigationBarTitleDisplayMode(.inline)
-                .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } } }
-        }.presentationDetents([.medium, .large])
+        }.presentationDetents(agentMode ? [.large] : [.medium, .large])
+            .onAppear {
+                mode = initialPolicy.mode
+                count = initialPolicy.remainingCount ?? 5
+                budget = initialPolicy.remainingUSD ?? 1.0
+                alert = initialPolicy.alertUSDPerDay ?? 0.5
+            }
+    }
+
+    private var applyButton: some View {
+        Button { onApprove(Policy(mode: mode, remainingCount: mode == "count" ? count : nil, remainingUSD: mode == "budget" ? budget : nil, alertUSDPerDay: mode == "trust" ? alert : nil)) } label: { Text(LocalizedStringKey(actionTitle)) }
+            .disabled(isApplying || !canApply || (mode == "trust" && !allowsTrust))
+            .fontWeight(.semibold).frame(maxWidth: .infinity).buttonStyle(.borderedProminent)
+            .tint(KeyalaStyle.teal).foregroundStyle(KeyalaStyle.buttonText)
+            .controlSize(.large)
+    }
+
+    private func agentOption(_ title: LocalizedStringKey, selected value: String, subtitle: LocalizedStringKey? = nil) -> some View {
+        Button { if canApply { mode = value } } label: {
+            HStack(spacing: 12) {
+                Image(systemName: mode == value ? "largecircle.fill.circle" : "circle")
+                    .foregroundStyle(mode == value ? KeyalaStyle.teal : KeyalaStyle.muted)
+                    .accessibilityHidden(true)
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(title).foregroundStyle(KeyalaStyle.cream)
+                    if let subtitle { Text(subtitle).font(.caption).foregroundStyle(KeyalaStyle.muted) }
+                }
+                Spacer()
+            }.frame(minHeight: 40).contentShape(Rectangle())
+        }.buttonStyle(.plain).disabled(!canApply)
+            .accessibilityElement(children: .combine)
+            .accessibilityValue(mode == value ? Text("Selected") : Text("Not selected"))
     }
 }
 
@@ -397,6 +650,9 @@ struct GrantsView: View {
                 R6Action(id: "coupons", title: "Coupons", systemImage: "ticket") { showCoupons = true },
                 R6Action(id: "scan", title: "Scan QR code", systemImage: "qrcode.viewfinder") {
                     NotificationCenter.default.post(name: .keyalaConnectApp, object: true)
+                },
+                R6Action(id: "manual", title: "Enter pairing code", systemImage: "keyboard") {
+                    NotificationCenter.default.post(name: .keyalaConnectApp, object: "manual")
                 }
         ]))
         .toolbar(.hidden, for: .navigationBar)
@@ -412,15 +668,23 @@ private struct CompactGrantRow: View {
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     var body: some View {
+        if grant.isAgent {
+            TimelineView(.periodic(from: .now, by: 1)) { context in row(at: context.date) }
+        } else {
+            row(at: .now)
+        }
+    }
+
+    private func row(at date: Date) -> some View {
         HStack(spacing: 12) {
             avatar
             if dynamicTypeSize.isAccessibilitySize {
-                VStack(alignment: .leading, spacing: 5) { identity; status }
+                VStack(alignment: .leading, spacing: 5) { identity(at: date); status(at: date) }
                 Spacer(minLength: 0)
             } else {
-                identity
+                identity(at: date)
                 Spacer(minLength: 6)
-                status
+                status(at: date)
             }
         }
         .padding(.horizontal, 10).padding(.vertical, 8)
@@ -429,21 +693,24 @@ private struct CompactGrantRow: View {
         .accessibilityElement(children: .combine)
     }
 
-    private var avatar: some View {
+    @ViewBuilder private var avatar: some View {
         let colors = [Color(red: 0.23, green: 0.37, blue: 0.61),
                       Color(red: 0.17, green: 0.41, blue: 0.29),
                       Color(red: 0.52, green: 0.27, blue: 0.47)]
         let index = grant.id.utf8.reduce(0) { ($0 + Int($1)) % colors.count }
-        return Text(grant.appName.first.map { String($0).uppercased() } ?? "?")
-            .font(.headline).foregroundStyle(.white).lineLimit(1).minimumScaleFactor(0.6)
-            .frame(width: 38, height: 38)
-            .background(colors[index], in: RoundedRectangle(cornerRadius: 11))
-            .accessibilityHidden(true)
+        if grant.isAgent { AgentTerminalTile(size: 38) }
+        else {
+            Text(grant.appName.first.map { String($0).uppercased() } ?? "?")
+                .font(.headline).foregroundStyle(.white).lineLimit(1).minimumScaleFactor(0.6)
+                .frame(width: 38, height: 38)
+                .background(colors[index], in: RoundedRectangle(cornerRadius: 11))
+                .accessibilityHidden(true)
+        }
     }
 
-    private var identity: some View {
+    private func identity(at date: Date) -> some View {
         VStack(alignment: .leading, spacing: 4) {
-            if grant.isAgent { AgentIdentity(clientLabel: grant.clientLabel) }
+            if grant.isAgent { Text(grant.clientLabel?.isEmpty == false ? grant.clientLabel ?? grant.appName : grant.appName).font(.headline).foregroundStyle(KeyalaStyle.cream) }
             else { Text(grant.appName).font(.headline).foregroundStyle(KeyalaStyle.cream) }
             HStack(spacing: 4) {
                 ProviderMark(provider: grant.provider, size: 16).accessibilityHidden(true)
@@ -454,11 +721,18 @@ private struct CompactGrantRow: View {
                 }
             }
             .font(.caption).foregroundStyle(KeyalaStyle.muted)
-            if grant.isAgent { AgentConnectionEnd(expiresAt: grant.expiresAt).font(.caption).foregroundStyle(KeyalaStyle.muted) }
+            if grant.isAgent {
+                HStack(spacing: 4) {
+                    Image(systemName: "clock").accessibilityHidden(true)
+                    if let expiry = AgentAccessRules.expiryDate(grant.expiresAt), expiry > date {
+                        Text("Ends in \(expiry, style: .relative)")
+                    } else { Text("Ended") }
+                }.font(.caption).foregroundStyle(AgentAccessRules.isExpired(grant, at: date) ? KeyalaStyle.warning : KeyalaStyle.muted)
+            }
         }
     }
 
-    @ViewBuilder private var status: some View {
+    @ViewBuilder private func status(at date: Date) -> some View {
         if let coupon = grant.coupon {
             HStack(spacing: 4) {
                 Image(systemName: "ticket").accessibilityHidden(true)
@@ -474,6 +748,10 @@ private struct CompactGrantRow: View {
             .padding(.horizontal, 8).padding(.vertical, 5)
             .foregroundStyle(coupon.status == .active ? Color.white : KeyalaStyle.muted)
             .background(coupon.status == .active ? CouponStyle.green : KeyalaStyle.muted.opacity(0.12), in: RoundedRectangle(cornerRadius: 7))
+        } else if grant.isAgent && AgentAccessRules.isExpired(grant, at: date) {
+            Text("Pair again").font(.caption.weight(.semibold)).foregroundStyle(KeyalaStyle.warning)
+                .padding(.horizontal, 8).padding(.vertical, 5)
+                .background(RoundedRectangle(cornerRadius: 7).strokeBorder(KeyalaStyle.warning.opacity(0.7)))
         } else if needsKey {
             Text("Needs key").font(.caption.weight(.semibold)).foregroundStyle(KeyalaStyle.warning)
                 .padding(.horizontal, 8).padding(.vertical, 5)
@@ -797,14 +1075,20 @@ struct CouponClaimView: View {
 
 struct AgentIdentity: View {
     let clientLabel: String?
+    var centered = false
     var body: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Label("Local agent", systemImage: "desktopcomputer").font(.headline)
+        VStack(alignment: centered ? .center : .leading, spacing: 6) {
+            Text("Local agent").font(.headline).foregroundStyle(KeyalaStyle.teal)
+                .padding(.horizontal, 9).padding(.vertical, 5)
+                .background(KeyalaStyle.teal.opacity(0.12), in: Capsule())
             if let clientLabel, !clientLabel.isEmpty {
-                Text(clientLabel).textSelection(.enabled)
-                Text("Self-reported by this computer").font(.caption).foregroundStyle(KeyalaStyle.muted)
+                Text(clientLabel).font(.headline).foregroundStyle(KeyalaStyle.cream).multilineTextAlignment(centered ? .center : .leading).textSelection(.enabled)
+                Text("self-reported").font(.caption2.weight(.medium)).foregroundStyle(KeyalaStyle.muted)
+                    .padding(.horizontal, 6).padding(.vertical, 2)
+                    .overlay(Capsule().strokeBorder(KeyalaStyle.muted.opacity(0.5)))
             }
-        }.accessibilityElement(children: .combine)
+        }.frame(maxWidth: .infinity, alignment: centered ? .center : .leading)
+            .accessibilityElement(children: .combine)
     }
 }
 
@@ -816,9 +1100,9 @@ struct AgentConnectionEnd: View {
             let plain = formatter.date(from: expiresAt)
             let _ = formatter.formatOptions.insert(.withFractionalSeconds)
             if let end = plain ?? formatter.date(from: expiresAt) {
-                if end <= context.date { Text("Ended, pair again") }
+                if end <= context.date { Text("Ended") }
                 else { Text("Ends in \(end, style: .relative)") }
-            } else { Text("Ends at \(expiresAt.asDate)") }
+            } else { Text("Ended") }
         }
     }
 }
@@ -831,7 +1115,17 @@ struct GrantCard: View {
     let grant: GrantRecord
     var body: some View {
         Card { VStack(alignment: .leading, spacing: 14) {
-            HStack { VStack(alignment: .leading, spacing: 4) { if grant.isAgent { AgentIdentity(clientLabel: grant.clientLabel) } else { Text(grant.appName).font(.headline).foregroundStyle(KeyalaStyle.cream) }; Text(grant.model.isEmpty ? grant.provider.title : "\(grant.provider.title)  /  \(grant.model)").font(.caption).foregroundStyle(KeyalaStyle.muted) }; Spacer(); Image(systemName: "chevron.right").font(.caption.bold()).foregroundStyle(KeyalaStyle.muted) }
+            HStack(spacing: 10) {
+                if grant.isAgent { AgentTerminalTile(size: 38) }
+                VStack(alignment: .leading, spacing: 4) {
+                    if grant.isAgent { AgentIdentity(clientLabel: grant.clientLabel, centered: true) }
+                    else { Text(grant.appName).font(.headline).foregroundStyle(KeyalaStyle.cream) }
+                    Text(grant.model.isEmpty ? grant.provider.title : "\(grant.provider.title)  /  \(grant.model)")
+                        .font(.caption).foregroundStyle(KeyalaStyle.muted)
+                }
+                Spacer()
+                Image(systemName: "chevron.right").font(.caption.bold()).foregroundStyle(KeyalaStyle.muted)
+            }
             if let coupon = grant.coupon {
                 CouponDetails(coupon: coupon)
             } else {
@@ -852,48 +1146,71 @@ struct GrantCard: View {
 }
 
 struct GrantDetailView: View {
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @EnvironmentObject private var store: AppStore
     @Environment(\.dismiss) private var dismiss
+    @State private var now = Date.now
+    @State private var contextGenerationAtOpen = 0
     @State private var showPolicy = false
     @State private var showRebind = false
     @State private var rebindKeyID: String?
     @State private var rebindError: String?
     @State private var confirmDisconnect = false
+    @State private var copiedCommand = false
     @State private var updating = false
     let grant: GrantRecord
+    var showAccessOnAppear = false
     private var current: GrantRecord { store.grants.first(where: { $0.id == grant.id }) ?? grant }
+    private var agentCanEdit: Bool {
+        guard let latest = store.grants.first(where: { $0.id == current.id }) else { return false }
+        return contextGenerationAtOpen == store.contextGeneration && AgentAccessRules.canChangeAccess(latest, at: now)
+    }
+    private var agentExpired: Bool { current.isAgent && !agentCanEdit }
+    private var pairCommand: String? { AgentAccessRules.pairCommand(for: current) }
     var body: some View {
         NavigationStack {
-            ScrollView { VStack(alignment: .leading, spacing: 18) {
-                GrantCard(grant: current)
-                if current.coupon == nil, current.billingVendor == .openRouter && current.provider != .openRouter {
-                    Label("Billed through OpenRouter credits", systemImage: "arrow.triangle.branch").foregroundStyle(KeyalaStyle.teal)
-                }
-                InfoBanner()
-                if current.coupon == nil {
-                    let choices = store.keys.filter { $0.provider == (current.billingVendor ?? current.provider) }
-                    if let key = choices.first(where: { $0.id == current.keyID }) {
-                        LabeledContent("Key for this app", value: key.selectionTitle)
-                    } else {
-                        Label("This app needs a key", systemImage: "exclamationmark.triangle").foregroundStyle(KeyalaStyle.warning)
+            ScrollView {
+                VStack(alignment: .leading, spacing: 18) {
+                    if current.isAgent { agentPanel }
+                    else {
+                        GrantCard(grant: current)
+                        if current.coupon == nil, current.billingVendor == .openRouter && current.provider != .openRouter {
+                            Label("Billed through OpenRouter credits", systemImage: "arrow.triangle.branch").foregroundStyle(KeyalaStyle.teal)
+                        }
+                        InfoBanner()
+                        if current.coupon == nil {
+                            let choices = store.keys.filter { $0.provider == (current.billingVendor ?? current.provider) }
+                            if let key = choices.first(where: { $0.id == current.keyID }) {
+                                LabeledContent("Key for this app", value: key.selectionTitle)
+                            } else {
+                                Label("This app needs a key", systemImage: "exclamationmark.triangle").foregroundStyle(KeyalaStyle.warning)
+                            }
+                            Button("Change key") {
+                                rebindError = nil
+                                rebindKeyID = current.keyID
+                                showRebind = true
+                            }.disabled(updating || store.demoMode || !choices.contains(where: { $0.id != current.keyID }))
+                            Button { showPolicy = true } label: { Label("Change policy", systemImage: "slider.horizontal.3").frame(maxWidth: .infinity).padding(14).background(.white.opacity(0.08), in: Capsule()) }.disabled(updating)
+                        } else {
+                            Text("Coupon calls must be approved one at a time.").font(.footnote).foregroundStyle(KeyalaStyle.muted)
+                        }
                     }
-                    if !current.isAgent {
-                        Button("Change key") {
-                            rebindError = nil
-                            rebindKeyID = current.keyID
-                            showRebind = true
-                        }.disabled(updating || store.demoMode || !choices.contains(where: { $0.id != current.keyID }))
-                    }
-                    Button { showPolicy = true } label: { Label("Change policy", systemImage: "slider.horizontal.3").frame(maxWidth: .infinity).padding(14).background(.white.opacity(0.08), in: Capsule()) }.disabled(updating)
+                    if updating { ProgressView() }
+                }.padding(20)
+            }.safeAreaInset(edge: .bottom) {
+                if current.isAgent {
+                    Button(role: .destructive) { confirmDisconnect = true } label: {
+                        Text(agentExpired ? "Remove from list" : "Disconnect")
+                            .frame(maxWidth: .infinity).padding(14)
+                            .background(.white.opacity(0.08), in: Capsule())
+                    }.disabled(updating).padding(.horizontal, 20).padding(.vertical, 10).background(KeyalaStyle.navy)
                 } else {
-                    Text("Coupon calls must be approved one at a time.").font(.footnote).foregroundStyle(KeyalaStyle.muted)
+                    Button(role: .destructive) { confirmDisconnect = true } label: { Label("Disconnect app", systemImage: "hand.raised.slash").frame(maxWidth: .infinity).padding(14).background(Color.red.opacity(0.16), in: Capsule()) }.disabled(updating).padding(.horizontal, 20).padding(.vertical, 10).background(KeyalaStyle.navy)
                 }
-                Button(role: .destructive) { confirmDisconnect = true } label: { Label("Disconnect app", systemImage: "hand.raised.slash").frame(maxWidth: .infinity).padding(14).background(Color.red.opacity(0.16), in: Capsule()) }.disabled(updating)
-                if updating { ProgressView() }
-            }.padding(20) }.background(KeyalaStyle.navy.ignoresSafeArea()).localizedNavigationTitle(grant.appName).navigationBarTitleDisplayMode(.inline)
+            }.background(KeyalaStyle.navy.ignoresSafeArea()).localizedNavigationTitle(grant.appName).navigationBarTitleDisplayMode(.inline)
                 .toolbar { ToolbarItem(placement: .topBarTrailing) { Button("Done") { dismiss() } } }
                 .confirmationDialog("Disconnect this app?", isPresented: $confirmDisconnect, titleVisibility: .visible) {
-                    Button("Disconnect app", role: .destructive) {
+                    Button(current.isAgent ? (agentExpired ? "Remove from list" : "Disconnect") : "Disconnect app", role: .destructive) {
                         updating = true
                         Task { defer { updating = false }; if await store.revoke(grant) { dismiss() } }
                     }
@@ -924,15 +1241,100 @@ struct GrantDetailView: View {
                     }
                 }
                 .sheet(isPresented: $showPolicy) {
-                    ApprovalPolicyView(isApplying: updating, allowsTrust: !current.isAgent) { policy in
+                    ApprovalPolicyView(isApplying: updating, allowsTrust: !current.isAgent, agentMode: current.isAgent, budgetTitle: current.isAgent ? "Future calls" : "Total budget", canApply: !current.isAgent || agentCanEdit, initialPolicy: current.accessPolicy) { policy in
+                        guard !current.isAgent || (contextGenerationAtOpen == store.contextGeneration &&
+                            store.grants.first(where: { $0.id == current.id }).map { AgentAccessRules.canChangeAccess($0, at: .now) } == true) else { return }
                         guard !updating else { return }
                         updating = true
-                        Task { defer { updating = false }; if await store.update(grant, policy: policy) { showPolicy = false } }
-                    }
+                        Task { defer { updating = false }; if await store.update(grant, policy: policy, expectedGeneration: contextGenerationAtOpen) { showPolicy = false } }
+                    }.environment(\.dynamicTypeSize, dynamicTypeSize)
                 }
                 .onChange(of: current.isAgent) { _, agent in if agent { showRebind = false } }
-            .onChange(of: store.contextGeneration) { _, _ in dismiss() }
+                .onReceive(Timer.publish(every: 1, on: .main, in: .common).autoconnect()) { now = $0 }
+                .onAppear { contextGenerationAtOpen = store.contextGeneration }
+                .onAppear {
+                    guard showAccessOnAppear && !agentExpired else { return }
+#if DEBUG
+                    if Bundle.main.bundleIdentifier == "app.keyala.kfadesignqa" {
+                        DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) {
+                            guard !agentExpired,
+                                  store.grants.contains(where: { $0.id == current.id }) else { return }
+                            showPolicy = true
+                        }
+                    } else { showPolicy = true }
+#else
+                    showPolicy = true
+#endif
+                }
+                .onChange(of: store.grants.map(\.id)) { _, ids in if !ids.contains(current.id) { dismiss() } }
+                .onChange(of: store.contextGeneration) { _, _ in dismiss() }
         }
+    }
+
+    @ViewBuilder private var agentPanel: some View {
+        VStack(spacing: 18) {
+            VStack(spacing: 8) {
+                AgentTerminalTile()
+                AgentIdentity(clientLabel: current.clientLabel, centered: true)
+                HStack(spacing: 5) {
+                    Image(systemName: "clock").accessibilityHidden(true)
+                    AgentConnectionEnd(expiresAt: current.expiresAt)
+                }.font(.subheadline).foregroundStyle(agentExpired ? KeyalaStyle.warning : KeyalaStyle.muted)
+            }.frame(maxWidth: .infinity)
+            Card {
+                VStack(spacing: 0) {
+                    agentRow("Provider") {
+                        ProviderMark(provider: current.provider, size: 18).accessibilityHidden(true)
+                        Text(current.provider.rawValue == "gemini" ? "Google Gemini" : current.provider.title)
+                    }
+                    Divider().overlay(KeyalaStyle.line)
+                    agentRow("Key") {
+                        let label = current.keyLabel
+                        if let label { Text("\(label.name)  ••••\(label.last4)") }
+                        else { Text("Removed key") }
+                        Image(systemName: "lock.fill").font(.caption).accessibilityLabel("Locked key")
+                    }
+                    Divider().overlay(KeyalaStyle.line)
+                    Button { if !agentExpired { showPolicy = true } } label: {
+                        agentRow("Access") {
+                            Text(agentExpired ? "—" : accessSummary(current))
+                            if !agentExpired { Image(systemName: "chevron.right").font(.caption) }
+                        }
+                    }.buttonStyle(.plain).disabled(agentExpired || updating)
+                    Divider().overlay(KeyalaStyle.line)
+                    agentRow("Spent") { Text(current.spentUSD + ", " + String(format: localized("%d calls"), current.usedRequests)) }
+                }
+            }
+            if agentExpired {
+                Card {
+                    VStack(alignment: .leading, spacing: 10) {
+                        Text("Pair again").font(.headline)
+                        Button {
+                            guard let pairCommand else { return }
+                            UIPasteboard.general.string = pairCommand
+                            copiedCommand = true
+                            store.showSuccess("Command copied.")
+                        } label: {
+                            HStack { Text(pairCommand ?? "").font(.system(.footnote, design: .monospaced)).lineLimit(2).textSelection(.enabled); Spacer(); Image(systemName: copiedCommand ? "checkmark" : "doc.on.doc").accessibilityLabel("Copy command") }
+                        }.buttonStyle(.plain).accessibilityLabel("Copy pair again command").disabled(pairCommand == nil)
+                    }
+                }
+            }
+        }
+    }
+
+    private func agentRow<Content: View>(_ title: LocalizedStringKey, @ViewBuilder value: () -> Content) -> some View {
+        HStack {
+            Text(title).foregroundStyle(KeyalaStyle.muted)
+            Spacer(minLength: 8)
+            value().foregroundStyle(KeyalaStyle.cream)
+        }.font(.subheadline).frame(minHeight: 48)
+    }
+
+    private func accessSummary(_ grant: GrantRecord) -> String {
+        if let count = grant.maxRequests { return String(format: localized("Next calls, %d left"), count) }
+        if let budget = grant.budgetMicrousd { return String(format: localized("Budget, $%.2f"), Double(budget) / 1_000_000) }
+        return localized("Ask each time")
     }
 
     private func rebind() {
@@ -1285,15 +1687,15 @@ struct SettingsView: View {
                         if value { showSwipeWarning = true } else { allowSwipeOnce = false }
                     })).labelsHidden()
                 }.frame(minHeight: 44)
-                Button {
-                    Task { await manageNotifications() }
-                } label: {
-                    HStack {
-                        LabeledContent("Notifications") { Text(notificationTitle) }
-                        Image(systemName: "chevron.right").font(.caption.weight(.semibold))
-                            .foregroundStyle(KeyalaStyle.muted).accessibilityHidden(true)
-                    }.frame(minHeight: 44)
-                }.buttonStyle(.plain).disabled(notificationStatus == nil)
+                Toggle("Notifications", isOn: Binding(get: { store.notificationsEnabled }, set: { enabled in
+                    if enabled { Task { await manageNotifications() } }
+                    else { store.disableNotifications() }
+                })).disabled(notificationStatus == nil || notificationStatus == .denied)
+                if notificationStatus == .denied {
+                    Button("Enable in system settings") {
+                        if let url = URL(string: UIApplication.openNotificationSettingsURLString) { openURL(url) }
+                    }
+                }
             }
             Section("Billing") {
                 routingRow
@@ -1382,14 +1784,6 @@ struct SettingsView: View {
         }
     }
 
-    private var notificationTitle: LocalizedStringKey {
-        switch notificationStatus {
-        case .authorized, .provisional, .ephemeral: "On"
-        case .denied, .notDetermined: "Off"
-        default: "—"
-        }
-    }
-
     @ViewBuilder private var routingRow: some View {
         if store.account == nil {
             NavigationLink {
@@ -1461,12 +1855,8 @@ struct SettingsView: View {
     }
 
     private func manageNotifications() async {
-        if notificationStatus == .notDetermined {
-            await store.requestNotifications()
-            await readNotificationStatus()
-        } else if let url = URL(string: UIApplication.openSettingsURLString) {
-            openURL(url)
-        }
+        await store.requestNotifications()
+        await readNotificationStatus()
     }
 }
 
@@ -1505,10 +1895,18 @@ struct DeveloperOptionsView: View {
 struct ConnectAppView: View {
     var addingKey = false
     var autoScan = false
+    var manualEntry = false
+    @FocusState private var focusCode: Bool
+    @State private var didFocus = false
+    var initialCode: String? = nil
+    var screenshotPreview: ConnectPreview? = nil
+    var screenshotReview = false
     @State private var didAutoScan = false
     @EnvironmentObject private var store: AppStore
     @Environment(\.dismiss) private var dismiss
     @State private var code = ""
+    @State private var reviewRequested = false
+    @State private var previewRequestRevision = 0
     @State private var pairing: (code: String, generation: Int, preview: ConnectPreview)?
     @State private var showScanner = false
     @State private var scannerGeneration: Int?
@@ -1522,7 +1920,49 @@ struct ConnectAppView: View {
     @State private var loading = false
     private var enteredCode: String? { PairingLink.code(from: code) }
     private var couponCode: String? { CouponLink.code(from: code) }
-    private var previewTaskID: String { "\(store.contextGeneration):\(store.account?.id ?? ""):\(code)" }
+    private var reviewedAgentPairing: (code: String, generation: Int, preview: ConnectPreview)? {
+        guard let pairing, pairing.code == enteredCode, pairing.generation == store.contextGeneration,
+              pairing.preview.isAgent else { return nil }
+        return pairing
+    }
+    private var isAgentCodeEntry: Bool { !addingKey && couponCode == nil && pairing == nil }
+    private var codeEntryBinding: Binding<String> {
+        Binding(get: { code }, set: { value in
+            guard value != code else { return }
+            code = PairingLink.edited(value, server: store.serverURL)
+            reviewRequested = false
+            pairing = nil
+            selectedKeyID = nil
+        })
+    }
+    private var agentCodeEntry: some View {
+        Form {
+            Section("Connection code") {
+                TextField("KY-…", text: codeEntryBinding)
+                    .focused($focusCode)
+                    .task {
+                        guard manualEntry, !didFocus, store.pendingConnectCode == nil else { return }
+                        didFocus = true
+                        code = "KY-"
+                        await Task.yield()
+                        focusCode = true
+                    }
+                    .textInputAutocapitalization(.characters).autocorrectionDisabled().disabled(deciding)
+                if loading { ProgressView("Loading connection…") }
+                Button("Review") { previewRequestRevision += 1; reviewRequested = true }
+                    .disabled(deciding || enteredCode == nil || !PairingLink.matchesServer(code, activeServer: store.serverURL))
+                if enteredCode != nil && !PairingLink.matchesServer(code, activeServer: store.serverURL) {
+                    Text("This connection belongs to a different Keyala server. Choose the matching server in Settings > Developer options, then scan again. Your server has not changed.")
+                        .font(.footnote).foregroundStyle(KeyalaStyle.warning)
+                }
+                if !code.isEmpty && code != "KY-" && enteredCode == nil {
+                    Text("Enter the KY- connection code.").font(.footnote).foregroundStyle(KeyalaStyle.muted)
+                }
+            }
+        }
+        .scrollContentBackground(.hidden)
+    }
+    private var previewTaskID: String { "\(store.contextGeneration):\(store.account?.id ?? ""):\(code):\(reviewRequested):\(previewRequestRevision)" }
 
     var body: some View {
         Group {
@@ -1532,6 +1972,10 @@ struct ConnectAppView: View {
                     Text("Your pairing link will stay here while you sign in.").foregroundStyle(KeyalaStyle.muted)
                     AccountView()
                 }.padding(.top)
+            } else if let pairing = reviewedAgentPairing {
+                agentReviewScreen(pairing)
+            } else if isAgentCodeEntry {
+                agentCodeEntry
             } else {
                 Form {
                     Section {
@@ -1548,10 +1992,18 @@ struct ConnectAppView: View {
                             Button("Review setup link") { _ = store.acceptEnrollment(setupLink) }.disabled(EnrollmentLink.id(from: setupLink) == nil)
                         }
                     } else { Section("Can’t scan? Enter the code") {
-                        TextField("KY-… or KC-…", text: $code).textInputAutocapitalization(.never).autocorrectionDisabled().disabled(deciding)
+                        TextField("Connection code", text: Binding(get: { code }, set: { value in
+                            guard value != code else { return }
+                            code = value
+                            reviewRequested = false
+                            pairing = nil
+                            selectedKeyID = nil
+                        })).textInputAutocapitalization(.never).autocorrectionDisabled().disabled(deciding)
                         if loading { ProgressView("Loading connection…") }
                         else if couponCode != nil {
                             Button("Review coupon") { _ = store.acceptCoupon(code) }.disabled(deciding)
+                        } else if enteredCode != nil && PairingLink.matchesServer(code, activeServer: store.serverURL) {
+                            Button("Review") { previewRequestRevision += 1; reviewRequested = true }.disabled(deciding)
                         }
                         else if enteredCode != nil && !PairingLink.matchesServer(code, activeServer: store.serverURL) {
                             Text("This connection belongs to a different Keyala server. Choose the matching server in Settings > Developer options, then scan again. Your server has not changed.").font(.footnote).foregroundStyle(KeyalaStyle.warning)
@@ -1562,10 +2014,8 @@ struct ConnectAppView: View {
                         let preview = pairing.preview
                         Section("Review connection") {
                             if preview.isAgent {
+                                AgentTerminalTile()
                                 AgentIdentity(clientLabel: preview.clientLabel)
-                                Text("An AI agent running on your computer. It cannot access your key; each use starts with your approval.").font(.footnote)
-                                Text("Data goes to \(preview.vendor.title)")
-                                Text("Ends 24 hours after connecting.").font(.footnote)
                             } else {
                                 Text(preview.app.name).font(.title2.bold())
                                 if let host = preview.sourceHost {
@@ -1585,6 +2035,24 @@ struct ConnectAppView: View {
                                 } else {
                                     Text("This coupon is unavailable for this connection.").foregroundStyle(KeyalaStyle.warning)
                                 }
+                            } else if preview.isAgent {
+                                let eligible = store.keys.filter { $0.provider == preview.keyProvider }
+                                LabeledContent("Data goes to") {
+                                    HStack(spacing: 6) {
+                                        ProviderMark(provider: preview.vendor, size: 18).accessibilityHidden(true)
+                                        Text(preview.vendor.rawValue == "gemini" ? "Google Gemini" : preview.vendor.title)
+                                    }
+                                }
+                                if eligible.isEmpty {
+                                    NavigationLink("Add your \(preview.keyProvider.title) key first") { VaultView(returnConnectCode: pairing.code, suggestedProvider: preview.keyProvider) }
+                                } else {
+                                    Picker("Key", selection: $selectedKeyID) {
+                                        Text("Choose a key").tag(nil as String?)
+                                        ForEach(eligible) { key in Text(key.selectionTitle).tag(Optional(key.id)) }
+                                    }
+                                }
+                                LabeledContent("Each call", value: "Asks you first")
+                                LabeledContent("Ends", value: "In 24 hours")
                             } else {
                                 if preview.keyProvider == preview.vendor { Text("Requests access to your \(preview.vendor.title) key.") }
                                 else { Text("Requests the \(preview.vendor.title) API through OpenRouter.") }
@@ -1608,24 +2076,44 @@ struct ConnectAppView: View {
                                     if !preview.isAgent && preview.requiresAsk == false { showPairPolicy = true } else { decide(approve: true) }
                                 }.disabled(deciding || !eligible.contains { $0.id == selectedKeyID })
                             }
-                            Button("Deny connection", role: .destructive) { decide(approve: false) }.disabled(deciding)
+                            if !preview.isAgent { Button("Deny connection", role: .destructive) { decide(approve: false) }.disabled(deciding) }
                         }
                     }
-                }.scrollContentBackground(.hidden)
+                }
+                .safeAreaInset(edge: .bottom) {
+                    if let pairing, pairing.preview.isAgent, pairing.generation == store.contextGeneration {
+                        HStack(spacing: 12) {
+                            Button("Deny", role: .destructive) { decide(approve: false) }.buttonStyle(.bordered)
+                            Button("Connect") { decide(approve: true) }.buttonStyle(.borderedProminent).tint(KeyalaStyle.teal).foregroundStyle(KeyalaStyle.buttonText)
+                                .disabled(deciding || !store.keys.contains { $0.id == selectedKeyID && $0.provider == pairing.preview.keyProvider })
+                        }.controlSize(.large).padding(.horizontal, 16).padding(.vertical, 10).background(KeyalaStyle.navy)
+                    }
+                }
+                .scrollContentBackground(.hidden)
             }
-        }.background(KeyalaStyle.navy).localizedNavigationTitle(addingKey ? "Scan key setup QR" : "Connect an app").navigationBarTitleDisplayMode(.inline)
+        }.background(KeyalaStyle.navy).localizedNavigationTitle(addingKey ? "Scan key setup QR" : (reviewedAgentPairing != nil ? "Review connection" : (isAgentCodeEntry ? "Connect" : "Connect an app"))).navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Done") { dismiss() } } }
-            .onAppear { if let pending = store.pendingConnectCode { code = pending } }
+            .onAppear {
+                if let initialCode { code = initialCode }
+                if let pending = store.pendingConnectCode { code = pending }
+                if let screenshotPreview, let codeValue = enteredCode {
+                    pairing = (codeValue, store.contextGeneration, screenshotPreview)
+                    reviewRequested = screenshotReview
+                }
+            }
             .task {
                 guard autoScan, !didAutoScan, store.pendingConnectCode == nil,
                       store.account != nil || store.demoMode else { return }
                 didAutoScan = true
                 await openScanner()
             }
-            .onChange(of: store.pendingConnectCode) { _, value in if let value { code = value; showScanner = false } }
+            .onChange(of: store.pendingConnectCode) { _, value in if let value { code = value; reviewRequested = false; showScanner = false } }
             .onChange(of: store.linkGeneration) { _, _ in scannedValue = nil; showScanner = false }
             .onChange(of: store.contextGeneration) { _, _ in pairing = nil; selectedKeyID = nil; showPairPolicy = false; showScanner = false; scannerGeneration = nil }
             .task(id: previewTaskID) { await loadPreview() }
+            .alert("Keyala", isPresented: $store.showError) {
+                Button("OK", role: .cancel) { }
+            } message: { Text(store.errorMessage) }
             .sheet(isPresented: $showPairPolicy) { ApprovalPolicyView { policy in showPairPolicy = false; decide(approve: true, policy: policy) } }
             .sheet(isPresented: $showScanner, onDismiss: processScannedValue) {
                 NavigationStack {
@@ -1642,11 +2130,77 @@ struct ConnectAppView: View {
                 }
             }
     }
+    private func agentReviewScreen(_ pairing: (code: String, generation: Int, preview: ConnectPreview)) -> some View {
+        let preview = pairing.preview
+        let eligible = store.keys.filter { $0.provider == preview.keyProvider }
+        return ScrollView {
+            VStack(spacing: 20) {
+                AgentTerminalTile(size: 68)
+                AgentIdentity(clientLabel: preview.clientLabel, centered: true)
+                Card {
+                    VStack(spacing: 0) {
+                        LabeledContent("Data goes to") {
+                            HStack(spacing: 6) {
+                                ProviderMark(provider: preview.vendor, size: 18).accessibilityHidden(true)
+                                Text(preview.vendor.rawValue == "gemini" ? "Google Gemini" : preview.vendor.title)
+                            }
+                        }.frame(minHeight: 52)
+                        Divider().overlay(KeyalaStyle.line)
+                        if eligible.isEmpty {
+                            LabeledContent("Key") {
+                                NavigationLink("Add your \(preview.keyProvider.title) key first") {
+                                    VaultView(returnConnectCode: pairing.code, suggestedProvider: preview.keyProvider)
+                                }
+                            }.frame(minHeight: 56)
+                        } else {
+                            LabeledContent("Key") {
+                                Picker("Key", selection: $selectedKeyID) {
+                                    Text("Choose a key").tag(nil as String?)
+                                    ForEach(eligible) { key in Text(key.selectionTitle).tag(Optional(key.id)) }
+                                }.labelsHidden()
+                            }.frame(minHeight: 56)
+                        }
+                        Divider().overlay(KeyalaStyle.line)
+                        LabeledContent("Each call", value: "Asks you first").frame(minHeight: 52)
+                        Divider().overlay(KeyalaStyle.line)
+                        LabeledContent("Ends", value: "In 24 hours").frame(minHeight: 52)
+                    }.padding(.horizontal, 14)
+                }
+                Spacer(minLength: 0)
+            }.padding(20)
+        }
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            HStack(spacing: 12) {
+                Button(role: .destructive) { decide(approve: false) } label: {
+                    Text("Deny").frame(maxWidth: .infinity).padding(.vertical, 10)
+                }.buttonStyle(.bordered).frame(maxWidth: .infinity)
+                Button { decide(approve: true) } label: {
+                    Text("Connect").frame(maxWidth: .infinity).padding(.vertical, 10)
+                }
+                    .buttonStyle(.borderedProminent).tint(KeyalaStyle.teal).foregroundStyle(KeyalaStyle.buttonText)
+                    .frame(maxWidth: .infinity)
+                    .disabled(deciding || !eligible.contains { $0.id == selectedKeyID && $0.provider == preview.keyProvider })
+            }
+            .controlSize(.large).padding(.horizontal, 20).padding(.vertical, 12)
+            .frame(maxWidth: .infinity).background(KeyalaStyle.navy)
+        }
+        .onAppear { selectSingleEligibleKey() }
+        .onChange(of: store.keys.map(\.id)) { _, _ in selectSingleEligibleKey() }
+    }
+
+    private func selectSingleEligibleKey() {
+        guard let pairing = reviewedAgentPairing else { return }
+        let eligible = store.keys.filter { $0.provider == pairing.preview.keyProvider }
+        if eligible.count == 1 { selectedKeyID = eligible[0].id }
+        else if eligible.isEmpty { selectedKeyID = nil }
+    }
+
     private func loadPreview() async {
+        guard screenshotPreview == nil else { return }
         pairing = nil
         selectedKeyID = nil
         loading = false
-        guard let value = enteredCode, store.account != nil || store.demoMode else { return }
+        guard reviewRequested, let value = enteredCode, store.account != nil || store.demoMode else { return }
         guard PairingLink.matchesServer(code, activeServer: store.serverURL) else { return }
         let generation = store.contextGeneration
         loading = true

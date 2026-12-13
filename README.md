@@ -119,6 +119,21 @@ requests, cost, models, countries and busy hours for each one.
 Start with the [developer docs](https://keyala.io/docs/) (also as [Markdown](site/docs/keyala.md) for your AI assistant)
 and the [API contract](docs/PLAN.md).
 
+## 🤖 For coding agents (preview)
+
+Claude Code and Codex can call Gemini, OpenAI, OpenRouter or xAI with your key through
+[`keyala-agent`](sdk/agent-mcp/), a local MCP server. The agent never sees the key, and every call
+waits for your Allow on the phone.
+
+```sh
+keyala-agent pair --vendor gemini --server https://staging.keyala.io   # you, in your terminal
+claude mcp add keyala -- keyala-agent mcp
+codex mcp add keyala -- keyala-agent mcp
+```
+
+Staging only while it is being dogfooded; the binary is not signed yet. Design:
+[docs/keyala-for-agents.md](docs/keyala-for-agents.md) (繁體中文).
+
 ## 📱 For users
 
 <p align="center">
@@ -191,6 +206,7 @@ and [restore check](docs/ops/restore-drill.sh) scripts.
 | Homepage | [keyala.io](https://keyala.io) |
 | Integrate an app | [Developer docs](https://keyala.io/docs/), [Markdown copy](site/docs/keyala.md) |
 | Exact API contract | [docs/PLAN.md](docs/PLAN.md) |
+| Connect Claude Code or Codex | [sdk/agent-mcp](sdk/agent-mcp/) |
 | Use the iPhone app | [User guide](https://keyala.io/guide/) |
 | Build the iOS app | [ios/README.md](ios/README.md) |
 | What's next | [Roadmap (繁體中文)](roadmaps.md), [News](https://keyala.io/news/) |

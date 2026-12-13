@@ -112,9 +112,13 @@ pub async fn deliver(s: &AppState, cfg: &ApnsCfg, targets: &[Target], payload: &
                     forget(s, t).await;
                 } else {
                     tracing::warn!("APNs rejected push: {code} {why}");
+                    push_failed(s, &format!("apns_{why}")).await;
                 }
             }
-            Err(e) => tracing::warn!("APNs error: {}", crate::net_reason(&e)),
+            Err(e) => {
+                tracing::warn!("APNs error: {}", crate::net_reason(&e));
+                push_failed(s, &format!("apns_{}", crate::net_reason(&e))).await;
+            }
         }
     }
 }
@@ -159,6 +163,11 @@ fn reason(body: &str) -> &'static str {
     let v: Value = serde_json::from_str(body).unwrap_or_default();
     let r = v["reason"].as_str().unwrap_or_default();
     REASONS.iter().copied().find(|k| *k == r).unwrap_or("other")
+}
+
+/// A push that did not go through, counted without user, device or token (reasons come from fixed lists).
+pub(crate) async fn push_failed(s: &AppState, reason: &str) {
+    crate::records::count(s, None, None, "push_failed", reason, "", None, 0).await;
 }
 
 #[cfg(test)]

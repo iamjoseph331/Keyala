@@ -3,6 +3,35 @@ import Foundation
 @main
 enum ContractTests {
     static func main() throws {
+        for authorized in [true, false] {
+            precondition(RequestHistory.restoreNotifications(saved: nil, authorized: authorized) == authorized)
+            precondition(RequestHistory.restoreNotifications(saved: true, authorized: authorized) == authorized)
+            precondition(!RequestHistory.restoreNotifications(saved: false, authorized: authorized))
+        }
+        let head = [makeRequest(id: "new", status: "pending", createdAt: "2026-12-13T00:00:00Z")]
+        func needsScan(_ previous: String?, older: Bool = false, recent: Bool = false, size: Int = 1) -> Bool {
+            RequestHistory.needsOlderPending(head: head, pageSize: size, previousNewest: previous,
+                                             knownOlder: older, pollIsRecent: recent)
+        }
+        precondition(needsScan(nil) && needsScan("gap") && !needsScan(nil, size: 2))
+        precondition(!needsScan("new") && needsScan("new", older: true))
+        precondition(!needsScan("new", older: true, recent: true))
+        let edited = { PairingLink.edited($0, server: AppPreferences.productionURL) }
+        precondition(edited("KY-ky-ab cd") == "KY-ABCD")
+        precondition(edited("KY-keyala://connect/KY-abcd1234") == "KY-ABCD1234")
+        precondition(edited("KY-KC-AbCdEfGhIjKlMnOpQrStUv") == "KC-AbCdEfGhIjKlMnOpQrStUv")
+        precondition(edited("") == "")
+        let foreignCode = AppPreferences.stagingURL + "/connect/KY-ABCD"
+        precondition(edited("KY-" + foreignCode) == foreignCode)
+        precondition(RequestHistory.unreadLabel(0) == nil && RequestHistory.unreadLabel(99) == "99")
+        precondition(RequestHistory.unreadLabel(100) == "99+")
+        for state in ["pending", "approved", "sending", "uncertain", "completed", "failed", "denied", "expired"] {
+            let terminal = state == "completed" || state == "failed"
+            precondition(RequestHistory.shouldReturn(approvedHere: true, status: state, active: true, voiceOver: false) == terminal)
+            precondition(!RequestHistory.shouldReturn(approvedHere: false, status: state, active: true, voiceOver: false))
+            precondition(!RequestHistory.shouldReturn(approvedHere: true, status: state, active: false, voiceOver: false))
+            precondition(!RequestHistory.shouldReturn(approvedHere: true, status: state, active: true, voiceOver: true))
+        }
         for code in ["KY-AB12", "KY-AB12CD34"] {
             for input in [code.lowercased(), "keyala://connect/" + code.lowercased(), AppPreferences.productionURL + "/connect/" + code.lowercased()] {
                 precondition(PairingLink.code(from: input) == code)
@@ -16,12 +45,62 @@ enum ContractTests {
         precondition(agentPreview.keyProvider == .gemini && agentPreview.vendor.title == "Gemini (Google)")
         for vendor in ["gemini", "future_vendor"] {
             let grants = try JSONDecoder().decode([GrantRecord].self, from: Data("""
-            [{"id":"gr_agent","kind":"agent","client_label":"My computer","app":{"id":"app_local_agent","name":"Local agent"},"vendor":"\(vendor)","policy":{"mode":"count","remaining_count":3,"expires_at":"2099-01-01T00:00:00Z"}}]
+            [{"id":"gr_agent","kind":"agent","client_label":"My computer","app":{"id":"app_local_agent","name":"Local agent"},"vendor":"\(vendor)","key":{"id":"key_test","name":"Personal Gemini","vendor":"gemini","last4":"1234","removed":false},"policy":{"mode":"count","remaining_count":3,"expires_at":"2099-01-01T00:00:00Z"}}]
             """.utf8))
             precondition(grants[0].isAgent && grants[0].clientLabel == "My computer" && grants[0].maxRequests == 3)
             precondition(grants[0].provider.title == (vendor == "gemini" ? "Gemini (Google)" : vendor))
             precondition(grants[0].expiresAt == "2099-01-01T00:00:00Z")
+            precondition(grants[0].keyLabel?.name == "Personal Gemini" && grants[0].keyLabel?.last4 == "1234")
         }
+        let agentExpiry = ISO8601DateFormatter().date(from: "2026-12-13T00:00:00Z")!
+        let beforeAgentExpiry = ISO8601DateFormatter().date(from: "2026-12-12T23:59:59Z")!
+        let expiredAgentAt = ISO8601DateFormatter().date(from: "2026-12-13T00:00:00Z")!
+        let expiringAgent = try JSONDecoder().decode(GrantRecord.self, from: Data("""
+        {"id":"gr_agent","kind":"agent","app":{"id":"app_local_agent","name":"Local agent"},"vendor":"gemini","policy":{"mode":"ask","expires_at":"2026-12-13T00:00:00Z"}}
+        """.utf8))
+        precondition(AgentAccessRules.canChangeAccess(expiringAgent, at: beforeAgentExpiry))
+        precondition(!AgentAccessRules.canChangeAccess(expiringAgent, at: agentExpiry))
+        precondition(AgentAccessRules.isExpired(expiringAgent, at: expiredAgentAt))
+        var countedGrant = expiringAgent
+        countedGrant.maxRequests = 7
+        countedGrant.budgetMicrousd = nil
+        countedGrant.usedRequests = 20
+        precondition(countedGrant.accessPolicy.mode == "count" && countedGrant.accessPolicy.remainingCount == 7)
+        var budgetGrant = expiringAgent
+        budgetGrant.maxRequests = nil
+        budgetGrant.budgetMicrousd = 1_250_000
+        precondition(budgetGrant.accessPolicy.mode == "budget" && budgetGrant.accessPolicy.remainingUSD == 1.25)
+        let agentRequest = try JSONDecoder().decode(RequestRecord.self, from: Data("""
+        {"id":"req_agent","grant_id":"gr_agent","grant_kind":"agent","app":{"id":"app_local_agent","name":"Local agent"},"vendor":"gemini","model":"gemini-test","status":"pending","created_at":"2026-12-12T00:00:00Z","estimated_usd":0.01,"payload":{"messages":[]},"key":{"id":"key_removed","name":"Personal Gemini","vendor":"gemini","last4":"1234","removed":true}}
+        """.utf8))
+        precondition(agentRequest.keyLabel?.name == "Personal Gemini" && agentRequest.keyLabel?.last4 == "1234" && agentRequest.keyLabel?.removed == true)
+        precondition(AgentAccessRules.canReview(agentRequest, grant: expiringAgent, at: beforeAgentExpiry))
+        precondition(!AgentAccessRules.canReview(agentRequest, grant: expiringAgent, at: expiredAgentAt))
+        precondition(!AgentAccessRules.canReview(agentRequest, grant: nil, at: beforeAgentExpiry))
+        precondition(AgentAccessRules.canContinueApprovalAfterAuthentication(reviewed: agentRequest, latest: agentRequest, grant: expiringAgent, at: beforeAgentExpiry))
+        var changedAgentRequest = agentRequest
+        changedAgentRequest.payload = .object(["messages": .array([.object(["role": .string("user"), "content": .string("changed after authentication")])])])
+        precondition(!AgentAccessRules.canContinueApprovalAfterAuthentication(reviewed: agentRequest, latest: changedAgentRequest, grant: expiringAgent, at: beforeAgentExpiry))
+        var changedIdentity = agentRequest
+        changedIdentity.grantID = "another-grant"
+        var otherGrant = expiringAgent
+        otherGrant.id = "another-grant"
+        precondition(!AgentAccessRules.canContinueApprovalAfterAuthentication(reviewed: agentRequest, latest: changedIdentity, grant: otherGrant, at: beforeAgentExpiry))
+        changedIdentity = agentRequest
+        changedIdentity.grantKind = nil
+        precondition(!AgentAccessRules.canContinueApprovalAfterAuthentication(reviewed: agentRequest, latest: changedIdentity, grant: expiringAgent, at: beforeAgentExpiry))
+        changedIdentity = agentRequest
+        changedIdentity.estimatedCostMicrousd += 1
+        precondition(!AgentAccessRules.canContinueApprovalAfterAuthentication(reviewed: agentRequest, latest: changedIdentity, grant: expiringAgent, at: beforeAgentExpiry))
+        var completedAgentRequest = agentRequest
+        completedAgentRequest.status = "completed"
+        precondition(!AgentAccessRules.canContinueApprovalAfterAuthentication(reviewed: agentRequest, latest: completedAgentRequest, grant: expiringAgent, at: beforeAgentExpiry))
+        precondition(!AgentAccessRules.canContinueApprovalAfterAuthentication(reviewed: agentRequest, latest: agentRequest, grant: nil, at: beforeAgentExpiry))
+        precondition(!AgentAccessRules.canReview(agentRequest, grant: GrantRecord(id: "other", appID: "app_local_agent", appName: "Local agent", provider: .gemini, model: "", maxRequests: nil, usedRequests: 0, budgetMicrousd: nil, spentMicrousd: 0, reservedMicrousd: 0, expiresAt: "2099-01-01T00:00:00Z", trust: false, alertThresholdMicrousd: nil), at: beforeAgentExpiry))
+        precondition(AgentAccessRules.pairCommand(for: expiringAgent) == "keyala-agent pair --vendor gemini")
+        var unsupportedAgent = expiringAgent
+        unsupportedAgent.provider = Provider(rawValue: "future_vendor")
+        precondition(AgentAccessRules.pairCommand(for: unsupportedAgent) == nil)
         var legacyRequest = try JSONDecoder().decode(RequestRecord.self, from: Data(#"{"id":"req_agent","grant_id":"gr_agent","app":{"id":"app_local_agent","name":"Local agent"},"vendor":"gemini","model":"test-model","status":"pending","created_at":"2026-12-10T00:00:00Z","estimated_usd":0.01}"#.utf8))
         precondition(legacyRequest.grantID == "gr_agent" && legacyRequest.appID == "app_local_agent")
         let loginID = "wl_abcdefghijklmnopqrstuv"
@@ -370,6 +449,18 @@ enum ContractTests {
         precondition((draftJSON["formats"] as! [String]).contains("pdf"))
         let registry = try decoder.decode([ProviderDefinition].self, from: Data(#"[{"id":"future","name":"Future","logo_url":null,"key_pattern_hint":"secret","capabilities":["key_check","future_capability"],"console_url":"https://example.invalid/keys"}]"#.utf8))
         precondition(registry[0].provider.rawValue == "future" && registry[0].capabilities.contains("future_capability"))
+        let vendors = try decoder.decode([ProviderDefinition].self, from: Data("""
+        [{"id":"elevenlabs","name":"ElevenLabs","key_pattern_hint":"","capabilities":["key_check"],"console_url":""},
+         {"id":"gemini","name":"Gemini","key_pattern_hint":"Gemini API key","capabilities":["proxy","key_check"],"console_url":""},
+         {"id":"xai","name":"xAI Grok","key_pattern_hint":"","capabilities":["proxy","key_check"],"console_url":""},
+         {"id":"other","name":"Other","key_pattern_hint":"","capabilities":["proxy"],"console_url":""}]
+        """.utf8))
+        precondition(ProviderDefinition.keyProviders(vendors).map(\.id) == ["elevenlabs", "gemini", "xai"])
+        precondition(ProviderDefinition.keyProviders(vendors, excluding: [.gemini]).map(\.id) == ["elevenlabs", "xai"])
+        precondition(ProviderDefinition.keyProviders([vendors[3]]).isEmpty)
+        precondition(ProviderDefinition.keyProviders([]) == Provider.allCases)
+        precondition(vendors[1].keyHint == "AQ.Ab… or AIza…")
+        precondition(vendors[2].displayName == "Grok (xAI)")
         let plusURL = try client.resolvedURL(for: "/v1/me/statements/options?scope_id=R%2BD%20%E6%97%A5%E6%9C%AC&scope_type=project")
         precondition(plusURL.absoluteString.contains("R%2BD"), "Preserve escaped plus for Axum form query decoding")
         let rawPlusURL = try client.resolvedURL(for: "/v1/me/statements/options?scope_id=R+D")

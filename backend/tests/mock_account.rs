@@ -1081,11 +1081,13 @@ async fn an_ordinary_account_on_the_same_server_keeps_the_live_transport() {
         hits() > before,
         "the live key check did not try the network"
     );
-    // agent: Gemini has not passed its release check (`gated`), so a live account's call is refused outright, while
-    // the same call from the sample account is accepted above (its answer would be the mock's)
+    // agent: Gemini passed its release check (G1), so a live account's call is accepted and waits for the phone;
+    // nothing reaches the network before the user approves
     let (_models, gt) = agent_pair(&c, &base, &tok).await;
+    let before = hits();
     let (s, v) = agent_call(&c, &base, &gt).await;
-    assert_eq!((s, etype(&v)), (400, "model_not_allowed"), "{v}");
+    assert_eq!((s, v["status"].as_str()), (202, Some("pending")), "{v}");
+    assert_eq!(hits(), before);
 }
 
 // ---------- coupons, operators, mail, push ----------

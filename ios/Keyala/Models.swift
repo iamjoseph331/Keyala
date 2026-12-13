@@ -2,17 +2,17 @@ import Foundation
 
 struct Provider: RawRepresentable, Codable, CaseIterable, Identifiable, Hashable {
     var rawValue: String
-    init(rawValue: String) { self.rawValue = rawValue }
+    init(rawValue: String) { self.rawValue = rawValue == "grok" ? "xai" : rawValue }
     static let openAI = Provider(rawValue: "openai")
     static let anthropic = Provider(rawValue: "anthropic")
     static let openRouter = Provider(rawValue: "openrouter")
     static let gemini = Provider(rawValue: "gemini")
     static let allCases: [Provider] = [.openAI, .anthropic, .openRouter]
     var id: String { rawValue }
-    var title: String { ["openai": "OpenAI", "anthropic": "Anthropic", "openrouter": "OpenRouter", "elevenlabs": "ElevenLabs", "gemini": "Gemini (Google)", "grok": "Grok (X)"][rawValue] ?? rawValue }
-    var keyPlaceholder: String { ["openai": "sk-...", "anthropic": "sk-ant-...", "openrouter": "sk-or-v1-..."][rawValue] ?? "API key" }
+    var title: String { ["openai": "OpenAI", "anthropic": "Anthropic", "openrouter": "OpenRouter", "elevenlabs": "ElevenLabs", "gemini": "Gemini (Google)", "xai": "Grok (xAI)"][rawValue] ?? rawValue }
+    var keyPlaceholder: String { ["openai": "sk-...", "anthropic": "sk-ant-...", "openrouter": "sk-or-v1-...", "gemini": "AQ.Ab… or AIza…"][rawValue] ?? "API key" }
     var keysURL: URL { URL(string: ["openai": "https://platform.openai.com/api-keys", "anthropic": "https://platform.claude.com/settings/keys", "openrouter": "https://openrouter.ai/settings/keys"][rawValue] ?? "https://keyala.io/docs/")! }
-    init(from decoder: Decoder) throws { rawValue = try decoder.singleValueContainer().decode(String.self) }
+    init(from decoder: Decoder) throws { self.init(rawValue: try decoder.singleValueContainer().decode(String.self)) }
     func encode(to encoder: Encoder) throws { var c = encoder.singleValueContainer(); try c.encode(rawValue) }
 }
 
@@ -29,6 +29,16 @@ struct ProviderDefinition: Codable, Identifiable {
     var capabilities: [String]
     var consoleURL: String
     var provider: Provider { Provider(rawValue: id) }
+    var keyHint: String { provider == .gemini ? provider.keyPlaceholder : keyPatternHint }
+    var displayName: String { id == "xai" ? provider.title : name }
+
+    static func keyProviders(_ registry: [Self], excluding visible: [Provider] = []) -> [Provider] {
+        let candidates = registry.isEmpty ? Provider.allCases
+            : registry.filter { $0.capabilities.contains("key_check") }.map(\.provider)
+        var seen = Set(visible)
+        return candidates.filter { seen.insert($0).inserted }
+    }
+
     enum CodingKeys: String, CodingKey { case id, name, capabilities; case logoURL = "logo_url", keyPatternHint = "key_pattern_hint", consoleURL = "console_url" }
 }
 
@@ -88,6 +98,7 @@ struct RequestRecord: Codable, Identifiable {
     var grantID: String? = nil
     var grantKind: String? = nil
     var clientLabel: String? = nil
+    var keyLabel: GrantKeyLabel? = nil
     var isAgent: Bool { grantKind == "agent" }
     var allowsTrust: Bool { grantKind == "app" }
     var requiresFullReview: Bool { coupon != nil || grantKind != "app" }
@@ -113,7 +124,7 @@ struct RequestRecord: Codable, Identifiable {
     var actualUSD: String { actualCostMicrousd.map { String(format: "$%.6f", Double($0) / 1_000_000) } ?? "Not reported" }
     var estimatedUSD: String { String(format: "$%.6f", Double(estimatedCostMicrousd) / 1_000_000) }
 
-    enum CodingKeys: String, CodingKey { case id, status, model, payload, response, error, coupon; case grantKind = "grant_kind", clientLabel = "client_label"; case keyID = "key_id", keyVersion = "key_version", inputTokens = "input_tokens", outputTokens = "output_tokens"; case billingVendor = "billing_vendor", upstreamModel = "upstream_model", grantID = "grant_id", app, vendor, provider, createdAt = "created_at", expiresAt = "expires_at", actualUSD = "actual_usd", estimatedUSD = "estimated_usd" }
+    enum CodingKeys: String, CodingKey { case id, status, model, payload, response, error, coupon, key; case grantKind = "grant_kind", clientLabel = "client_label"; case keyID = "key_id", keyVersion = "key_version", inputTokens = "input_tokens", outputTokens = "output_tokens"; case billingVendor = "billing_vendor", upstreamModel = "upstream_model", grantID = "grant_id", app, vendor, provider, createdAt = "created_at", expiresAt = "expires_at", actualUSD = "actual_usd", estimatedUSD = "estimated_usd" }
     init(id: String, appID: String, grantKind: String? = nil, appName: String, provider: Provider, model: String, status: String, createdAt: String, expiresAt: String?, payload: JSONValue?, payloadSHA256: String? = nil, estimatedCostMicrousd: Int64, reservedCostMicrousd: Int64 = 0, actualCostMicrousd: Int64?, response: JSONValue?, error: String?, isDemo: Bool = false, coupon: Coupon? = nil) {
         self.id = id; self.appID = appID; self.grantKind = grantKind; self.appName = appName; self.provider = provider; self.model = model; self.status = status; self.createdAt = createdAt; self.expiresAt = expiresAt; self.payload = payload; self.estimatedCostMicrousd = estimatedCostMicrousd; self.actualCostMicrousd = actualCostMicrousd; self.response = response; self.error = error; self.isDemo = isDemo; self.coupon = coupon
     }
@@ -122,6 +133,7 @@ struct RequestRecord: Codable, Identifiable {
         grantID = try c.decodeIfPresent(String.self, forKey: .grantID)
         grantKind = try c.decodeIfPresent(String.self, forKey: .grantKind)
         clientLabel = try c.decodeIfPresent(String.self, forKey: .clientLabel)
+        keyLabel = try c.decodeIfPresent(GrantKeyLabel.self, forKey: .key)
         let app = try c.decodeIfPresent(WireApp.self, forKey: .app)
         id = try c.decode(String.self, forKey: .id); appID = try app?.id ?? c.decodeIfPresent(String.self, forKey: .grantID) ?? ""
         appName = app?.name ?? "App"; provider = try c.decodeIfPresent(Provider.self, forKey: .vendor) ?? c.decode(Provider.self, forKey: .provider)
@@ -139,17 +151,43 @@ struct RequestRecord: Codable, Identifiable {
         try c.encode(model, forKey: .model); try c.encode(status, forKey: .status); try c.encode(createdAt, forKey: .createdAt); try c.encodeIfPresent(expiresAt, forKey: .expiresAt)
         try c.encodeIfPresent(payload, forKey: .payload); try c.encodeIfPresent(response, forKey: .response); try c.encodeIfPresent(error, forKey: .error)
         try c.encodeIfPresent(grantKind, forKey: .grantKind); try c.encodeIfPresent(clientLabel, forKey: .clientLabel)
+        try c.encodeIfPresent(keyLabel, forKey: .key)
         try c.encodeIfPresent(coupon, forKey: .coupon)
         try c.encode(Double(estimatedCostMicrousd) / 1_000_000, forKey: .estimatedUSD); try c.encodeIfPresent(actualCostMicrousd.map { Double($0) / 1_000_000 }, forKey: .actualUSD)
     }
 }
 
 enum RequestHistory {
+    // Before the app had a switch, OS authorization was the opt-in.
+    static func restoreNotifications(saved: Bool?, authorized: Bool) -> Bool {
+        authorized && (saved ?? true)
+    }
+
+    static func needsOlderPending(head: [RequestRecord], pageSize: Int, previousNewest: String?,
+                                  knownOlder: Bool, pollIsRecent: Bool) -> Bool {
+        guard head.count == pageSize else { return false }
+        // New requests enter at the head. Only a gap can hide new pending IDs.
+        guard let previousNewest, head.contains(where: { $0.id == previousNewest }) else { return true }
+        return knownOlder && !pollIsRecent
+    }
+
+    static func unreadLabel(_ count: Int) -> String? {
+        count == 0 ? nil : count > 99 ? "99+" : String(count)
+    }
+
+    static func shouldReturn(approvedHere: Bool, status: String, active: Bool, voiceOver: Bool) -> Bool {
+        approvedHere && active && !voiceOver && ["completed", "failed"].contains(status)
+    }
+
     static func merging(existing: [RequestRecord], incoming: [RequestRecord]) -> [RequestRecord] {
         var byID = existing.reduce(into: [String: RequestRecord]()) { $0[$1.id] = $1 }
         for received in incoming {
             var current = received
             if let old = byID[received.id] {
+                // A list fetch started before a decision may arrive after it.
+                if current.status == "pending" && old.status != "pending" { continue }
+                if ["completed", "failed", "denied", "expired"].contains(old.status),
+                   ["approved", "sending"].contains(current.status) { continue }
                 if current.payload == nil { current.payload = old.payload }
                 if current.response == nil { current.response = old.response }
                 if current.coupon == nil { current.coupon = old.coupon }
@@ -218,6 +256,7 @@ struct KeyRecord: Codable, Identifiable {
 struct GrantRecord: Codable, Identifiable {
     var kind: String? = nil
     var clientLabel: String? = nil
+    var keyLabel: GrantKeyLabel? = nil
     var isAgent: Bool { kind == "agent" }
     var keyID: String? = nil
     var id: String
@@ -237,13 +276,20 @@ struct GrantRecord: Codable, Identifiable {
     var trust: Bool
     var alertThresholdMicrousd: Int64?
     var spentUSD: String { String(format: "$%.2f", Double(spentMicrousd) / 1_000_000) }
-    enum CodingKeys: String, CodingKey { case id, app, vendor, policy, coupon, kind; case clientLabel = "client_label"; case keyID = "key_id"; case billingVendor = "billing_vendor", upstreamModel = "upstream_model", createdAt = "created_at", lastUsedAt = "last_used_at", spentUSD = "spent_usd", requestCount = "request_count" }
+    var accessPolicy: Policy {
+        if trust { return Policy(mode: "trust", alertUSDPerDay: alertThresholdMicrousd.map { Double($0) / 1_000_000 }) }
+        if let maxRequests { return Policy(mode: "count", remainingCount: maxRequests) }
+        if let budgetMicrousd { return Policy(mode: "budget", remainingUSD: Double(budgetMicrousd) / 1_000_000) }
+        return .once
+    }
+    enum CodingKeys: String, CodingKey { case id, app, vendor, policy, coupon, kind, key; case clientLabel = "client_label"; case keyID = "key_id"; case billingVendor = "billing_vendor", upstreamModel = "upstream_model", createdAt = "created_at", lastUsedAt = "last_used_at", spentUSD = "spent_usd", requestCount = "request_count" }
     init(id: String, appID: String, appName: String, provider: Provider, model: String, maxRequests: Int?, usedRequests: Int, budgetMicrousd: Int64?, spentMicrousd: Int64, reservedMicrousd: Int64, expiresAt: String, trust: Bool, alertThresholdMicrousd: Int64?, coupon: Coupon? = nil) {
         self.id = id; self.appID = appID; self.appName = appName; self.provider = provider; self.model = model; self.maxRequests = maxRequests; self.usedRequests = usedRequests; self.budgetMicrousd = budgetMicrousd; self.spentMicrousd = spentMicrousd; self.reservedMicrousd = reservedMicrousd; self.expiresAt = expiresAt; self.trust = trust; self.alertThresholdMicrousd = alertThresholdMicrousd; self.coupon = coupon
     }
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self); let app = try c.decode(WireApp.self, forKey: .app); let policy = try c.decode(WirePolicy.self, forKey: .policy)
         kind = try c.decodeIfPresent(String.self, forKey: .kind); clientLabel = try c.decodeIfPresent(String.self, forKey: .clientLabel)
+        keyLabel = try c.decodeIfPresent(GrantKeyLabel.self, forKey: .key)
         keyID = try c.decodeIfPresent(String.self, forKey: .keyID)
         id = try c.decode(String.self, forKey: .id); appID = app.id ?? ""; appName = app.name; provider = try c.decode(Provider.self, forKey: .vendor); model = ""
         billingVendor = try c.decodeIfPresent(Provider.self, forKey: .billingVendor)
@@ -256,6 +302,14 @@ struct GrantRecord: Codable, Identifiable {
         var c = encoder.container(keyedBy: CodingKeys.self); try c.encode(id, forKey: .id); try c.encode(provider, forKey: .vendor); try c.encode(appName, forKey: .app); try c.encode(spentUSD, forKey: .spentUSD); try c.encode(usedRequests, forKey: .requestCount); try c.encodeIfPresent(kind, forKey: .kind); try c.encodeIfPresent(clientLabel, forKey: .clientLabel)
         try c.encodeIfPresent(coupon, forKey: .coupon)
     }
+}
+
+struct GrantKeyLabel: Codable {
+    let id: String
+    let name: String
+    let vendor: Provider
+    let last4: String
+    let removed: Bool?
 }
 
 private struct WireApp: Decodable { let id: String?; let name: String }
@@ -308,6 +362,53 @@ struct Policy: Encodable {
     enum CodingKeys: String, CodingKey { case mode, expiresAt = "expires_at", remainingCount = "remaining_count", remainingUSD = "remaining_usd", alertUSDPerDay = "alert_usd_per_day" }
     static let once = Policy(mode: "ask")
 }
+
+enum AgentAccessRules {
+    static func expiryDate(_ value: String) -> Date? {
+        let formatter = ISO8601DateFormatter()
+        if let date = formatter.date(from: value) { return date }
+        formatter.formatOptions.insert(.withFractionalSeconds)
+        return formatter.date(from: value)
+    }
+
+    static func isExpired(_ grant: GrantRecord, at date: Date = .now) -> Bool {
+        guard grant.isAgent else { return false }
+        guard let end = expiryDate(grant.expiresAt) else { return true }
+        return end <= date
+    }
+
+    static func canChangeAccess(_ grant: GrantRecord, at date: Date = .now) -> Bool {
+        grant.isAgent && !isExpired(grant, at: date)
+    }
+
+    static func canUseTrust(_ request: RequestRecord) -> Bool {
+        request.grantKind == "app"
+    }
+
+    static func canReview(_ request: RequestRecord, grant: GrantRecord?, at date: Date = .now) -> Bool {
+        guard request.grantKind == "agent", let grantID = request.grantID,
+              let grant, grant.id == grantID else { return false }
+        return canChangeAccess(grant, at: date)
+    }
+
+    static func canContinueApprovalAfterAuthentication(reviewed: RequestRecord, latest: RequestRecord, grant: GrantRecord?, at date: Date = .now) -> Bool {
+        guard reviewed.id == latest.id, reviewed.grantID == latest.grantID,
+              reviewed.grantKind == latest.grantKind, reviewed.provider == latest.provider,
+              reviewed.model == latest.model, reviewed.estimatedCostMicrousd == latest.estimatedCostMicrousd,
+              latest.status == "pending" else { return false }
+        if latest.requiresFullReview {
+            guard let reviewedPayload = reviewed.payload, reviewedPayload == latest.payload else { return false }
+        }
+        if latest.isAgent { return canReview(latest, grant: grant, at: date) }
+        return true
+    }
+
+    static func pairCommand(for grant: GrantRecord) -> String? {
+        guard grant.isAgent, ["openai", "openrouter", "gemini", "xai"].contains(grant.provider.rawValue) else { return nil }
+        return "keyala-agent pair --vendor \(grant.provider.rawValue)"
+    }
+}
+
 struct AccountProfile: Codable {
     let id: String
     let email: String
@@ -393,6 +494,20 @@ struct AppPreferences {
 }
 
 enum PairingLink {
+    static func edited(_ value: String, server: String) -> String {
+        var raw = value.trimmingCharacters(in: .whitespacesAndNewlines)
+        if raw.uppercased().hasPrefix("KY-") {
+            let rest = String(raw.dropFirst(3)).trimmingCharacters(in: .whitespacesAndNewlines)
+            if rest.contains("://") || rest.uppercased().hasPrefix("KY-") || rest.hasPrefix("KC-") { raw = rest }
+        }
+        if raw.contains("://") {
+            guard matchesServer(raw, activeServer: server), let parsed = code(from: raw) else { return raw }
+            return parsed
+        }
+        let compact = raw.filter { !$0.isWhitespace }
+        return compact.hasPrefix("KC-") ? compact : compact.uppercased()
+    }
+
     static func code(from text: String) -> String? {
         let input = text.trimmingCharacters(in: .whitespacesAndNewlines)
         let normalized = input.uppercased()

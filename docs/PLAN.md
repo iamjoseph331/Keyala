@@ -67,7 +67,9 @@ Developer DX goal: **change one line — the base URL** — and use the official
 - Budget/count consumption is an **atomic reservation** in one SQL transaction before sending;
   settled to actual cost from vendor `usage` afterwards (refund the difference).
 - Each request executes **at most once** (status transition `approved → sending` guarded in SQL).
-  Timeout/network error after send → status `uncertain`, reserved amount kept, **never retried**.
+  Timeout/network error after send → status `uncertain`, reserved amount kept, **never retried**. A request still
+  `sending` 10 minutes after `sending_at` (a write failed after the claim) is swept to `uncertain` (`stuck`); the
+  result write is conditional on `status='sending'`, so a late finish never settles a swept request a second time.
 - Provider URLs are fixed constants; nothing from the request picks the upstream host.
 - A grant is bound to exactly one user + app + vendor and a fixed funding source at connection approval:
   the user's key for BYOK, or its Coupon batch's dedicated key for sponsored calls. The caller cannot
@@ -89,13 +91,24 @@ Grant    { "id", "app": App, "vendor": "openai"|"anthropic"|"openrouter"|"gemini
            "created_at", "last_used_at", "spent_usd", "request_count",
            "key_id": null|"key_…", "key": KeyLabel|null,   // key_id null only for coupon grants
            "kind": "app"|"agent",                          // agent = a local agent paired with POST /v1/agent/connect
-           "client_label": null|string }                   // what the agent said it is (self-reported, never verified)
+           "client_label": null|string,                    // what the agent said it is (self-reported, never verified)
+           "created_audit_id": null|"aud_…",               // audit id of the session that approved the connect (null before migration 0029)
+           "revoked_at": null, "revoked_source": null|"app"|"web"|"stop_all"|"app_deleted", "revoked_audit_id": null|"aud_…",
+           "blocked_30d": { "since", "total": 0, "by_reason": {"<error type>": n} } }  // GET /v1/me/grants only, see § Records
 Request  { "id", "grant_id", "app": App, "vendor", "model", "endpoint",
            "status": "pending"|"approved"|"sending"|"denied"|"expired"|"completed"|"failed"|"uncertain",
            "estimated_usd", "actual_usd", "created_at", "decided_at", "completed_at",
            "key_id": null|"key_…", "key_version": null|1, "key": KeyLabel|null,  // frozen at dispatch (approved -> sending); null before, for coupon calls and for calls older than KEYALA-28
            "input_tokens": null|int, "output_tokens": null|int,
            "grant_kind": "app"|"agent", "client_label": null|"…",  // from the request's grant; label = agent's self-description
+           "decided_source": null|"app"|"policy"|"expiry"|"grant_revoked"|"stop_all"|"app_deleted"|"claim_refused"|"coupon_revoked"|"coupon_closed",
+           "decided_audit_id": null|"aud_…",   // the deciding session's audit id (app, grant_revoked, stop_all)
+           "sending_at": null|rfc3339,         // when the send was claimed
+           "outcome_reason": null|"completed"|"usage_missing"|"upstream_error"|"upstream_unreachable"|"no_key"|"uncertain",
+           "upstream_status": null|int, "upstream_request_id": null|"…",  // provider's id only when it is 8-64 of [A-Za-z0-9_-]
+           "uncertain_reason": null|"startup_recovery"|"timeout"|"network"|"response_cut"|"stuck", "uncertain_at": null|rfc3339,
+           "review": null|{ "verdict": "executed"|"not_executed"|"still_unknown", "reviewed_at" },  // operator review of an uncertain call
+           "price_version": null|"…",          // price table version of the estimate; null before migration 0029
            "purged": false,             // true = payload/response removed by the 30-day retention
            "payload": {...},            // full request body (detail view only; null when purged)
            "response": {...} }          // full vendor response (detail view only; null when purged)
@@ -127,6 +140,9 @@ KeyLabel { "id", "name", "vendor", "last4", "removed": bool }   // survives remo
   the wrapped data key is in them too and the master key opens it. The newest `KEYALA_BACKUP_KEEP` files are kept
   (one per `KEYALA_BACKUP_INTERVAL_SECS`, so about that many days while the server runs); older files are removed
   only after the next backup succeeds, so outages or skipped backups keep them longer.
+- Records (migration 0029, all metadata, see § Records): decision evidence and execution outcome on `requests`,
+  grant origin on `grants`, `sessions.audit_id`; `counters` (30 days); `estimate_log` (13 months, no user, grant or
+  request id). Account deletion and the restore-time replay remove `counters` rows of the account.
 - Logs (stdout, kept by the host): one `event=http` line per request with a server-generated id (also returned
   as `X-Request-Id`), a known method, the route template (never the path or query), status, error type and
   milliseconds; `/healthz` is not logged. Provider, push and database errors are logged as bounded reason codes,
@@ -233,7 +249,7 @@ Foreign, unknown or removed ids are 404 `not_found` for every `/v1/me/keys/{id}�
 | POST | `/v1/me/connect/{code}/deny` | |
 
 Code lookups (`GET`, `approve`, `deny` above): 10 unknown codes per account per 10 minutes, then 429 `rate_limited` for every code, the right one included, until the window passes.
-| GET | `/v1/me/grants` | `[Grant]` |
+| GET | `/v1/me/grants` | `[Grant]`, each with `blocked_30d` (§ Records) |
 | PATCH | `/v1/me/grants/{id}` | `{policy}` → `Grant`. Agent grant: `ask`, `count` or `budget` (400 `trust_not_allowed`); its `expires_at` is kept, whatever the body says |
 | DELETE | `/v1/me/grants/{id}` | revoke |
 | GET | `/v1/me/requests?status=&limit=&before_id=` | `[Request]` without payload/response; newest first by created_at DESC,id DESC. Optional before_id is an exclusive cursor scoped to this user (foreign/missing ID: 404). |
@@ -438,6 +454,34 @@ storage:{db_bytes,wal_bytes,free_bytes,min_free_mb,backups,backup_bytes}, servic
 expired, failed, uncertain, db_bytes), written by the sweeper soon after 00:00 UTC, numbers only, kept indefinitely.
 `GET /v1/status` (public) -> `{ok, paused, db, version}`, HTTP 503 when the database does not answer. `KEYALA_BACKUP_DIR` (+ `KEYALA_BACKUP_KEEP`, default 7; `KEYALA_BACKUP_INTERVAL_SECS`, default 86400) writes `VACUUM INTO` backups in-process, counted from the newest file. Each deletion appends `deleted <user_id> <time>` (no email) to `deleted-accounts.log` beside the database for restore replay. See docs/ops/.
 
+### Records (KEYALA-37 Phase 1, migration `0029_records.sql`)
+Metadata only, from fixed lists; nothing a caller wrote (model strings, labels beyond `client_label`, error text) is
+stored. Definitions: Notion "Keyala Logs 與紀錄設計" §6-7 and docs/keyala-for-agents.md §9, §12.
+- **Audit id.** Every session gets `audit_id` (`aud_…`, random, not a credential; existing sessions got one in the
+  migration). It is written with the decision (`decided_audit_id`) and on grants (`created_audit_id` at connect
+  approval, `revoked_audit_id`), and stays after sign-out. It shows which signed-in session acted, not who held the phone.
+- **Request fields** (Request JSON above): set in the same statement as the transition they describe. `decided_source`
+  `policy` = auto-approved by the stored policy; `claim_refused` = the send claim found the grant revoked or expired,
+  the coupon closed, or agents switched off. `price_version` is set at creation.
+- **Grant fields:** `revoked_source` is the revoking session's scope (`app`|`web`) for `DELETE /v1/me/grants/{id}`,
+  `stop_all`, or `app_deleted` (the developer deleted the app; no audit id).
+- **Counters** (`counters`, 30 days, hourly rows counted up): a proxy call refused before a request row exists
+  (`kind=rejected`, reason = the response's error type, server faults not counted) and push failures (`push_failed`,
+  `apns_*`/`fcm_*` reason codes, no user, device or token). Refusals before the grant token is verified have no user
+  or grant. `GET /v1/me/grants` adds `blocked_30d: {since, total, by_reason}` to every grant: refusals for that grant
+  since `since` = the latest of 30 days ago, the grant's `created_at` and when counting started (migration 0029). The
+  total is complete from `since`; an absent field (older servers) means unknown, never 0.
+- **Estimate log** (`estimate_log`, 13 months): one row per pricing refusal (`model_not_allowed`, `model_not_priced`,
+  `model_not_routable`, `cost_over_limit`, `cost_not_estimable`; `outcome=rejected`) and per finished token call
+  (`completed`, `unmetered` = no usage reported, `uncertain`), with token ceilings, estimate, reported usage and
+  `deviation_ppm`. `model` is a registry id or null, `endpoint` a Keyala route constant, time a UTC day. No user, grant
+  or request id. Text-to-speech calls are not logged here (priced from input, nothing to calibrate).
+- **Review of an uncertain call:** `POST /v1/ops/requests/{id}/review {verdict: executed|not_executed|still_unknown}`
+  (operators only, same 404 as an unknown route otherwise; 404 if the request is not `uncertain`) records the verdict,
+  the operator's user id (not returned to the user) and the time. The status stays `uncertain`; nothing is resent,
+  refunded or settled. A later review replaces an earlier one.
+- Dogfood queries: `docs/ops/records.sql`.
+
 ### ElevenLabs TTS (vendor `elevenlabs`, app and agent grants)
 Design: `docs/vendors-plan.md` §3 and `docs/keyala-for-agents.md` §6.
 - `POST /v1/elevenlabs/text-to-speech/{voice_id}` (grant token as `Authorization: Bearer`). `voice_id`: 1-64 letters or
@@ -508,7 +552,7 @@ An app owner funds calls for their users with a **dedicated batch key**; each re
 - **Objects.** `Coupon` `{id, batch_id, app:{id,name,homepage,icon_url}, vendor, models:[string], remaining_usd, expires_at, status}` (`id` = the claimed coupon; `status` is derived: `revoked` | `expired` | `exhausted` | `active`). `CouponPreview` `{batch_id, app, vendor, models, per_coupon_usd, validity_days, claim_deadline, claimable, coupon: Coupon|null}`. `Grant` and `Request` gain `coupon: Coupon|null`. `GET /v1/me/connect/{code}` gains `coupon: CouponPreview|null`. The batch code is `KC-` followed by 22 base64url characters (16 random bytes) and is **case-sensitive**: it is never trimmed or case-folded anywhere (API, landing page, QR). It is a shareable identifier, not a credential. Error `type`s (the native app switches on them): `coupon_not_found` (404; also for a code of another app or vendor, or someone else's coupon: nothing is revealed), `coupon_revoked` (410), `coupon_expired` (410), `coupon_exhausted` (402; used up, too little for this call, or the batch was stopped), `coupon_claim_limit` (409, no coupon left in the batch), `coupon_model_not_allowed` (403), `coupon_policy_required` (403). Terminal coupon errors are never 401.
 - **Recipient API (session).** `GET /v1/me/coupons` -> `[Coupon]`; `GET /v1/me/coupons/{code}` -> `CouponPreview` (web sessions allowed); `POST /v1/me/coupons/{code}/claim` -> `Coupon` (phone session only; idempotent for the same account; one claim per account and batch, forever: an expired coupon is returned as is, never reissued). Claim reserves the full per-coupon amount from the batch's free budget in one guarded UPDATE, so racing claims cannot exceed the budget. Errors: `409 coupon_claim_limit`, `410 coupon_expired` (claim deadline), `410 coupon_revoked`, `402 coupon_exhausted` (batch stopped), `404 coupon_not_found` (also when the app was deleted).
 - **Links.** `keyala://coupon/{code}` and `https://{server}/coupon/{code}` (landing page, `/coupon/{code}/qr.svg`; AASA lists `/coupon/*`). A bare `KC-` code is accepted by scanners. The landing page shows nothing about the batch. Claiming does not grant developer authority: connecting still goes through the normal connect approval.
-- **Sponsored connect.** `POST /v1/connect` accepts `coupon_code` (must belong to the same app and vendor, otherwise `404 coupon_not_found`). Approving that connect claims (or finds) the account's coupon in the same transaction and creates a grant with `coupon_id`; **no personal key is needed or used**, and OpenRouter routing never applies. The policy of a sponsored grant is `ask` forever: the connect approval, `PATCH /v1/me/grants/{id}` and `POST /v1/me/requests/{id}/approve` all refuse any other policy with `403 coupon_policy_required`, and the proxy treats sponsored grants as `ask` whatever is stored.
+- **Sponsored connect.** Apps need not know about coupons: when an app connect (`kind: "app"`, never an agent) carries no `coupon_code` and the user already holds a coupon of this app and vendor that is open, unexpired, has balance left and whose batch is neither revoked nor stopped (soonest to expire first), the preview shows it as `coupon` (with `keys: []`) and approving it is a sponsored connect as below. Naming a `key_id` at approval opts out and makes an ordinary key grant. Existing grants are never switched. `POST /v1/connect` also accepts `coupon_code` (must belong to the same app and vendor, otherwise `404 coupon_not_found`). Approving that connect claims (or finds) the account's coupon in the same transaction and creates a grant with `coupon_id`; **no personal key is needed or used**, and OpenRouter routing never applies. The policy of a sponsored grant is `ask` forever: the connect approval, `PATCH /v1/me/grants/{id}` and `POST /v1/me/requests/{id}/approve` all refuse any other policy with `403 coupon_policy_required`, and the proxy treats sponsored grants as `ask` whatever is stored.
 - **Spending.** At request creation the coupon must be this user's, bound to this app and vendor, unexpired, unrevoked, cover the model (`403 coupon_model_not_allowed`) and the estimate (`402 coupon_exhausted`). Nothing is reserved while the call is pending (a pending call keeps its full prompt visible for review). Approving it moves the estimate from the coupon's `remaining` to `held` once (ledger key `hold:{request}`; expiry, revoke, binding and balance are re-checked in that UPDATE, failure leaves the call pending). The send claim re-checks the same conditions, and the call is sent only with the batch key (AAD `batch|{id}|{vendor}`); there is no fallback to the user's keys. Completion settles to the provider-reported cost; with no usage block the estimate is charged; failure/denial/revoke before sending releases the hold; `uncertain` keeps it held and is never retried. If its outcome later becomes known, an internal reconciliation (by request id, no HTTP surface) records the money movement once in the ledger. It never rewrites the call: its status and 504 body still say the delivery was uncertain, while reports show the settled cost separately (delivery unknown vs accounting known). If an actual cost ever exceeds its held estimate, the overshoot is recorded truthfully (taken from the coupon, then the batch's free budget), `overshoot_usd` rises and the batch **stops** (no claims or calls). Keyala does not claim a provider-side hard limit on the batch key.
 - **Expiry and revoke.** A coupon expires `validity_days` after its claim. A restart-safe sweep (every 30 s and at start) cancels waiting calls of expired/revoked/stopped coupons, releases holds, and returns each coupon's unused `remaining` to the batch exactly once (`closed_at` + ledger key `return:{coupon}`). Holds of `sending`/`uncertain` calls stay held; their late settlement returns the leftover straight to the batch. Revoking a batch wipes its key and does the same immediately. Deleting an app revokes its batches. Deleting a recipient account denies its waiting calls, returns the unused balance and deletes its coupons, requests and content. A call whose outcome is **unknown stays held, never classified as spent**: its coupon loses its user (`user_id` NULL) and keeps only money (reconciliation by request id still works, the row disappears once it holds nothing). Deleting an issuer revokes its batches (key wiped, other users' waiting calls denied), detaches them from the account and erases every stored mail address. The batch, coupon and ledger tables hold no user id or address. `docs/ops/replay-deletions.sh` repeats exactly this after a restore (tested against the real script, with backups from before and after migration 0018).
 - **Issuer API (owner of the app; web console sessions allowed).** `GET|POST /v1/me/apps/{app_id}/coupons`; `POST` body `{vendor, models:[string], api_key, per_coupon_usd, total_usd, validity_days (default 7), claim_deadline}`; models must be priced allowlist entries for the vendor; the key goes through the same shape and liveness check as personal keys and is stored encrypted. Batch JSON `{id, coupon_code, claim_url, app, vendor, models, per_coupon_usd, total_usd, available_usd, spent_usd, claimed, validity_days, claim_deadline, revoked_at, stopped_at, key_last4, email_enabled}` (`claimed` counts claims from the ledger, so it survives recipient deletion; `spent_usd` is the batch's settled spend); the key is never returned again. `DELETE /v1/me/apps/{app_id}/coupons/{batch_id}` revokes (returns the batch JSON). `GET .../{batch_id}/report` returns aggregates only, read in one transaction snapshot: `coupons` (claimed from the ledger, active/expired/revoked/exhausted), `first_successful_users`, `money` (`total_usd`, `available_usd`, `unspent_in_coupons_usd`, `held_usd` = `uncertain_held_usd` + `in_flight_held_usd`, `spent_usd` = `actual_cost_usd` (provider usage) + `completed_estimated_cost_usd` (completed without usage, estimate charged), `returned_usd` (incl. late leftovers), `overshoot_usd`), `requests` (zero-filled counts for pending/approved/sending/completed/failed/denied/expired/uncertain of requests still stored, `uncertain_requests_accounted`), tokens, and `models[]` (`requests`, `actual_cost_usd`, `completed_estimated_cost_usd`, `cost_usd` from the ledger). Uncertain money is held with unknown amount, never counted as spent. No prompts, responses, user ids or emails.
@@ -549,7 +593,7 @@ CONTRACT CHANGE (additive). An ordinary stored key can be opted in to show what 
 - **Tests.** `backend/tests/flow.rs` (KEYALA-42 block) with `KEYALA_VENDOR_MOCK=1` canned answers selected by markers in the fake key; no external call.
 
 ### Keyala For Agents (thin slice, migration `0023_agent.sql`)
-CONTRACT CHANGE (additive). A local agent (Claude Code through the `keyala-agent` MCP server) pairs without an app
+CONTRACT CHANGE (additive). A local agent (Claude Code or Codex through the `keyala-agent` MCP server in `sdk/agent-mcp/`) pairs without an app
 secret and submits calls through the ordinary proxy; the phone approves each one. Design and the parts not built yet:
 `docs/keyala-for-agents.md`.
 - **Switch.** `KEYALA_AGENTS=1` turns this on; unset = off. Off: `/v1/agent/*` is
@@ -580,10 +624,9 @@ secret and submits calls through the ordinary proxy; the phone approves each one
   (`sk-`, `sk_`); no prefix is assumed. Body keys allowed: `model, messages, max_tokens, temperature, top_p, stop,
   seed`; roles `user, assistant, system`; message keys `role, content` (text only). Models `gemini-3.5-flash-lite`
   ($0.30 / $2.50 per 1M) and `gemini-3.6-flash` ($1.50 / $7.50, its 2027 price), output cap and default 8192
-  (thinking included). Both are **gated** until gate G1 confirms per model that `max_tokens` caps thinking
-  plus output and that `usage.completion_tokens` includes thinking: until then a call is 400 `model_not_allowed`
-  ("has not passed its release check") for app and agent grants alike, whatever `KEYALA_PRICES_VERIFIED` says;
-  only mock mode serves them. App grants use the same rules (vendors plan V1).
+  (thinking included). Gate G1 passed for both on 2026-12-13: `max_tokens` caps thinking plus output, but
+  `gemini-3.6-flash` leaves thinking out of `usage.completion_tokens`, so the actual cost of a Gemini call bills output
+  as `max(completion_tokens, total_tokens - prompt_tokens)`. App grants use the same rules (vendors plan V1).
 - **Not in this slice** (see the design): key-version binding (`409 key_changed`), push throttling, `sending_at`
   sweeper, streamed 1 MB response cap, `estimate_log`, `price_version` on requests, counters
   and the other Logs Phase 1 fields, app UI for agent grants.

@@ -9,6 +9,15 @@ struct ProviderWatchlist: Codable, Equatable {
     var order = ["openai", "anthropic", "openrouter"]
     var hidden: [String] = []
 
+    init() {}
+
+    init(from decoder: Decoder) throws {
+        let values = try decoder.container(keyedBy: CodingKeys.self)
+        // Decode through Provider so legacy IDs migrate in both preferences.
+        order = try values.decode([Provider].self, forKey: .order).map(\.rawValue)
+        hidden = try values.decode([Provider].self, forKey: .hidden).map(\.rawValue)
+    }
+
     func visible(keyVendors: [String]) -> [String] {
         var seen = Set<String>()
         let keyed = Set(keyVendors)
@@ -48,7 +57,7 @@ struct R6UsageAmount: Equatable {
 enum UsageDisplayMode: String, CaseIterable {
     case money, usage
     static let storageKey = "usageDisplayMode.v1"
-    var title: String { self == .money ? "Money" : "Usage" }
+    var title: String { self == .money ? "Cost (USD)" : "Tokens used" }
     var unit: String { self == .money ? "USD" : "Tokens" }
     var label: String { self == .money ? "Calculated usage" : "Tokens" }
 
@@ -77,7 +86,7 @@ enum KeySetupMethod: String, CaseIterable {
     static func available(provider: Provider, capabilities: [String]) -> [Self] {
         guard capabilities.contains("key_check") else { return [] }
         var methods: [Self] = [.paste]
-        if Provider.allCases.contains(provider), capabilities.contains("proxy") { methods.append(.computer) }
+        if capabilities.contains("proxy") { methods.append(.computer) }
         if provider == .openRouter, capabilities.contains("oauth") { methods.append(.signIn) }
         return methods
     }
@@ -98,11 +107,6 @@ enum MainTabSwipe {
         let destination = tab + (horizontal < 0 ? 1 : -1)
         return (0...3).contains(destination) ? destination : nil
     }
-}
-
-enum ComingSoonProvider {
-    static let ids = ["gemini", "grok", "elevenlabs"]
-    static func contains(_ provider: Provider) -> Bool { ids.contains(provider.rawValue) }
 }
 
 struct ProviderRemoval: Identifiable {
