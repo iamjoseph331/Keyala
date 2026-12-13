@@ -56,7 +56,7 @@ struct KeyalaApp: App {
                     guard scenePhase == .active else { return }
                     await store.restorePushRegistration()
                     while !Task.isCancelled {
-                        await store.refresh()
+                        await store.refresh(polling: true)
                         await store.refreshWidgetSnapshot()
                         do { try await Task.sleep(for: .seconds(5)) }
                         catch { return }

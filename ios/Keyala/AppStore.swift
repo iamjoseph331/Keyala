@@ -15,7 +15,17 @@ import WidgetKit
     @Published private(set) var unread = 0
     @Published private(set) var notificationsEnabled: Bool
     private let inboxDefaults: UserDefaults
-    private var opened: Set<String>
+    private var opened: Set<String> {
+        didSet {
+            if opened != oldValue { inboxDefaults.set(Array(opened), forKey: "openedRequests") }
+        }
+    }
+    private var previousNewest: String?
+    private var lastPendingScan: ContinuousClock.Instant?
+
+    func isUnread(_ request: RequestRecord) -> Bool {
+        request.status == "pending" && !opened.contains(request.id)
+    }
     var unreadLabel: String? { RequestHistory.unreadLabel(unread) }
 
     func markOpened(_ id: String) {
@@ -27,8 +37,9 @@ import WidgetKit
     private func updateUnread() {
         let pending = Set(requests.filter { $0.status == "pending" }.map(\.id))
         opened.formIntersection(pending)
-        inboxDefaults.set(Array(opened), forKey: "openedRequests")
-        unread = pending.subtracting(opened).count
+        let count = pending.count - opened.count
+        guard count != unread else { return }
+        unread = count
         if notificationsEnabled && !demoMode { setIconCount(unread) }
     }
 
@@ -416,7 +427,7 @@ import WidgetKit
             infoMessage = "Server changed. Sign in again to load that server’s account."
         } catch { report(error) }
     }
-    func refresh() async {
+    func refresh(polling: Bool = false) async {
         if demoMode { if !demoLoaded { loadDemo() }; return }
         guard session != nil else { return }
         let generation = contextGeneration; let api = client
@@ -426,19 +437,23 @@ import WidgetKit
             async let grantRows = api.grants()
             async let providerRows = api.providers()
             let newRequests = try await req
-            // History is paged independently. Older waiting requests must still count.
-            var waiting: [RequestRecord] = []
-            if newRequests.count == requestPageSize {
-                var cursor: String?
+            let headIDs = Set(newRequests.map(\.id))
+            var older = requests.filter { $0.status == "pending" && !headIDs.contains($0.id) }
+            let recent = polling && lastPendingScan.map { $0.duration(to: .now) < .seconds(30) } == true
+            let scan = RequestHistory.needsOlderPending(head: newRequests, pageSize: requestPageSize,
+                previousNewest: previousNewest, knownOlder: !older.isEmpty, pollIsRecent: recent)
+            if scan, var cursor = newRequests.last?.id {
+                older = []
                 repeat {
-                    let page = try await api.requests(status: "pending", limit: requestPageSize, beforeID: cursor)
-                    waiting += page
-                    guard page.count == requestPageSize, let last = page.last?.id, last != cursor else { break }
+                    let page = try await api.requests(status: "pending", limit: 200, beforeID: cursor)
+                    older += page
+                    guard page.count == 200, let last = page.last?.id, last != cursor else { break }
                     cursor = last
                 } while !Task.isCancelled
-            } else {
-                waiting = newRequests.filter { $0.status == "pending" }
+            } else if newRequests.count < requestPageSize {
+                older = []
             }
+            let waiting = newRequests.filter { $0.status == "pending" } + older
             var extra: [RequestRecord] = []
             for id in Set([pendingRequestID, activeRequestReviewID].compactMap { $0 }) where
                 !newRequests.contains(where: { $0.id == id }) && !waiting.contains(where: { $0.id == id }) {
@@ -446,9 +461,11 @@ import WidgetKit
             }
             let newKeys = try await keyRows; let newGrants = try await grantRows; let newProviders = try await providerRows
             guard generation == contextGeneration, !demoMode, !Task.isCancelled else { return }
+            previousNewest = newRequests.first?.id
+            if scan { lastPendingScan = .now }
             requestHistoryCursor.refresh(page: newRequests, existingIDs: Set(requests.map(\.id)), pageSize: requestPageSize)
             let pendingIDs = Set(waiting.map(\.id))
-            requests = RequestHistory.merging(existing: requests, incoming: newRequests + waiting + extra)
+            requests = RequestHistory.merging(existing: requests, incoming: newRequests + older + extra)
                 .filter { $0.status != "pending" || pendingIDs.contains($0.id) }
             hasOlderRequests = requestHistoryCursor.hasMore
             keys = newKeys; grants = newGrants; providers = newProviders
@@ -1160,16 +1177,19 @@ import WidgetKit
         catch { report(error) }
     }
     func restorePushRegistration() async {
-        guard notificationsEnabled else {
-            UIApplication.shared.unregisterForRemoteNotifications()
-            return
-        }
         guard !demoMode, session != nil else { return }
         let generation = contextGeneration
         let settings = await UNUserNotificationCenter.current().notificationSettings()
-        guard generation == contextGeneration, notificationsEnabled else { return }
-        guard settings.authorizationStatus == .authorized || settings.authorizationStatus == .provisional else {
-            disableNotifications()
+        guard generation == contextGeneration, !Task.isCancelled else { return }
+        let saved = inboxDefaults.object(forKey: "notificationsEnabled") as? Bool
+        let authorized = [.authorized, .provisional, .ephemeral].contains(settings.authorizationStatus)
+        let enabled = RequestHistory.restoreNotifications(saved: saved, authorized: authorized)
+        if saved == nil {
+            inboxDefaults.set(enabled, forKey: "notificationsEnabled")
+            notificationsEnabled = enabled
+        }
+        guard enabled else {
+            if notificationsEnabled { disableNotifications() }
             return
         }
         setIconCount(unread)
@@ -1179,6 +1199,8 @@ import WidgetKit
     }
     private func report(_ error: Error) { errorMessage = error.localizedDescription; showError = true }
     private func resetRequestPaging() {
+        previousNewest = nil
+        lastPendingScan = nil
         requests = []
         hasOlderRequests = false
         isLoadingOlderRequests = false

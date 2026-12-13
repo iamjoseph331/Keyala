@@ -158,6 +158,19 @@ struct RequestRecord: Codable, Identifiable {
 }
 
 enum RequestHistory {
+    // Before the app had a switch, OS authorization was the opt-in.
+    static func restoreNotifications(saved: Bool?, authorized: Bool) -> Bool {
+        authorized && (saved ?? true)
+    }
+
+    static func needsOlderPending(head: [RequestRecord], pageSize: Int, previousNewest: String?,
+                                  knownOlder: Bool, pollIsRecent: Bool) -> Bool {
+        guard head.count == pageSize else { return false }
+        // New requests enter at the head. Only a gap can hide new pending IDs.
+        guard let previousNewest, head.contains(where: { $0.id == previousNewest }) else { return true }
+        return knownOlder && !pollIsRecent
+    }
+
     static func unreadLabel(_ count: Int) -> String? {
         count == 0 ? nil : count > 99 ? "99+" : String(count)
     }

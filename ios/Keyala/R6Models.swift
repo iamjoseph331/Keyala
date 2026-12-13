@@ -57,7 +57,7 @@ struct R6UsageAmount: Equatable {
 enum UsageDisplayMode: String, CaseIterable {
     case money, usage
     static let storageKey = "usageDisplayMode.v1"
-    var title: String { self == .money ? "Money" : "Usage" }
+    var title: String { self == .money ? "Cost (USD)" : "Tokens used" }
     var unit: String { self == .money ? "USD" : "Tokens" }
     var label: String { self == .money ? "Calculated usage" : "Tokens" }
 

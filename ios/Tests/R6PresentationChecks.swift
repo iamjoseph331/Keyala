@@ -2,6 +2,8 @@ import Foundation
 
 @main enum R6PresentationChecks {
     static func main() throws {
+        precondition(UsageDisplayMode.money.title == "Cost (USD)")
+        precondition(UsageDisplayMode.usage.title == "Tokens used")
         var list = ProviderWatchlist()
         precondition(list.visible(keyVendors: []) == ["openai", "anthropic", "openrouter"])
         list.hide("anthropic", keyVendors: [])

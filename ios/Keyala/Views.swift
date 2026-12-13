@@ -50,22 +50,18 @@ struct InboxView: View {
     var body: some View {
         List {
             Section {
-                R6PageTitle(title: "Inbox")
+                ViewThatFits(in: .horizontal) {
+                    HStack { R6PageTitle(title: "Inbox").fixedSize(); Spacer(); unreadSummary.fixedSize() }
+                    VStack(alignment: .leading) { R6PageTitle(title: "Inbox"); unreadSummary }
+                }
                 InfoBanner(areas: [.requests, .developer])
-                HStack(spacing: 2) {
-                    ForEach([false, true], id: \.self) { past in
-                        Button { showHistory = past; recentID = nil } label: {
-                            HStack {
-                                Text(past ? "Activity" : "Waiting")
-                                if !past, let label = store.unreadLabel {
-                                    Text(verbatim: label).font(.caption.bold()).foregroundStyle(.white)
-                                        .padding(.horizontal, 5).frame(minWidth: 21, minHeight: 21).background(.red, in: Capsule())
-                                }
-                            }.frame(maxWidth: .infinity, minHeight: 44)
-                                .background(showHistory == past ? Color(uiColor: .secondarySystemGroupedBackground) : .clear, in: RoundedRectangle(cornerRadius: 9))
-                        }.buttonStyle(.plain).accessibilityAddTraits(showHistory == past ? .isSelected : [])
-                    }
-                }.padding(3).background(Color.secondary.opacity(0.15), in: RoundedRectangle(cornerRadius: 12))
+                Picker("Request list", selection: Binding(get: { showHistory }, set: {
+                    showHistory = $0
+                    recentID = nil
+                })) {
+                    Text("Waiting").tag(false)
+                    Text("Activity").tag(true)
+                }.pickerStyle(.segmented)
                     .modifier(R6SwipeReservedArea())
             }.listRowBackground(Color.clear).listRowInsets(EdgeInsets(top: 4, leading: 0, bottom: 4, trailing: 0)).listRowSeparator(.hidden)
             if !showHistory {
@@ -98,7 +94,8 @@ struct InboxView: View {
             if !visible.isEmpty {
                 Section(showHistory ? "Recent activity" : "\(visible.count) waiting for you") {
                     ForEach(visible) { request in
-                        Button { selected = request } label: { RequestCard(request: request) }.buttonStyle(.plain)
+                        Button { selected = request } label: { RequestCard(request: request, unread: store.isUnread(request)) }.buttonStyle(.plain)
+                            .accessibilityValue(store.isUnread(request) ? Text("Unread") : Text(""))
                             .modifier(R6SwipeReservedArea(enabled: allowSwipeOnce))
                             .listRowBackground(KeyalaStyle.panel)
                             .swipeActions(edge: .leading, allowsFullSwipe: false) {
@@ -142,6 +139,19 @@ struct InboxView: View {
             .onChange(of: store.contextGeneration) { _, _ in selected = nil; decidingIDs = [] }
             .onAppear { openNotificationRequest() }
     }
+    @ViewBuilder private var unreadSummary: some View {
+        if let label = store.unreadLabel {
+            HStack(spacing: 6) {
+                Text("Unread").font(.subheadline).foregroundStyle(KeyalaStyle.muted)
+                Text(verbatim: label).font(.caption.bold()).monospacedDigit().foregroundStyle(.white)
+                    .padding(.horizontal, 6).padding(.vertical, 3).frame(minWidth: 22, minHeight: 22)
+                    .background(Color(red: 0.76, green: 0.12, blue: 0.20), in: Capsule())
+            }
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(Text(String(format: localized("Unread requests: %@"), String(store.unread))))
+        }
+    }
+
     private func allowOnce(_ request: RequestRecord) {
         guard allowSwipeOnce, request.canApproveWithSwipe, !decidingIDs.contains(request.id) else { selected = request; return }
         decidingIDs.insert(request.id)
@@ -173,6 +183,7 @@ struct ModeBanner: View {
 struct RequestCard: View {
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     let request: RequestRecord
+    let unread: Bool
     private var rowLayout: AnyLayout {
         dynamicTypeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 12)) : AnyLayout(HStackLayout(alignment: .top, spacing: 12))
     }
@@ -188,11 +199,18 @@ struct RequestCard: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
         rowLayout {
-            if request.isAgent { AgentTerminalTile(size: 38) }
-            else {
-                Text(String(request.appName.prefix(1)).uppercased()).font(.headline).foregroundStyle(KeyalaStyle.teal)
-                    .frame(width: 38, height: 38).background(KeyalaStyle.teal.opacity(0.10), in: RoundedRectangle(cornerRadius: 11))
-            }
+            Group {
+                if request.isAgent { AgentTerminalTile(size: 38) }
+                else {
+                    Text(String(request.appName.prefix(1)).uppercased()).font(.headline).foregroundStyle(KeyalaStyle.teal)
+                        .frame(width: 38, height: 38).background(KeyalaStyle.teal.opacity(0.10), in: RoundedRectangle(cornerRadius: 11))
+                }
+            }.overlay(alignment: .topTrailing) {
+                if unread {
+                    Circle().fill(KeyalaStyle.teal).frame(width: 10, height: 10)
+                        .overlay(Circle().stroke(KeyalaStyle.panel, lineWidth: 2)).offset(x: 2, y: -2)
+                }
+            }.accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 5) {
                 if request.isAgent {
                     Text(request.clientLabel?.isEmpty == false ? request.clientLabel ?? request.appName : request.appName).font(.headline).foregroundStyle(KeyalaStyle.cream).lineLimit(2)
@@ -488,7 +506,7 @@ struct RequestDetailView: View {
             defer { deciding = false }
             await store.decide(current, approve: approve, policy: approve ? access : .once, reviewed: true) { status in
                 guard !Task.isCancelled else { return }
-                if !approve && status == "denied" { returned(false); dismiss() }
+                if !approve && status == "denied" { returned(false) }
                 if approve && !voiceOver { approvedHere = true }
             }
         }

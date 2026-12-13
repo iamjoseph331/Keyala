@@ -3,6 +3,19 @@ import Foundation
 @main
 enum ContractTests {
     static func main() throws {
+        for authorized in [true, false] {
+            precondition(RequestHistory.restoreNotifications(saved: nil, authorized: authorized) == authorized)
+            precondition(RequestHistory.restoreNotifications(saved: true, authorized: authorized) == authorized)
+            precondition(!RequestHistory.restoreNotifications(saved: false, authorized: authorized))
+        }
+        let head = [makeRequest(id: "new", status: "pending", createdAt: "2026-12-13T00:00:00Z")]
+        func needsScan(_ previous: String?, older: Bool = false, recent: Bool = false, size: Int = 1) -> Bool {
+            RequestHistory.needsOlderPending(head: head, pageSize: size, previousNewest: previous,
+                                             knownOlder: older, pollIsRecent: recent)
+        }
+        precondition(needsScan(nil) && needsScan("gap") && !needsScan(nil, size: 2))
+        precondition(!needsScan("new") && needsScan("new", older: true))
+        precondition(!needsScan("new", older: true, recent: true))
         let edited = { PairingLink.edited($0, server: AppPreferences.productionURL) }
         precondition(edited("KY-ky-ab cd") == "KY-ABCD")
         precondition(edited("KY-keyala://connect/KY-abcd1234") == "KY-ABCD1234")
