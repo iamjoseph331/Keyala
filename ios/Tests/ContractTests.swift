@@ -3,6 +3,22 @@ import Foundation
 @main
 enum ContractTests {
     static func main() throws {
+        let edited = { PairingLink.edited($0, server: AppPreferences.productionURL) }
+        precondition(edited("KY-ky-ab cd") == "KY-ABCD")
+        precondition(edited("KY-keyala://connect/KY-abcd1234") == "KY-ABCD1234")
+        precondition(edited("KY-KC-AbCdEfGhIjKlMnOpQrStUv") == "KC-AbCdEfGhIjKlMnOpQrStUv")
+        precondition(edited("") == "")
+        let foreignCode = AppPreferences.stagingURL + "/connect/KY-ABCD"
+        precondition(edited("KY-" + foreignCode) == foreignCode)
+        precondition(RequestHistory.unreadLabel(0) == nil && RequestHistory.unreadLabel(99) == "99")
+        precondition(RequestHistory.unreadLabel(100) == "99+")
+        for state in ["pending", "approved", "sending", "uncertain", "completed", "failed", "denied", "expired"] {
+            let terminal = state == "completed" || state == "failed"
+            precondition(RequestHistory.shouldReturn(approvedHere: true, status: state, active: true, voiceOver: false) == terminal)
+            precondition(!RequestHistory.shouldReturn(approvedHere: false, status: state, active: true, voiceOver: false))
+            precondition(!RequestHistory.shouldReturn(approvedHere: true, status: state, active: false, voiceOver: false))
+            precondition(!RequestHistory.shouldReturn(approvedHere: true, status: state, active: true, voiceOver: true))
+        }
         for code in ["KY-AB12", "KY-AB12CD34"] {
             for input in [code.lowercased(), "keyala://connect/" + code.lowercased(), AppPreferences.productionURL + "/connect/" + code.lowercased()] {
                 precondition(PairingLink.code(from: input) == code)

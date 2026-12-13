@@ -158,11 +158,23 @@ struct RequestRecord: Codable, Identifiable {
 }
 
 enum RequestHistory {
+    static func unreadLabel(_ count: Int) -> String? {
+        count == 0 ? nil : count > 99 ? "99+" : String(count)
+    }
+
+    static func shouldReturn(approvedHere: Bool, status: String, active: Bool, voiceOver: Bool) -> Bool {
+        approvedHere && active && !voiceOver && ["completed", "failed"].contains(status)
+    }
+
     static func merging(existing: [RequestRecord], incoming: [RequestRecord]) -> [RequestRecord] {
         var byID = existing.reduce(into: [String: RequestRecord]()) { $0[$1.id] = $1 }
         for received in incoming {
             var current = received
             if let old = byID[received.id] {
+                // A list fetch started before a decision may arrive after it.
+                if current.status == "pending" && old.status != "pending" { continue }
+                if ["completed", "failed", "denied", "expired"].contains(old.status),
+                   ["approved", "sending"].contains(current.status) { continue }
                 if current.payload == nil { current.payload = old.payload }
                 if current.response == nil { current.response = old.response }
                 if current.coupon == nil { current.coupon = old.coupon }
@@ -469,6 +481,20 @@ struct AppPreferences {
 }
 
 enum PairingLink {
+    static func edited(_ value: String, server: String) -> String {
+        var raw = value.trimmingCharacters(in: .whitespacesAndNewlines)
+        if raw.uppercased().hasPrefix("KY-") {
+            let rest = String(raw.dropFirst(3)).trimmingCharacters(in: .whitespacesAndNewlines)
+            if rest.contains("://") || rest.uppercased().hasPrefix("KY-") || rest.hasPrefix("KC-") { raw = rest }
+        }
+        if raw.contains("://") {
+            guard matchesServer(raw, activeServer: server), let parsed = code(from: raw) else { return raw }
+            return parsed
+        }
+        let compact = raw.filter { !$0.isWhitespace }
+        return compact.hasPrefix("KC-") ? compact : compact.uppercased()
+    }
+
     static func code(from text: String) -> String? {
         let input = text.trimmingCharacters(in: .whitespacesAndNewlines)
         let normalized = input.uppercased()
