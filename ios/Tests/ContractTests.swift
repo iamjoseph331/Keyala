@@ -420,6 +420,18 @@ enum ContractTests {
         precondition((draftJSON["formats"] as! [String]).contains("pdf"))
         let registry = try decoder.decode([ProviderDefinition].self, from: Data(#"[{"id":"future","name":"Future","logo_url":null,"key_pattern_hint":"secret","capabilities":["key_check","future_capability"],"console_url":"https://example.invalid/keys"}]"#.utf8))
         precondition(registry[0].provider.rawValue == "future" && registry[0].capabilities.contains("future_capability"))
+        let vendors = try decoder.decode([ProviderDefinition].self, from: Data("""
+        [{"id":"elevenlabs","name":"ElevenLabs","key_pattern_hint":"","capabilities":["key_check"],"console_url":""},
+         {"id":"gemini","name":"Gemini","key_pattern_hint":"Gemini API key","capabilities":["proxy","key_check"],"console_url":""},
+         {"id":"xai","name":"xAI Grok","key_pattern_hint":"","capabilities":["proxy","key_check"],"console_url":""},
+         {"id":"other","name":"Other","key_pattern_hint":"","capabilities":["proxy"],"console_url":""}]
+        """.utf8))
+        precondition(ProviderDefinition.keyProviders(vendors).map(\.id) == ["elevenlabs", "gemini", "xai"])
+        precondition(ProviderDefinition.keyProviders(vendors, excluding: [.gemini]).map(\.id) == ["elevenlabs", "xai"])
+        precondition(ProviderDefinition.keyProviders([vendors[3]]).isEmpty)
+        precondition(ProviderDefinition.keyProviders([]) == Provider.allCases)
+        precondition(vendors[1].keyHint == "AQ.Ab… or AIza…")
+        precondition(vendors[2].displayName == "Grok (xAI)")
         let plusURL = try client.resolvedURL(for: "/v1/me/statements/options?scope_id=R%2BD%20%E6%97%A5%E6%9C%AC&scope_type=project")
         precondition(plusURL.absoluteString.contains("R%2BD"), "Preserve escaped plus for Axum form query decoding")
         let rawPlusURL = try client.resolvedURL(for: "/v1/me/statements/options?scope_id=R+D")

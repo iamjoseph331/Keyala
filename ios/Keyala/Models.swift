@@ -2,17 +2,17 @@ import Foundation
 
 struct Provider: RawRepresentable, Codable, CaseIterable, Identifiable, Hashable {
     var rawValue: String
-    init(rawValue: String) { self.rawValue = rawValue }
+    init(rawValue: String) { self.rawValue = rawValue == "grok" ? "xai" : rawValue }
     static let openAI = Provider(rawValue: "openai")
     static let anthropic = Provider(rawValue: "anthropic")
     static let openRouter = Provider(rawValue: "openrouter")
     static let gemini = Provider(rawValue: "gemini")
     static let allCases: [Provider] = [.openAI, .anthropic, .openRouter]
     var id: String { rawValue }
-    var title: String { ["openai": "OpenAI", "anthropic": "Anthropic", "openrouter": "OpenRouter", "elevenlabs": "ElevenLabs", "gemini": "Gemini (Google)", "grok": "Grok (X)"][rawValue] ?? rawValue }
-    var keyPlaceholder: String { ["openai": "sk-...", "anthropic": "sk-ant-...", "openrouter": "sk-or-v1-..."][rawValue] ?? "API key" }
+    var title: String { ["openai": "OpenAI", "anthropic": "Anthropic", "openrouter": "OpenRouter", "elevenlabs": "ElevenLabs", "gemini": "Gemini (Google)", "xai": "Grok (xAI)"][rawValue] ?? rawValue }
+    var keyPlaceholder: String { ["openai": "sk-...", "anthropic": "sk-ant-...", "openrouter": "sk-or-v1-...", "gemini": "AQ.Ab… or AIza…"][rawValue] ?? "API key" }
     var keysURL: URL { URL(string: ["openai": "https://platform.openai.com/api-keys", "anthropic": "https://platform.claude.com/settings/keys", "openrouter": "https://openrouter.ai/settings/keys"][rawValue] ?? "https://keyala.io/docs/")! }
-    init(from decoder: Decoder) throws { rawValue = try decoder.singleValueContainer().decode(String.self) }
+    init(from decoder: Decoder) throws { self.init(rawValue: try decoder.singleValueContainer().decode(String.self)) }
     func encode(to encoder: Encoder) throws { var c = encoder.singleValueContainer(); try c.encode(rawValue) }
 }
 
@@ -29,6 +29,16 @@ struct ProviderDefinition: Codable, Identifiable {
     var capabilities: [String]
     var consoleURL: String
     var provider: Provider { Provider(rawValue: id) }
+    var keyHint: String { provider == .gemini ? provider.keyPlaceholder : keyPatternHint }
+    var displayName: String { id == "xai" ? provider.title : name }
+
+    static func keyProviders(_ registry: [Self], excluding visible: [Provider] = []) -> [Provider] {
+        let candidates = registry.isEmpty ? Provider.allCases
+            : registry.filter { $0.capabilities.contains("key_check") }.map(\.provider)
+        var seen = Set(visible)
+        return candidates.filter { seen.insert($0).inserted }
+    }
+
     enum CodingKeys: String, CodingKey { case id, name, capabilities; case logoURL = "logo_url", keyPatternHint = "key_pattern_hint", consoleURL = "console_url" }
 }
 

@@ -25,8 +25,6 @@ struct VaultView: View {
     @State private var computerSetupContext: Int?
     @State private var showProviders = false
     @State private var removal: ProviderRemoval?
-    @State private var comingSoonProvider: Provider?
-    @State private var addedComingSoonProvider: Provider?
     @State private var showStatements = false
     @State private var showUsageExplanation = false
     @State private var editing = false
@@ -40,12 +38,7 @@ struct VaultView: View {
     private var keyVendors: [String] { store.keys.filter { $0.status == "active" }.map { $0.provider.rawValue } }
     private var providers: [Provider] { watchlist.visible(keyVendors: keyVendors).map(Provider.init(rawValue:)) }
     private var addable: [Provider] {
-        let ids = Provider.allCases.map(\.rawValue)
-            + store.providers.filter { $0.capabilities.contains("key_check") }.map(\.id)
-            + ComingSoonProvider.ids
-        var seen = Set<String>()
-        return ids.filter { seen.insert($0).inserted && !providers.contains(Provider(rawValue: $0)) }
-            .map(Provider.init(rawValue:))
+        ProviderDefinition.keyProviders(store.providers, excluding: providers)
     }
 
     var body: some View {
@@ -141,25 +134,18 @@ struct VaultView: View {
                 store.showSuccess("Provider removed.")
             }
         }
-        .sheet(isPresented: $showProviders, onDismiss: {
-            comingSoonProvider = addedComingSoonProvider
-            addedComingSoonProvider = nil
-        }) {
+        .sheet(isPresented: $showProviders) {
             NavigationStack {
                 List {
                     ForEach(addable) { provider in
                         Button {
                             var value = watchlist; value.add(provider.rawValue); save(value)
-                            if ComingSoonProvider.contains(provider) { addedComingSoonProvider = provider }
                             showProviders = false
                         } label: {
                             HStack(spacing: 12) {
                                 ProviderMark(provider: provider)
                                 Text(provider.title)
                                 Spacer()
-                                if ComingSoonProvider.contains(provider) {
-                                    Text("Coming soon").font(.caption).foregroundStyle(KeyalaStyle.muted)
-                                }
                             }.frame(minHeight: 44).contentShape(Rectangle())
                                 .accessibilityElement(children: .combine)
                         }.buttonStyle(.plain)
@@ -170,21 +156,13 @@ struct VaultView: View {
                 .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Done") { showProviders = false } } }
             }
         }
-        .alert("Coming soon", isPresented: Binding(
-            get: { comingSoonProvider != nil },
-            set: { if !$0 { comingSoonProvider = nil } }
-        )) {
-            Button("OK", role: .cancel) { comingSoonProvider = nil }
-        } message: {
-            Text("\(comingSoonProvider?.title ?? "") support is coming soon.")
-        }
         .alert("Keyala usage", isPresented: $showUsageExplanation) {
             Button("OK", role: .cancel) {}
         } message: { Text(LocalizedStringKey(usageMode == .money ? "Only known costs calculated by Keyala are included. Some requests have unknown costs. This is not a provider bill." : "Only reported usage is included. Missing token counts are left blank.")) }
         .onChange(of: store.contextGeneration) { _, _ in
             computerSetupContext = nil
             removal = nil
-            comingSoonProvider = nil; addedComingSoonProvider = nil; showProviders = false
+            showProviders = false
             showAdd = false; addingProvider = nil; selectedProvider = nil; showUsage = false; showStatements = false; walletUsage = nil; editing = false
         }
         .task(id: store.pendingKeyProvider) {
@@ -216,16 +194,13 @@ struct VaultView: View {
             }
             if keys.isEmpty {
                 Button {
-                    if !editing {
-                        if ComingSoonProvider.contains(provider) { comingSoonProvider = provider }
-                        else { addingProvider = provider }
-                    }
+                    if !editing { addingProvider = provider }
                 } label: {
-                    providerLabel(provider, name: definition?.name ?? provider.title, count: keys.count, amount: amount, attention: needsAttention)
+                    providerLabel(provider, name: definition?.displayName ?? provider.title, count: keys.count, amount: amount, attention: needsAttention)
                 }.buttonStyle(.plain)
             } else {
                 Button { if !editing { selectedProvider = provider } } label: {
-                    providerLabel(provider, name: definition?.name ?? provider.title, count: keys.count, amount: amount, attention: needsAttention)
+                    providerLabel(provider, name: definition?.displayName ?? provider.title, count: keys.count, amount: amount, attention: needsAttention)
                 }.buttonStyle(.plain)
             }
             if !editing {
@@ -269,8 +244,7 @@ struct VaultView: View {
                 VStack(alignment: .leading, spacing: 3) {
                     Text(name).font(.headline).foregroundStyle(KeyalaStyle.cream)
                     Group {
-                        if count == 0 && ComingSoonProvider.contains(provider) { Text("Coming soon") }
-                        else if count == 1 { Text("1 key") }
+                        if count == 1 { Text("1 key") }
                         else { Text("\(count) keys") }
                     }
                         .font(.caption).foregroundStyle(KeyalaStyle.muted)
@@ -402,13 +376,11 @@ private struct R6KeySetupView: View {
     @State private var paste = false
     private var provider: Provider { selected ?? initialProvider }
     private var availableProviders: [Provider] {
-        let values = store.providers.filter { $0.capabilities.contains("key_check") }.map(\.provider)
-        return values.isEmpty ? Provider.allCases : values
+        ProviderDefinition.keyProviders(store.providers)
     }
     private var methods: [KeySetupMethod] {
-        guard !ComingSoonProvider.contains(provider) else { return [] }
         let caps = store.providers.first { $0.provider == provider }?.capabilities
-            ?? (Provider.allCases.contains(provider) ? ["proxy", "key_check"] + (provider == .openRouter ? ["oauth"] : []) : [])
+            ?? (store.providers.isEmpty && Provider.allCases.contains(provider) ? ["proxy", "key_check"] + (provider == .openRouter ? ["oauth"] : []) : [])
         return KeySetupMethod.available(provider: provider, capabilities: caps)
     }
     var body: some View {
@@ -428,10 +400,6 @@ private struct R6KeySetupView: View {
                             }.accessibilityAddTraits(provider == item ? .isSelected : [])
                         }
                     }
-                }
-                if ComingSoonProvider.contains(provider) {
-                    Text("\(provider.title) support is coming soon.")
-                        .foregroundStyle(KeyalaStyle.muted)
                 }
                 LazyVGrid(columns: [GridItem(.adaptive(minimum: 100))], spacing: 12) {
                     ForEach(methods, id: \.rawValue) { method in
@@ -549,8 +517,7 @@ private struct KeyEditorView: View {
 
     private var definition: ProviderDefinition? { store.providers.first { $0.provider == provider } }
     private var eligibleProviders: [Provider] {
-        let providers = store.providers.filter { $0.capabilities.contains("key_check") }.map(\.provider)
-        return providers.isEmpty ? Provider.allCases : providers
+        ProviderDefinition.keyProviders(store.providers)
     }
 
     private var title: String {
@@ -585,7 +552,7 @@ private struct KeyEditorView: View {
                             if url.scheme == "https" { Link(destination: url) { Label("Create a key at \(provider.title)", systemImage: "arrow.up.right.square") } }
                         }
                         HStack {
-                            SecureField(definition?.keyPatternHint ?? provider.keyPlaceholder, text: $secret)
+                            SecureField(definition?.keyHint ?? provider.keyPlaceholder, text: $secret)
                                 .textInputAutocapitalization(.never).autocorrectionDisabled().privacySensitive()
                             PasteButton(payloadType: String.self) { values in
                                 if let value = values.first { secret = value.trimmingCharacters(in: .whitespacesAndNewlines) }
