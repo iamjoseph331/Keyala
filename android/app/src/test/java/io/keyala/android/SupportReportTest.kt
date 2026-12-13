@@ -12,7 +12,7 @@ class SupportReportTest {
         val report = ReportContext("failed", "upstream_error", id)
         val snapshot = report.diagnostics("https://staging.keyala.io", "Fixture", "ja", time)
         assertTrue(snapshot.contains("staging") && snapshot.contains("failed/upstream_error"))
-        assertTrue(snapshot.contains("Asia/Tokyo") && !snapshot.contains(id))
+        assertTrue(snapshot.contains("+09:00") && !snapshot.contains("Asia/Tokyo") && !snapshot.contains(id))
         assertEquals("Retry", report.body("Retry", null, false))
         assertEquals(id, report.body("", null, true))
         assertEquals(snapshot, report.body("", snapshot, false))

@@ -20,6 +20,8 @@ import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
@@ -36,7 +38,10 @@ internal class ReportContext(status: String? = null, error: String? = null, id: 
         listOf("failed", "expired", "uncertain", "denied", "completed").find { it == status },
         listOf("no_key", "upstream_error", "upstream_unreachable", "keyala_uncertain", "network_error",
             "invalid_key", "invalid_link", "coupon_expired", "coupon_not_found", "invalid_response",
-            "unauthorized", "http_400", "http_401", "http_403", "http_404", "http_409", "http_429", "http_500", "http_503")
+            "unauthorized", "http_400", "http_401", "http_403", "http_404", "http_409", "http_429", "http_500", "http_503",
+            "http_402", "http_422", "http_502", "http_504", "trust_not_allowed", "coupon_revoked",
+            "invalid_server", "logout_unconfirmed", "error_generic", "no_credentials", "request_in_flight",
+            "coupon_exhausted", "coupon_claim_limit", "coupon_model_not_allowed", "coupon_policy_required")
             .find { it == error }
     ).joinToString("/").ifBlank { "general" }
 
@@ -47,7 +52,7 @@ internal class ReportContext(status: String? = null, error: String? = null, id: 
             else -> "custom"
         }
         return listOf("Keyala ${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE}) / $environment",
-            "$device / $language", time.format(DateTimeFormatter.ISO_ZONED_DATE_TIME), category).joinToString("\n")
+            "$device / $language", time.format(DateTimeFormatter.ISO_OFFSET_DATE_TIME), category).joinToString("\n")
     }
 
     fun body(notes: String, diagnostics: String?, includeID: Boolean) =
@@ -87,12 +92,12 @@ internal fun SupportReport(report: ReportContext, server: String, close: () -> U
     val notes = fields.mapIndexedNotNull { i, name -> values[i].takeIf { it.isNotBlank() }?.let { "$name\n$it" } }.joinToString("\n\n")
     val body = report.body(notes, snapshot.takeIf { details }, includeID)
 
-    Dialog(onDismissRequest = close, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+    Dialog(onDismissRequest = close, properties = DialogProperties(usePlatformDefaultWidth = false, dismissOnBackPress = notes.isEmpty())) {
         Surface(Modifier.fillMaxSize()) {
             Column(Modifier.safeDrawingPadding().imePadding().verticalScroll(rememberScrollState()).padding(20.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 TextButton(onClick = close) { Label(t(Text.Cancel)) }
-                Headline(stringResource(R.string.report_problem))
+                Label(stringResource(R.string.report_problem), Modifier.semantics { heading() }, style = MaterialTheme.typography.headlineSmall)
                 Hint(stringResource(R.string.report_warning))
                 fields.forEachIndexed { i, name ->
                     OutlinedTextField(values[i], { values[i] = it }, Modifier.fillMaxWidth(), label = { Label(name) })
@@ -101,7 +106,7 @@ internal fun SupportReport(report: ReportContext, server: String, close: () -> U
                 Hint(stringResource(R.string.report_explain))
                 if (report.requestID != null) ReportToggle(stringResource(R.string.report_id), includeID) { includeID = it }
                 Receipt {
-                    Headline(stringResource(R.string.report_preview))
+                    Label(stringResource(R.string.report_preview), Modifier.semantics { heading() }, style = MaterialTheme.typography.titleLarge)
                     Label(address)
                     if (body.isNotEmpty()) Label(body)
                 }
@@ -116,7 +121,9 @@ internal fun SupportReport(report: ReportContext, server: String, close: () -> U
 }
 
 private fun composeMail(context: Context, body: String) {
-    val draft = Intent(Intent.ACTION_SENDTO, "mailto:$address".toUri()).apply {
+    val draft = Intent(Intent.ACTION_SEND).apply {
+        type = "text/plain"
+        selector = Intent(Intent.ACTION_SENDTO, "mailto:$address".toUri())
         putExtra(Intent.EXTRA_EMAIL, arrayOf(address))
         putExtra(Intent.EXTRA_SUBJECT, "Keyala support")
         putExtra(Intent.EXTRA_TEXT, body)
