@@ -2,6 +2,8 @@
 
 > Keyala lets an app use a person's own OpenAI, Anthropic or OpenRouter API key without receiving it: the user approves on their phone, your app calls the official SDK with a scoped grant token and a different base URL. Experimental beta, free.
 
+Keyala is a non-commercial concept project: Keyala charges nothing, you pay your providers directly (a coupon is paid by its issuer), and the best part is having fun building it.
+
 The full developer documentation is one Markdown file:
 
 - [Keyala developer docs](https://keyala.io/docs/keyala.md): what it is, 5-minute quickstart (register an app, connect a user, call OpenAI, Anthropic or OpenRouter, handle pending approval), grants and policies, supported models, error table, usage dashboard and report API, endpoint reference, self-hosting, limits.
@@ -9,7 +11,8 @@ The full developer documentation is one Markdown file:
 ## Keyala For Agents (KFA)
 
 - [KFA introduction](https://keyala.io/agents/): API calls for AI agents without handing them the provider API key. Experimental preview; staging testing only, not enabled on public production.
-- [KFA agent brief](https://keyala.io/agents/keyala-for-agents.md): HTTP pairing, scoped grants, phone approval, request tracking, idempotency and recovery. Includes availability gates and limits. The local MCP adapter and ElevenLabs TTS are planned.
+- [KFA agent brief](https://keyala.io/agents/keyala-for-agents.md): HTTP pairing, scoped grants, phone approval, request tracking, idempotency and recovery. Includes availability gates and limits. The local MCP adapter is planned.
+- ElevenLabs supports saving keys and connecting usage. Text-to-speech isn't supported yet. Coming later.
 
 ## Sections
 

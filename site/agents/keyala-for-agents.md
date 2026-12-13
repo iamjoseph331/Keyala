@@ -11,7 +11,7 @@ Source and current contract: https://github.com/iamjoseph331/Keyala/blob/dev/doc
 
 Repository status checked on 2026-12-11. KFA is under staging testing, not enabled on the public production service. Use only a server whose operator has explicitly enabled KFA and supplied its base URL, with a supported Keyala phone app. Do not assume that https://app.keyala.io accepts agent requests.
 
-The current interface is HTTP. A local stdio MCP adapter is planned, but no install command or ready-to-use MCP package is offered here. ElevenLabs text-to-speech is planned. Gemini and xAI are present in the development contract but remain gated for real calls pending provider validation. The server's grant response is the source of allowed models and limits; do not infer availability from a provider name.
+The current interface is HTTP. A local stdio MCP adapter is planned, but no install command or ready-to-use MCP package is offered here. **ElevenLabs** Text-to-speech isn't supported yet. Coming later. Gemini and xAI are present in the development contract but remain gated for real calls pending provider validation. The server's grant response is the source of allowed models and limits; do not infer availability from a provider name.
 
 ## What you need
 
