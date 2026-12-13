@@ -155,7 +155,9 @@ curl -i https://app.keyala.io/v1/openai/chat/completions \
 
 ### 2.4 承認待ち、待機時間、再試行
 
-ポリシー上、利用者の判断が必要な場合、Keyala はリクエストを作成し、スマートフォンに通知して **HTTP 呼び出しを保持**します。`X-Keyala-Wait` は保持する秒数で、既定 60、最大 120 です。超過値は上限に制限され、`0` は直ちに返ります。各プロキシレスポンスに `X-Keyala-Request-Id` が付きます。
+ポリシー上、利用者の判断が必要な場合、Keyala はリクエストを作成し、スマートフォンに通知して **HTTP 呼び出しを保持**します。`X-Keyala-Wait` は保持する秒数で、既定 60、最大 120 です。超過値は上限に制限され、`0` は直ちに返ります。
+
+リクエストの記録が作成されると、`X-Keyala-Request-Id` でその記録を識別できます。各 HTTP レスポンスには `X-Request-Id` が付きます。記録の作成前に拒否された場合も、お問い合わせの際はこの ID をお知らせください。
 
 | 結果 | 意味 |
 |---|---|
@@ -224,6 +226,7 @@ curl https://app.keyala.io/v1/requests/REQUEST_ID -H "Authorization: Bearer $KEY
 | `unsupported_content` | 400 | テキスト以外またはツール | プレーンテキストのみ送信 |
 | `streaming_unsupported` | 400 | `stream: true` | ストリーミングを無効化 |
 | `rate_limited` | 429 | このアドレスからの登録や接続が過多 | 時間を置いて再試行 |
+| `storage_low` | 503 | サーバーの空き容量が不足 | 時間を置いて再試行 |
 | `upstream_paused` | 503 | 運営者が呼び出しを一時停止 | 時間を置いて再試行 |
 | `data_key_unreadable` | 503 | 主キー不一致などサーバー設定の問題 | 運営者が対応 |
 | `keyala_uncertain` | 504 | 呼び出しの結果が不明 | request id をポーリングし、再送しない |

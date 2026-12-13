@@ -155,7 +155,9 @@ curl -i https://app.keyala.io/v1/openai/chat/completions \
 
 ### 2.4 等待批准與重試
 
-政策需要使用者決定時，Keyala 建立請求、通知手機，並**保持 HTTP 呼叫等待**。`X-Keyala-Wait` 指定等待秒數，預設 60、最多 120；超過會截至上限，`0` 則立即回傳。每個代理回應皆帶有 `X-Keyala-Request-Id`。
+政策需要使用者決定時，Keyala 建立請求、通知手機，並**保持 HTTP 呼叫等待**。`X-Keyala-Wait` 指定等待秒數，預設 60、最多 120；超過會截至上限，`0` 則立即回傳。
+
+Keyala 建立請求後，可用 `X-Keyala-Request-Id` 識別該筆紀錄。每個 HTTP 回應都會附上 `X-Request-Id`，即使在建立紀錄前就遭拒絕，聯絡客服時也能提供這個識別碼。
 
 | 結果 | 意義 |
 |---|---|
@@ -224,6 +226,7 @@ curl https://app.keyala.io/v1/requests/REQUEST_ID -H "Authorization: Bearer $KEY
 | `unsupported_content` | 400 | 非文字內容或工具 | 僅送出純文字 |
 | `streaming_unsupported` | 400 | `stream: true` | 停用串流 |
 | `rate_limited` | 429 | 此位址註冊或配對過多 | 稍後再試 |
+| `storage_low` | 503 | 伺服器儲存空間不足 | 稍後再試 |
 | `upstream_paused` | 503 | 營運者暫停服務商呼叫 | 稍後再試 |
 | `data_key_unreadable` | 503 | 伺服器設定錯誤，主金鑰不符 | 由營運者處理 |
 | `keyala_uncertain` | 504 | 服務商呼叫結果未知 | 輪詢 request id，絕不重新送出 |
