@@ -123,10 +123,8 @@ struct RootView: View {
     @AppStorage("firstUseGuideCompleted") private var firstUseGuideCompleted = false
     @State private var selection = 0
     @State private var activeSheet: RootSheet?
-    @State private var manualEntry = false
-    @State private var connectAutoScan = false
     private enum RootSheet: Identifiable {
-        case settings, connect, computer
+        case settings, connect(ConnectEntry), computer
         case enroll(String), webLogin(String), coupon(String)
         var id: String {
             switch self {
@@ -171,7 +169,7 @@ struct RootView: View {
                 switch sheet {
                 case .settings:
                     SettingsView(presentedInSheet: true).toolbar { ToolbarItem(placement: .cancellationAction) { Button("Done") { activeSheet = nil } } }
-                case .connect: ConnectAppView(autoScan: connectAutoScan, manualEntry: manualEntry)
+                case .connect(let entry): ConnectAppView(entry: entry)
                 case .computer: ComputerKeySetupView()
                 case .enroll(let id): EnrollmentView(id: id).id(id)
                 case .webLogin(let id): WebLoginApprovalView(id: id).id(id)
@@ -197,7 +195,10 @@ struct RootView: View {
             activeSheet = .computer
         }
         .onReceive(NotificationCenter.default.publisher(for: .keyalaOpenKeys)) { note in store.pendingKeyProvider = note.object as? Provider; selection = 2 }
-        .onReceive(NotificationCenter.default.publisher(for: .keyalaConnectApp)) { note in manualEntry = note.object as? String == "manual"; connectAutoScan = note.object as? Bool ?? false; activeSheet = .connect }
+        .onReceive(NotificationCenter.default.publisher(for: .keyalaConnectApp)) { note in
+            guard let entry = note.object as? ConnectEntry else { return }
+            activeSheet = .connect(entry)
+        }
         .onReceive(NotificationCenter.default.publisher(for: .keyalaSwitchTab)) { note in
             if activeSheet == nil, let tab = note.object as? Int, (0...3).contains(tab) { selection = tab }
         }
@@ -209,7 +210,7 @@ struct RootView: View {
         if let id = store.pendingWebLoginID { activeSheet = .webLogin(id) }
         else if let id = store.pendingEnrollmentID { activeSheet = .enroll(id) }
         else if let code = store.pendingCouponCode { activeSheet = .coupon(code) }
-        else if store.pendingConnectCode != nil { manualEntry = false; connectAutoScan = false; activeSheet = .connect }
+        else if store.pendingConnectCode != nil { activeSheet = .connect(.link) }
     }
 
     @ToolbarContentBuilder private var actions: some ToolbarContent {
