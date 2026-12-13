@@ -171,9 +171,15 @@ fn submit(args: &Value) -> Result<String, String> {
     let idem = format!("ka_{op}");
     journal_put(&c, &op, json!({"idem": idem, "hash": sha_hex(&bytes), "status": "submitting"}));
     let headers = [("Idempotency-Key", idem.as_str()), ("X-Keyala-Wait", "0")];
+    // One deadline for the whole tool call, so it always answers before a client's 60 s tool timeout.
+    let deadline = Instant::now() + WAIT;
     for attempt in 0..4u32 {
         if attempt > 0 {
-            std::thread::sleep(Duration::from_secs(2u64.pow(attempt)));
+            let backoff = Duration::from_secs(2u64.pow(attempt));
+            if Instant::now() + backoff >= deadline {
+                break;
+            }
+            std::thread::sleep(backoff);
         }
         let r = match api.send("POST", path, Some(&bytes), &headers) {
             Ok(r) => r,
@@ -181,7 +187,7 @@ fn submit(args: &Value) -> Result<String, String> {
             Err(_) => match find_by_idem(&api, &idem) {
                 Some(rid) => {
                     journal_put(&c, &op, json!({"request_id": rid, "status": "pending"}));
-                    return wait(&c, &api, &op, &rid);
+                    return wait(&c, &api, &op, &rid, deadline);
                 }
                 None => continue,
             },
@@ -203,7 +209,7 @@ fn submit(args: &Value) -> Result<String, String> {
         journal_put(&c, &op, json!({"request_id": rid}));
         return match r.status {
             200 => finish(&c, &op, &rid, "completed", &r.body),
-            202 => wait(&c, &api, &op, &rid),
+            202 => wait(&c, &api, &op, &rid, deadline),
             _ => {
                 let s = match r.err_type() {
                     "keyala_denied" => "denied",
@@ -221,27 +227,27 @@ fn submit(args: &Value) -> Result<String, String> {
 
 fn get(args: &Value) -> Result<String, String> {
     let (c, api) = paired()?;
+    let deadline = Instant::now() + WAIT;
     if let Some(rid) = args["request_id"].as_str().filter(|s| !s.is_empty()) {
         let op = journal(&c).into_iter().find(|e| e["request_id"] == rid).and_then(|e| e["op"].as_str().map(str::to_string));
-        return wait(&c, &api, op.as_deref().unwrap_or(""), rid);
+        return wait(&c, &api, op.as_deref().unwrap_or(""), rid, deadline);
     }
     let op = args["operation_id"].as_str().ok_or("give request_id or operation_id")?;
     let e = journal(&c).into_iter().find(|e| e["op"] == op).ok_or_else(|| format!("no call with operation_id {op} on this computer"))?;
     if let Some(rid) = e["request_id"].as_str() {
-        return wait(&c, &api, op, rid);
+        return wait(&c, &api, op, rid, deadline);
     }
     match find_by_idem(&api, e["idem"].as_str().unwrap_or("")) {
         Some(rid) => {
             journal_put(&c, op, json!({"request_id": rid}));
-            wait(&c, &api, op, &rid)
+            wait(&c, &api, op, &rid, deadline)
         }
         None => Err("Keyala has no record of this call right now. Do not resend it automatically: tell the user. Running it again needs a new approval and may be charged twice.".into()),
     }
 }
 
-/// Polls the request until it ends or WAIT passes.
-fn wait(c: &Config, api: &Api, op: &str, rid: &str) -> Result<String, String> {
-    let start = Instant::now();
+/// Polls the request until it ends or the tool call's deadline passes.
+fn wait(c: &Config, api: &Api, op: &str, rid: &str, deadline: Instant) -> Result<String, String> {
     loop {
         if let Ok(r) = api.get(&format!("/v1/requests/{rid}")) {
             match (r.status, r.err_type()) {
@@ -256,7 +262,7 @@ fn wait(c: &Config, api: &Api, op: &str, rid: &str) -> Result<String, String> {
                 _ => {}
             }
         }
-        if start.elapsed() >= WAIT {
+        if Instant::now() >= deadline {
             if !op.is_empty() {
                 journal_put(c, op, json!({"status": "pending"}));
             }

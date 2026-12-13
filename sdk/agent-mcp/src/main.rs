@@ -124,6 +124,7 @@ fn pair(args: &[String]) -> Res<()> {
 }
 
 fn status() -> Res<()> {
+    print_update_notice();
     let c = load_config().ok_or("not paired; run keyala-agent pair")?;
     let token = load_token(&c.server).ok_or("no saved token; run keyala-agent pair")?;
     let g = Api::new(&c.server, Some(token)).get("/v1/agent/grant")?;
@@ -135,4 +136,33 @@ fn status() -> Res<()> {
         println!("  unresolved call: operation {} request {} ({})", e["op"], e["request_id"], e["status"]);
     }
     Ok(())
+}
+
+/// Release tags look like `keyala-agent-v0.1.0`; the rest of the repo's releases are ignored.
+const RELEASES: &str = "/repos/iamjoseph331/Keyala/releases?per_page=30";
+
+/// `status` only (never `mcp`): tells the person when a newer release exists. Silent on any failure.
+fn print_update_notice() {
+    let Ok(r) = Api::new("https://api.github.com", None).get(RELEASES) else { return };
+    let latest = r.body.as_array().into_iter().flatten().find_map(|rel| {
+        let draft_or_pre = rel["draft"].as_bool() == Some(true) || rel["prerelease"].as_bool() == Some(true);
+        rel["tag_name"].as_str()?.strip_prefix("keyala-agent-v").filter(|_| !draft_or_pre).map(str::to_string)
+    });
+    if let Some(v) = latest.filter(|v| newer(v, env!("CARGO_PKG_VERSION"))) {
+        println!("keyala-agent {v} is available (you have {}): brew upgrade keyala-agent\n", env!("CARGO_PKG_VERSION"));
+    }
+}
+
+fn newer(a: &str, b: &str) -> bool {
+    let parse = |s: &str| s.split('.').map(|p| p.parse::<u64>().unwrap_or(0)).collect::<Vec<_>>();
+    parse(a) > parse(b)
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn version_compare() {
+        assert!(super::newer("0.1.10", "0.1.9") && super::newer("1.0.0", "0.9.9"));
+        assert!(!super::newer("0.1.0", "0.1.0") && !super::newer("0.0.9", "0.1.0"));
+    }
 }

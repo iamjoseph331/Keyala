@@ -1,35 +1,64 @@
 # keyala-agent
 
+English · [繁體中文](README.zh-Hant.md) · [日本語](README.ja.md)
+
 Lets Claude Code or Codex call an AI vendor with your own key through Keyala. The agent never sees the key,
 and you approve every call on your phone. Design: [docs/keyala-for-agents.md](../../docs/keyala-for-agents.md) §14.
 
-Status: first version for dogfood. The binary is not signed yet, so the Keychain item is not limited to it
-(gate G2). macOS only.
+macOS only (Apple silicon and Intel). The released binary is signed with a Developer ID and notarized, and
+its saved connection can only be read by that signed binary.
 
-## Install
-
-```bash
-cargo build --release   # target/release/keyala-agent
-```
-
-## Pair (you, in your own terminal)
+## 1. Install
 
 ```bash
-keyala-agent pair --vendor gemini --server https://staging.keyala.io --label "Claude Code on my Mac"
+brew install iamjoseph331/keyala/keyala-agent
 ```
 
-Enter the code in the Keyala app, approve with a key, then check the account and key shown in the terminal
-and press Enter. The connection lasts 24 hours. `pair` refuses to run without an interactive terminal.
-`keyala-agent status` shows the connection and calls that have not finished.
+Update with `brew upgrade keyala-agent`. `keyala-agent status` says when a newer version is out.
 
-## Connect your agent
+## 2. Pair (you, in your own terminal)
 
 ```bash
-claude mcp add keyala -- /path/to/keyala-agent mcp
-codex mcp add keyala -- /path/to/keyala-agent mcp
+keyala-agent pair --vendor gemini
 ```
 
-Tools:
+Vendors: `gemini`, `openai`, `openrouter`, `xai`. Add `--label "Codex on my Mac"` to name the connection, and
+`--server https://staging.keyala.io` for the test server.
+
+1. The terminal shows an 8-character code. Open Keyala on your phone and enter it (valid 10 minutes).
+2. Choose the key on your phone and allow the connection.
+3. Back in the terminal, check the account and key it shows, then press Enter.
+
+The connection lasts 24 hours; pair again after that. `pair` refuses to run without an interactive terminal,
+so an agent cannot pair by itself. `keyala-agent status` shows the connection and any unfinished calls.
+
+## 3. Connect your agent
+
+With the plugin (one marketplace for both):
+
+```bash
+claude plugin marketplace add iamjoseph331/Keyala --sparse .claude-plugin sdk/agent-mcp/plugin
+claude plugin install keyala@keyala
+```
+
+```bash
+codex plugin marketplace add iamjoseph331/Keyala --sparse .claude-plugin --sparse sdk/agent-mcp/plugin
+codex plugin add keyala@keyala
+```
+
+Or without the plugin:
+
+```bash
+claude mcp add keyala -- keyala-agent mcp
+codex mcp add keyala -- keyala-agent mcp
+```
+
+Use one or the other, not both. The plugin runs `keyala-agent` from your `PATH`; if your agent cannot find
+it, use `mcp add` with the full path from `which keyala-agent`.
+
+## 4. Use it
+
+Ask your agent to call the model through Keyala. Each call shows up on your phone; approve or deny it there.
 
 | Tool | What it does |
 |---|---|
@@ -37,12 +66,60 @@ Tools:
 | `keyala_submit` | sends one call (`{request: <vendor body>}`), waits up to 45 s for your approval, else returns `pending` with a `request_id` |
 | `keyala_get` | checks a call by `request_id` (or `operation_id`), waits up to 45 s |
 
-Results are marked as untrusted vendor output. A call the agent cannot confirm is never resent automatically.
+Each tool call answers within about 55 s, under Codex's 60 s tool timeout. Results are marked as untrusted
+vendor output. A call the agent cannot confirm is never resent automatically.
 
 ## Where things are kept
 
-- Grant token: macOS Keychain, service `io.keyala.agent`, account = server URL. Never printed or returned to the agent.
+- Connection token: macOS Keychain, service `io.keyala.agent`, account = server URL. Only the signed
+  `keyala-agent` can read it without asking you. Never printed or returned to the agent.
 - `~/Library/Application Support/keyala-agent/` (`KEYALA_AGENT_HOME` overrides): `config.json` (server, grant id,
   vendor) and `journal/` (operation id, idempotency key, body hash, request id, status; no prompt, result or
   token; finished entries kept 7 days).
 - Debug builds only: `KEYALA_AGENT_INSECURE_FILE_STORE=1` keeps the token in a plain file, for automated tests.
+
+## Uninstall
+
+Revoke the connection in Keyala on your phone, then:
+
+```bash
+claude plugin uninstall keyala@keyala   # or: claude mcp remove keyala
+codex plugin remove keyala@keyala       # or: codex mcp remove keyala
+brew uninstall keyala-agent
+security delete-generic-password -s io.keyala.agent
+rm -rf ~/Library/Application\ Support/keyala-agent
+```
+
+## Build from source
+
+```bash
+cargo build --release   # target/release/keyala-agent
+```
+
+A binary you build yourself is not signed with Keyala's Developer ID, so macOS asks before it reads a
+connection saved by the released binary, and the other way round.
+
+## Releasing (maintainers)
+
+One-time setup on the Mac that signs:
+
+1. A **Developer ID Application** certificate in the login Keychain (Xcode → Settings → Accounts →
+   Manage Certificates → + → Developer ID Application; needs the Account Holder role).
+   `security find-identity -v -p codesigning` must list it.
+2. A notarization profile: `xcrun notarytool store-credentials keyala-notary --apple-id <id> --team-id <TEAMID>`
+   (asks for an app-specific password; it stays in your Keychain).
+3. `rustup target add x86_64-apple-darwin`.
+
+Each release: bump `version` in `Cargo.toml` (and in `plugin/.claude-plugin/plugin.json` and
+`../../.claude-plugin/marketplace.json` when the plugin changes), then
+
+```bash
+KEYALA_SIGN_IDENTITY="Developer ID Application: <Name> (<TEAMID>)" KEYALA_NOTARY_PROFILE=keyala-notary \
+  release/release-macos.sh
+```
+
+It builds the universal binary, signs it with the hardened runtime and identifier `io.keyala.agent`, notarizes
+it, and writes the tarball, its checksum and the Homebrew formula to `dist/`, then prints the
+`gh release create keyala-agent-v<version>` command. Copy `dist/keyala-agent.rb` to `Formula/` in a checkout of
+`iamjoseph331/homebrew-keyala` (`gh repo clone iamjoseph331/homebrew-keyala`), commit and push. Never change the
+identifier or the signing team: the saved connection is tied to them.
