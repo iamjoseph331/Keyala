@@ -10,7 +10,7 @@
 #
 # KEYALA_UNSIGNED=1 builds and packages without signing (for testing this script only; never release it).
 # Output in sdk/agent-mcp/dist/: keyala-agent (signed), the release tarball, its .sha256, and the
-# Homebrew formula with the version and checksum filled in.
+# Homebrew cask with the version and checksum filled in.
 set -euo pipefail
 
 cd "$(dirname "$0")/.."
@@ -20,6 +20,7 @@ TARBALL=keyala-agent-$VERSION-macos-universal.tar.gz
 # macOS rust-objcopy needs the matching toolchain's libLLVM when stripping.
 rust_lib="$(rustc --print sysroot)/lib"
 DIST=dist
+if [[ "${KEYALA_UNSIGNED:-}" == 1 ]]; then DIST=dist/unsigned; fi
 rm -rf "$DIST" && mkdir -p "$DIST"
 
 for t in aarch64-apple-darwin x86_64-apple-darwin; do
@@ -55,6 +56,11 @@ tar -czf "$DIST/$TARBALL" -C "$DIST" keyala-agent
 SHA=$(shasum -a 256 "$DIST/$TARBALL" | cut -d' ' -f1)
 echo "$SHA  $TARBALL" > "$DIST/$TARBALL.sha256"
 sed -e "s/@VERSION@/$VERSION/g" -e "s/@SHA256@/$SHA/g" release/keyala-agent.rb.in > "$DIST/keyala-agent.rb"
+ruby -c "$DIST/keyala-agent.rb"
+if [[ "${KEYALA_UNSIGNED:-}" == 1 ]]; then
+  echo "Unsigned test artifacts only: $DIST"
+  exit 0
+fi
 
 cat <<EOF
 
@@ -63,8 +69,8 @@ Built keyala-agent $VERSION
   sha256 $SHA
 
 Publish (after checking the build):
-  gh release create keyala-agent-v$VERSION --target main --title "keyala-agent $VERSION" \\
+  gh release create keyala-agent-v$VERSION --target $(git rev-parse HEAD) --title "keyala-agent $VERSION" \\
     --notes "macOS universal binary, Developer ID signed and notarized." \\
     $DIST/$TARBALL $DIST/$TARBALL.sha256
-  cp $DIST/keyala-agent.rb <checkout of iamjoseph331/homebrew-keyala>/Formula/keyala-agent.rb   # then commit and push the tap
+  cp "$DIST/keyala-agent.rb" "\${TAP_DIR:?set TAP_DIR to the iamjoseph331/homebrew-keyala checkout}/Casks/keyala-agent.rb"
 EOF

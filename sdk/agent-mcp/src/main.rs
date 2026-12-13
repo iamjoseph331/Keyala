@@ -149,7 +149,7 @@ fn print_update_notice() {
         rel["tag_name"].as_str()?.strip_prefix("keyala-agent-v").filter(|_| !draft_or_pre).map(str::to_string)
     });
     if let Some(v) = latest.filter(|v| newer(v, env!("CARGO_PKG_VERSION"))) {
-        println!("keyala-agent {v} is available (you have {}): brew upgrade keyala-agent\n", env!("CARGO_PKG_VERSION"));
+        println!("keyala-agent {v} is available (you have {}): brew upgrade --cask keyala-agent\n", env!("CARGO_PKG_VERSION"));
     }
 }
 

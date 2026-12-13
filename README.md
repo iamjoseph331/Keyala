@@ -128,12 +128,14 @@ server. Your API key stays in Keyala. You review each call on your phone by defa
 This preview requires the **staging** app. Production access is disabled.
 
 **1. Install on macOS** (Apple silicon or Intel). The binary is signed and notarized.
-The trust command applies only to this formula.
+The trust command applies only to this cask.
+
+Already installed the formula? [Migrate once](https://github.com/iamjoseph331/homebrew-keyala#switching-from-the-formula) to keep your pairing and MCP settings.
 
 ```sh
 brew tap iamjoseph331/keyala
-brew trust --formula iamjoseph331/keyala/keyala-agent
-brew install keyala-agent
+brew trust --cask iamjoseph331/keyala/keyala-agent
+brew install --cask keyala-agent
 ```
 
 **2. Pair in your own terminal.**

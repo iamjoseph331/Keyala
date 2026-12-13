@@ -8,23 +8,25 @@
 
 ## 1. 安裝
 
+之前已安裝 formula？請先依照[遷移步驟](https://github.com/iamjoseph331/homebrew-keyala#switching-from-the-formula)切換，保留現有配對與 MCP 設定。
+
 ```bash
 brew tap iamjoseph331/keyala
-brew trust --formula iamjoseph331/keyala/keyala-agent
-brew install keyala-agent
+brew trust --cask iamjoseph331/keyala/keyala-agent
+brew install --cask keyala-agent
 ```
 
-Homebrew 安裝第三方 tap 前要先信任它；`brew trust --formula` 只信任這一個 formula。
-更新：`brew upgrade keyala-agent`。有新版本時，`keyala-agent status` 會提示。
+Homebrew 安裝第三方 tap 前要先信任它；`brew trust --cask` 只信任這一個 formula。
+更新：`brew upgrade --cask keyala-agent`。有新版本時，`keyala-agent status` 會提示。
 
 ## 2. 配對（由你在自己的終端機執行）
 
 ```bash
-keyala-agent pair --vendor gemini
+keyala-agent pair --vendor gemini --server https://staging.keyala.io
 ```
 
-可用的服務：`gemini`、`openai`、`openrouter`、`xai`。加上 `--label "我 Mac 上的 Codex"` 可為連線命名；
-測試伺服器請加 `--server https://staging.keyala.io`。
+可用的服務：`gemini`、`openai`、`openrouter`、`xai`。加上 `--label "我 Mac 上的 Codex"` 可為連線命名。
+預覽版請使用測試版 App 和上方的 staging 伺服器。
 
 1. 終端機會顯示 8 碼配對碼。打開手機上的 Keyala 輸入它（10 分鐘內有效）。
 2. 在手機上選擇 Key，允許這個連線。
@@ -38,12 +40,12 @@ keyala-agent pair --vendor gemini
 用 plugin（兩邊共用同一個 marketplace）：
 
 ```bash
-claude plugin marketplace add iamjoseph331/Keyala --sparse .claude-plugin sdk/agent-mcp/plugin
+claude plugin marketplace add 'iamjoseph331/Keyala#keyala-agent-v0.1.0' --sparse .claude-plugin sdk/agent-mcp/plugin
 claude plugin install keyala@keyala
 ```
 
 ```bash
-codex plugin marketplace add iamjoseph331/Keyala --sparse .claude-plugin --sparse sdk/agent-mcp/plugin
+codex plugin marketplace add iamjoseph331/Keyala --ref keyala-agent-v0.1.0 --sparse .claude-plugin --sparse sdk/agent-mcp/plugin
 codex plugin add keyala@keyala
 ```
 
@@ -77,7 +79,7 @@ codex mcp add keyala -- keyala-agent mcp
 ```bash
 claude plugin uninstall keyala@keyala   # 或：claude mcp remove keyala
 codex plugin remove keyala@keyala       # 或：codex mcp remove keyala
-brew uninstall keyala-agent
+brew uninstall --cask keyala-agent
 security delete-generic-password -s io.keyala.agent
 rm -rf ~/Library/Application\ Support/keyala-agent
 ```

@@ -10,23 +10,25 @@ macOS のみ（Apple シリコンと Intel）。配布版の実行ファイル�
 
 ## 1. インストール
 
+Formula版をお使いの場合は、[移行手順](https://github.com/iamjoseph331/homebrew-keyala#switching-from-the-formula)に従うと、ペアリングとMCP設定を引き継げます。
+
 ```bash
 brew tap iamjoseph331/keyala
-brew trust --formula iamjoseph331/keyala/keyala-agent
-brew install keyala-agent
+brew trust --cask iamjoseph331/keyala/keyala-agent
+brew install --cask keyala-agent
 ```
 
-Homebrew はサードパーティの tap を信頼してからでないとインストールしません。`brew trust --formula` はこの formula だけを信頼します。
-更新は `brew upgrade keyala-agent`。新しいバージョンがあると `keyala-agent status` が知らせます。
+Homebrew はサードパーティの tap を信頼してからでないとインストールしません。`brew trust --cask` はこの cask だけを信頼します。
+更新は `brew upgrade --cask keyala-agent`。新しいバージョンがあると `keyala-agent status` が知らせます。
 
 ## 2. ペアリング（ご自身のターミナルで実行）
 
 ```bash
-keyala-agent pair --vendor gemini
+keyala-agent pair --vendor gemini --server https://staging.keyala.io
 ```
 
 対応サービス：`gemini`、`openai`、`openrouter`、`xai`。`--label "Mac の Codex"` で接続に名前を付けられます。
-テストサーバーには `--server https://staging.keyala.io` を付けます。
+プレビュー版ではステージング版アプリと上記のステージングサーバーを使用してください。
 
 1. ターミナルに 8 文字のコードが表示されます。スマートフォンで Keyala を開いて入力します（有効期限 10 分）。
 2. スマートフォンでキーを選び、接続を許可します。
@@ -41,12 +43,12 @@ keyala-agent pair --vendor gemini
 プラグインを使う場合（両方で同じマーケットプレイスを使います）：
 
 ```bash
-claude plugin marketplace add iamjoseph331/Keyala --sparse .claude-plugin sdk/agent-mcp/plugin
+claude plugin marketplace add 'iamjoseph331/Keyala#keyala-agent-v0.1.0' --sparse .claude-plugin sdk/agent-mcp/plugin
 claude plugin install keyala@keyala
 ```
 
 ```bash
-codex plugin marketplace add iamjoseph331/Keyala --sparse .claude-plugin --sparse sdk/agent-mcp/plugin
+codex plugin marketplace add iamjoseph331/Keyala --ref keyala-agent-v0.1.0 --sparse .claude-plugin --sparse sdk/agent-mcp/plugin
 codex plugin add keyala@keyala
 ```
 
@@ -81,7 +83,7 @@ codex mcp add keyala -- keyala-agent mcp
 ```bash
 claude plugin uninstall keyala@keyala   # または：claude mcp remove keyala
 codex plugin remove keyala@keyala       # または：codex mcp remove keyala
-brew uninstall keyala-agent
+brew uninstall --cask keyala-agent
 security delete-generic-password -s io.keyala.agent
 rm -rf ~/Library/Application\ Support/keyala-agent
 ```

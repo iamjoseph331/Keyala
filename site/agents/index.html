@@ -5,10 +5,10 @@
 <aside class="availability"><strong>Experimental preview</strong><p>KFA is available on staging only. Claude Code and Codex have both been tested with Gemini. xAI is still awaiting validation.</p><p><strong>ElevenLabs</strong> Text-to-speech isn't supported yet. Coming later.</p></aside>
 <section class="section setup">
 <h2>Connect Claude Code or Codex on macOS</h2>
-<h3>1. Homebrew</h3><p>Install the signed and notarized MCP server on Apple silicon or Intel. The trust command covers only this formula.</p>
+<h3>1. Homebrew</h3><p>Install the signed and notarized MCP server on Apple silicon or Intel. The trust command covers only this cask. Already installed the formula? <a href="https://github.com/iamjoseph331/homebrew-keyala#switching-from-the-formula">Migrate once</a> to keep your pairing and MCP settings.</p>
 <pre><code>brew tap iamjoseph331/keyala
-brew trust --formula iamjoseph331/keyala/keyala-agent
-brew install keyala-agent</code></pre>
+brew trust --cask iamjoseph331/keyala/keyala-agent
+brew install --cask keyala-agent</code></pre>
 <h3>2. Pair with Gemini in your own terminal</h3>
 <pre><code>keyala-agent pair --vendor gemini --server https://staging.keyala.io</code></pre>
 <p>Enter the code in the Keyala staging app within 10 minutes. Choose your Gemini key and approve. Check the account and key in the terminal, then press Enter. Pair again after 24 hours.</p>
@@ -28,10 +28,10 @@ codex plugin add keyala@keyala</code></pre></details>
 <aside class="availability"><strong>實驗預覽</strong><p>KFA 目前僅開放 staging 測試。Claude Code 和 Codex 都已實測成功呼叫 Gemini。xAI 仍待驗證。</p><p><strong>ElevenLabs</strong> 語音合成暫不支援，之後會做。</p></aside>
 <section class="section setup">
 <h2>在 Mac 上連接 Claude Code 或 Codex</h2>
-<h3>1. Homebrew</h3><p>安裝已簽署並通過 Apple 公證的 MCP 伺服器，支援 Apple 晶片與 Intel。信任範圍僅限這個 formula。</p>
+<h3>1. Homebrew</h3><p>安裝已簽署並通過 Apple 公證的 MCP 伺服器，支援 Apple 晶片與 Intel。信任範圍僅限這個 cask。 之前已安裝 formula？請先依照<a href="https://github.com/iamjoseph331/homebrew-keyala#switching-from-the-formula">遷移步驟</a>切換，保留現有配對與 MCP 設定。</p>
 <pre><code>brew tap iamjoseph331/keyala
-brew trust --formula iamjoseph331/keyala/keyala-agent
-brew install keyala-agent</code></pre>
+brew trust --cask iamjoseph331/keyala/keyala-agent
+brew install --cask keyala-agent</code></pre>
 <h3>2. 在自己的終端機配對 Gemini</h3>
 <pre><code>keyala-agent pair --vendor gemini --server https://staging.keyala.io</code></pre>
 <p>請在 10 分鐘內到手機的 Keyala 測試版輸入配對碼，選擇 Gemini 金鑰並核准。回到終端機核對帳號與金鑰，再按 Enter。24 小時後需重新配對。</p>
@@ -51,10 +51,10 @@ codex plugin add keyala@keyala</code></pre></details>
 <aside class="availability"><strong>実験プレビュー</strong><p>KFAはステージング環境でのみ利用できます。Claude CodeとCodexの両方でGeminiの呼び出しを確認済みです。xAIは検証待ちです。</p><p><strong>ElevenLabs</strong> 音声合成はまだ対応していません。今後対応予定です。</p></aside>
 <section class="section setup">
 <h2>MacでClaude CodeまたはCodexを接続する</h2>
-<h3>1. Homebrew</h3><p>AppleシリコンとIntelの両方に対応した、署名・公証済みのMCPサーバーをインストールします。信頼するのはこのFormulaだけです。</p>
+<h3>1. Homebrew</h3><p>AppleシリコンとIntelの両方に対応した、署名・公証済みのMCPサーバーをインストールします。信頼するのはこのCaskだけです。 Formula版をお使いの場合は、<a href="https://github.com/iamjoseph331/homebrew-keyala#switching-from-the-formula">移行手順</a>に従うと、ペアリングとMCP設定を引き継げます。</p>
 <pre><code>brew tap iamjoseph331/keyala
-brew trust --formula iamjoseph331/keyala/keyala-agent
-brew install keyala-agent</code></pre>
+brew trust --cask iamjoseph331/keyala/keyala-agent
+brew install --cask keyala-agent</code></pre>
 <h3>2. 自分のターミナルでGeminiとペアリングする</h3>
 <pre><code>keyala-agent pair --vendor gemini --server https://staging.keyala.io</code></pre>
 <p>10分以内にスマートフォンのKeyalaステージング版でコードを入力し、Geminiのキーを選んで承認します。ターミナルでアカウントとキーを確認し、Enterを押します。24時間後に再度ペアリングしてください。</p>

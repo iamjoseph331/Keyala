@@ -15,10 +15,12 @@ KFA is in staging testing and is not enabled on the public production service. C
 
 The human installs the signed, notarized MCP server and pairs in their own terminal using the Keyala staging app.
 
+Already installed the formula? [Migrate once](https://github.com/iamjoseph331/homebrew-keyala#switching-from-the-formula) to keep your pairing and MCP settings.
+
 ```sh
 brew tap iamjoseph331/keyala
-brew trust --formula iamjoseph331/keyala/keyala-agent
-brew install keyala-agent
+brew trust --cask iamjoseph331/keyala/keyala-agent
+brew install --cask keyala-agent
 ```
 
 ```sh
