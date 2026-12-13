@@ -413,8 +413,8 @@ Joseph 於 2026-12-12 核准 Design A，沿用 Apps、Inbox、審閱頁與 acces
 畫面只用短標籤、數值與動詞；英文依核准稿，並提供繁體中文與日文。深淺色沿用 R6 adaptive tokens。
 
 1. **輸入與審閱分開**：Apps ＋ 開啟「Connect」sheet，只有「Connection code」欄位及「Review」按鈕。
-   接受 `KY-` 加 4 碼（App）或 8 碼（Agent），大小寫不拘。深連結 `keyala://connect/KY-…` 同樣進入
-   審閱；手動輸入按 Review 才載入預覽。Coupon 入口維持原位與原行為。
+   接受 `KY-` 加 4 碼（App）或 8 碼（Agent），大小寫不拘。深連結 `keyala://connect/KY-…` 與 QR
+   同樣先填入輸入頁，按 Review 才載入預覽。Coupon 入口維持原位與原行為。
 2. **Review connection（Agent）**：terminal tile、「Local agent」徽章、`client_label` 與
    「self-reported」標籤；資料列為「Data goes to」、「Key」、「Each call」／「Asks you first」、
    「Ends」／「In 24 hours」。Key picker 只列同一 vendor 的可用 Key，不經 OpenRouter；沒有 Key 時
