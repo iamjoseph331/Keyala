@@ -373,6 +373,20 @@ Plugin 只是包裝：`plugin.json`、啟動 `keyala-agent mcp` 的 MCP 設定�
 - **順序**：P1 adapter 通過 dogfood → repo 內自架 marketplace（兩邊共用）→ 有真實使用者要求再送官方目錄。
 - **擁有權**：marketplace 檔案在 repo 根目錄，不在 AGENTS.md 擁有權表內；plugin 本體放 `sdk/agent-mcp/plugin/`
   （Claude），根目錄的 marketplace 檔案歸屬待定（§20）。
+- **實作（KEYALA-50，2026-12-13）**：
+  - Homebrew tap 放獨立 repo `iamjoseph331/homebrew-keyala`（Joseph 12/13 選定；一行
+    `brew install iamjoseph331/keyala/keyala-agent`，不必 clone 整個 Keyala repo）。執行檔放 Keyala 的 GitHub Release
+    `keyala-agent-v<版本>`（universal tarball＋`.sha256`）；formula 由 `sdk/agent-mcp/release/release-macos.sh`
+    從 `keyala-agent.rb.in` 產生。更新走 `brew upgrade`；`keyala-agent status` 查 GitHub Release 提示新版（`mcp` 不查）。
+  - 簽章 identifier 固定 `io.keyala.agent`、hardened runtime、公證；Keychain 項目信任的是這個 designated requirement，
+    之後的版本不得更換 identifier 或簽章團隊。
+  - `.claude-plugin/marketplace.json`＋`sdk/agent-mcp/plugin/`（`plugin.json`、`.mcp.json` 只跑 `keyala-agent mcp`）。
+    Claude Code 2.1.332 與 Codex 0.171.0 都能從同一份 marketplace（本機路徑）安裝並註冊 MCP server。
+  - Codex 補驗（mock server，`codex exec`，等同 `codex mcp add` 的設定）：未批准的呼叫在約 45 秒回 `pending`，
+    沒有觸發 60 秒逾時；`uncertain` 時 Codex 改用 `keyala_get`，沒有重送（mock 只收到 1 次 POST）；批准路徑正常。
+    Codex 對 MCP 工具預設要求批准，`codex exec` 需 `default_tools_approval_mode`。修正：等待原本從送出後才計時，
+    且單次 HTTP 逾時 30 秒，網路慢時可能超過 60 秒；改為整個工具呼叫共用 45 秒期限、單次 HTTP 10 秒（最壞約 55 秒）。
+    真機（staging＋手機批准）從 Codex 執行待簽章版本完成後補做。
 
 ## 15. 手機 UX（iOS／Android 由 Codex 實作）
 
@@ -458,6 +472,7 @@ Agent 推播文字已由 backend 一律泛化；Design A 不改變發送或計�
 | **G1** Gemini 相容層（逐模型） | 白名單兩個模型各做小額真實呼叫（合計預估 < US$0.05，需 Joseph 批准），用會引發長 thinking 的 prompt 配小 `max_tokens`：① 回報的輸出＋thinking 不超過 `max_tokens`；② `usage.completion_tokens`（或 `completion_tokens_details`）含 thinking，與 `total_tokens − prompt_tokens` 一致。任一否 → 該模型改走原生 `:generateContent`（`maxOutputTokens` 官方涵蓋 thinking，解析 `usageMetadata`）或不開放。另測 production 設定下 Agent grant 無法經 `allow_unpriced` 繞過 | Joseph 批准，Claude 執行 |
 | G1 結果（2026-12-13） | 兩個模型 `max_tokens` 都涵蓋思考＋輸出（3.6 Flash：64 → total−prompt 61；2048 → 2044）。3.5 Flash-Lite 沒有隱藏思考，`completion_tokens` = total − prompt。3.6 Flash 的 `completion_tokens` **不含**思考（2048 時回報 80、實際 2044），所以不改走原生端點，改為 Gemini 輸出以 `max(completion_tokens, total_tokens − prompt_tokens)` 計費（同 xAI 把 reasoning 算進輸出），兩個模型解鎖。4 次呼叫約 US$0.02 | 已完成 |
 | **G2** Keychain ACL | 綁定的是 adapter 的**簽章身分**（Team ID＋identifier 的 designated requirement）：① 簽章 adapter 讀得到；② 未簽章程序、ad-hoc 簽章、**其他 Developer ID 簽章**的同名執行檔讀不到（`security` 是 Apple 簽章工具，不能當測試對象）；③ 替換執行檔後讀不到；④ 同身分簽的新版 adapter 仍讀得到；⑤ 從 shell 與從 MCP client 啟動時行為一致（ACL 只辨識簽章程式，不區分子指令或啟動者） | Claude，Joseph 簽章 |
+| G2 狀態（2026-12-13） | 測試腳本 `sdk/agent-mcp/release/g2-check.sh` 已備（①–④ 自動判讀＋Joseph 回報是否出現 Keychain 對話框；② 含未簽章、ad-hoc、同團隊不同 identifier；其他團隊的 Developer ID 需第二組身分）。待 Joseph 建立 Developer ID Application 憑證並簽出第一版 | 待 Joseph |
 | **G3** 契約 | PLAN.md CONTRACT CHANGE 與實作同一個 commit | Claude |
 | **G4**（P2） | ElevenLabs 字元計數、扣量與聲音倍率（§6） | Joseph 批准，Claude 執行 |
 
@@ -518,7 +533,7 @@ Agent 推播文字已由 backend 一律泛化；Design A 不改變發送或計�
   已結束的 7 天、未解決的 `uncertain` 不刪（Logs 設計）。
 - [ ] KEYALA-28 優先級（目前 P3），本案先做其 Key 識別子集。
 - [x] 是否支援 Codex：支援，v1 就做（Joseph 12/13）。
-- [ ] Plugin 發布（§14.1）：根目錄 marketplace 檔案歸誰；是否送官方目錄。
+- [ ] Plugin 發布（§14.1）：根目錄 marketplace 檔案歸誰；是否送官方目錄。Homebrew tap 已定：獨立 repo `homebrew-keyala`（12/13）。
 
 ## 21. 審查與修訂紀錄
 
