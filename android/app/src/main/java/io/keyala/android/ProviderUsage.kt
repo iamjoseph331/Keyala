@@ -1,5 +1,6 @@
 package io.keyala.android
 
+import androidx.compose.ui.res.stringResource
 import androidx.activity.compose.BackHandler
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -50,6 +51,7 @@ internal fun staleSnapshot(syncedAt: String, now: Instant = Instant.now()): Bool
         choices.forEach { key ->
             val provider = providers.find { it.text("id") == key.text("vendor") }?.text("name").orEmpty()
             Choice("$provider • ${keyLabel(key)}", key.text("id") == keyId) { keyId = key.text("id") }
+            if (key.text("vendor") == "elevenlabs") Hint(stringResource(R.string.elevenlabs_speech))
         }
         Hint(t(Text.ProviderConsent))
         Action(Text.EnableConnection, !busy && choices.any { it.text("id") == keyId }) {
@@ -83,6 +85,7 @@ internal fun staleSnapshot(syncedAt: String, now: Instant = Instant.now()): Bool
     val locale = androidx.compose.ui.platform.LocalConfiguration.current.locales[0]
     Receipt {
         Headline(provider)
+        if (vendor == "elevenlabs") Hint(stringResource(R.string.elevenlabs_speech))
         val label = listOf(connection.text("key_name"), connection.text("key_last4").takeIf(String::isNotBlank)?.let { "••••$it" }.orEmpty())
             .filter(String::isNotBlank).joinToString(" ")
         if (label.isNotBlank()) Field(Text.ApiKey, label)

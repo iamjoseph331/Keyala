@@ -1,5 +1,6 @@
 package io.keyala.android
 
+import androidx.compose.ui.res.stringResource
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.selection.selectable
@@ -83,6 +84,7 @@ internal data class WalletScope(val type: String, val id: String? = null, val ve
     val usageOnly = providers.find { it.text("id") == vendor }?.let {
         it.hasCapability("usage_connection") && !it.hasCapability("proxy")
     } == true
+    if (vendor == "elevenlabs") Hint(stringResource(R.string.elevenlabs_speech))
     if (!usageOnly) Receipt {
         Text(t(Text.WalletDisplay), style = MaterialTheme.typography.titleSmall)
         Row(Modifier.selectableGroup(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -150,6 +152,7 @@ internal data class WalletScope(val type: String, val id: String? = null, val ve
             (registeredVendors + keys.map { it.text("vendor") } + historicVendors).filter(String::isNotBlank).distinct().forEach { id ->
                 Receipt {
                     Text(providerLabel(id), style = MaterialTheme.typography.titleMedium)
+                    if (id == "elevenlabs") Hint(stringResource(R.string.elevenlabs_speech))
                     Field(Text.Keys, keys.count { it.text("vendor") == id }.toString())
                     usageSummary?.let { summary ->
                         val provider = summary["groups"]?.objects()?.find { it.text("id") == id }
@@ -220,6 +223,7 @@ internal data class WalletScope(val type: String, val id: String? = null, val ve
                 Choice(item.text("name").ifBlank { item.text("id") }, vendor == item.text("id")) { vendor = item.text("id") }
             }
             Hint(providers.find { it.text("id") == vendor }?.keyHint().orEmpty())
+            if (vendor == "elevenlabs") Hint(stringResource(R.string.elevenlabs_speech))
             SecretField(secret, { secret = it })
         }
         WalletInput(name, { name = it }, Text.KeyName)

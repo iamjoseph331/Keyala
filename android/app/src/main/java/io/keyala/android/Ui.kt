@@ -145,6 +145,10 @@ import androidx.compose.ui.semantics.contentDescription
                         if (methods.flag("passkeys")) Action(Text.Passkey, !busy) { vm.signIn("passkey") { api -> identity.passkey(api.call("POST", "/v1/auth/passkey/options").jsonObject) } }
                         ReportButton(vm)
                         PrivacyDetails()
+    Receipt {
+        Headline(stringResource(R.string.about_title))
+        Hint(stringResource(R.string.about_project))
+    }
                         TextButton(onClick = { passwordLogin = true }) { androidx.compose.material3.Text(t(Text.OperatorLogin)) }
                     } else {
                         if (link != null && preview == null) {

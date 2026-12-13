@@ -111,7 +111,7 @@ internal fun PrivacyDetails() {
     if (show) ReviewDialog(title, { show = false }) {
         Hint(stringResource(R.string.records_privacy0))
         Hint(stringResource(R.string.records_privacy1))
-        Hint(stringResource(R.string.records_privacy2))
+        Hint(stringResource(R.string.elevenlabs_speech))
         Hint(stringResource(R.string.records_privacy3))
         Hint(stringResource(R.string.records_privacy4))
         Hint(stringResource(R.string.records_privacy5))
