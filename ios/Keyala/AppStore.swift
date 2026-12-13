@@ -46,6 +46,8 @@ import WidgetKit
     @Published private(set) var keySetupReturnCode: String?
     @Published private(set) var linkGeneration = 0
     @Published var pendingRequestID: String?
+    @Published private(set) var activeRequestReviewID: String?
+    @Published private(set) var activeRequestReviewGeneration = 0
     private let vault = SessionVault()
     private var registeredDeviceToken: String?
     private var approvalAuthentication: LAContext?
@@ -287,6 +289,7 @@ import WidgetKit
         try? vault.write(nil, origin: origin)
         session = nil
         if !preservePendingCoupon { pendingCouponCode = nil }
+        setActiveRequestReview(nil)
         routingRevision += 1
         routingPreferences = RoutingPreferences()
         routingPreferencesLoaded = false
@@ -449,10 +452,14 @@ import WidgetKit
             return
         }
         guard let current = requests.first(where: { $0.id == request.id }), current.status == "pending" else { return }
+        let reviewID = activeRequestReviewID
+        let reviewGeneration = activeRequestReviewGeneration
+        guard reviewID == nil || reviewID == request.id else { return }
         let coupon = current.coupon ?? request.coupon
         guard !approve || (request.payload != nil && (!current.requiresFullReview || reviewed)) else {
             report(APIError.http(0, localized("Open the complete request and review it before approving."))); return
         }
+        guard !approve || !current.isAgent || canReviewAgentRequest(current, at: .now) else { return }
         let generation = contextGeneration; let api = client
         do {
             if approve && UserDefaults.standard.bool(forKey: "requireDeviceAuthentication") {
@@ -469,12 +476,36 @@ import WidgetKit
                     : localized("Confirm this sponsored request.")
                 let allowed = try await context.evaluatePolicy(.deviceOwnerAuthentication, localizedReason: reason)
                 guard allowed, generation == contextGeneration, !Task.isCancelled,
-                      requests.first(where: { $0.id == request.id })?.status == "pending" else { return }
+                      requests.first(where: { $0.id == request.id })?.status == "pending",
+                      reviewID == nil || (activeRequestReviewID == request.id && activeRequestReviewGeneration == reviewGeneration) else { return }
+                async let refreshedRequest = api.request(id: request.id)
+                async let refreshedGrants = api.grants()
+                let (serverRequest, serverGrants) = try await (refreshedRequest, refreshedGrants)
+                guard generation == contextGeneration, !Task.isCancelled,
+                      reviewID == nil || (activeRequestReviewID == request.id && activeRequestReviewGeneration == reviewGeneration) else { return }
+                grants = serverGrants
+                requests = RequestHistory.merging(existing: requests, incoming: [serverRequest])
+                guard AgentAccessRules.canContinueApprovalAfterAuthentication(
+                    reviewed: request,
+                    latest: serverRequest,
+                    grant: serverGrants.first(where: { $0.id == serverRequest.grantID }),
+                    at: .now
+                ) else {
+                    if serverRequest.status == "pending",
+                       serverRequest.payload != request.payload || serverRequest.grantID != request.grantID ||
+                       serverRequest.grantKind != request.grantKind || serverRequest.provider != request.provider ||
+                       serverRequest.model != request.model || serverRequest.estimatedCostMicrousd != request.estimatedCostMicrousd {
+                        report(APIError.http(0, localized("Request changed. Review it again.")))
+                    }
+                    return
+                }
             }
             let funding = requests.first(where: { $0.id == request.id })?.coupon ?? coupon
             guard let latest = requests.first(where: { $0.id == request.id }) else { return }
             guard !approve || !latest.requiresFullReview || reviewed else { return }
             guard !approve || policy.mode != "trust" || latest.allowsTrust else { return }
+            guard !approve || !latest.isAgent || canReviewAgentRequest(latest, at: .now) else { return }
+            guard reviewID == nil || (activeRequestReviewID == request.id && activeRequestReviewGeneration == reviewGeneration) else { return }
             if approve, let funding, funding.status != .active {
                 throw APIError.coupon(APIError.couponMessage(for: "coupon_" + funding.status.rawValue) ?? "This coupon is unavailable for this connection.")
             }
@@ -497,6 +528,13 @@ import WidgetKit
             guard generation == contextGeneration, !Task.isCancelled else { return }
             requests = RequestHistory.merging(existing: requests, incoming: [detail])
         } catch { if generation == contextGeneration, !Task.isCancelled { report(error) } }
+    }
+    func canReviewAgentRequest(_ request: RequestRecord, at date: Date = .now) -> Bool {
+        AgentAccessRules.canReview(request, grant: grants.first(where: { $0.id == request.grantID }), at: date)
+    }
+    func setActiveRequestReview(_ id: String?) {
+        activeRequestReviewID = id
+        activeRequestReviewGeneration += 1
     }
     private func requireReportContext(_ generation: Int) throws {
         guard generation == contextGeneration, !Task.isCancelled else { throw CancellationError() }
@@ -781,11 +819,15 @@ import WidgetKit
             return true
         } catch { if generation == contextGeneration { report(error) }; return false }
     }
-    func update(_ grant: GrantRecord, policy: Policy) async -> Bool {
+    func update(_ grant: GrantRecord, policy: Policy, expectedGeneration: Int? = nil) async -> Bool {
+        if let expectedGeneration, expectedGeneration != contextGeneration { return false }
         guard grant.coupon == nil, grants.first(where: { $0.id == grant.id })?.coupon == nil else { return false }
-        guard policy.mode != "trust" || !(grants.first { $0.id == grant.id } ?? grant).isAgent else { return false }
+        guard let current = grants.first(where: { $0.id == grant.id }) else { return false }
+        guard policy.mode != "trust" || !current.isAgent else { return false }
+        if current.isAgent { guard AgentAccessRules.canChangeAccess(current, at: .now) else { return false } }
         if demoMode { infoMessage = "Demo policy changes are not sent to a server."; return false }
         let generation = contextGeneration; let api = client
+        if let expectedGeneration, expectedGeneration != generation { return false }
         do {
             let updated = try await api.updatePolicy(id: grant.id, policy: policy)
             guard generation == contextGeneration else { return false }
@@ -1024,9 +1066,12 @@ import WidgetKit
         }
         let generation = contextGeneration; let api = client
         do {
-            try await api.connectDecision(code: code, approve: approve, policy: preview.coupon == nil ? policy : .once, billingVendor: preview.keyProvider, keyID: preview.coupon == nil ? keyID : nil)
+            let safePolicy = preview.isAgent || preview.coupon != nil ? Policy.once : policy
+            try await api.connectDecision(code: code, approve: approve, policy: safePolicy, billingVendor: preview.keyProvider, keyID: preview.coupon == nil ? keyID : nil)
             guard generation == contextGeneration else { return false }
-            showSuccess(approve ? "App connected." : "Connection denied.")
+            if approve && preview.isAgent {
+                showSuccess(String(format: localized("Connected %@"), preview.clientLabel ?? preview.app.name))
+            } else { showSuccess(approve ? "App connected." : "Connection denied.") }
             await refresh()
             return generation == contextGeneration
         } catch {
@@ -1077,6 +1122,30 @@ import WidgetKit
         let coupon = DemoFixtures.coupon
         grants.append(GrantRecord(id: "demo-grant-3", appID: coupon.app.id, appName: coupon.app.name, provider: coupon.vendor, model: coupon.models[0], maxRequests: nil, usedRequests: 0, budgetMicrousd: nil, spentMicrousd: 0, reservedMicrousd: 0, expiresAt: "", trust: false, alertThresholdMicrousd: nil, coupon: coupon))
     }
+
+#if DEBUG
+    func loadAgentInteractiveFixture() async throws {
+        guard Bundle.main.bundleIdentifier == "app.keyala.kfadesignqa" else { throw CancellationError() }
+        serverURL = "http://127.0.0.1:18800"
+        allowLocalHTTP = true
+        demoMode = false
+        session = try await client.devLogin(email: "iphone15qa@example.com")
+        await refresh()
+    }
+
+    func loadAgentDesignFixtures(screen: String) {
+        demoMode = true
+        demoLoaded = true
+        connected = true
+        requests = ["pending", "done", "uncertain", "denied", "expired", "failed", "approved", "sending"].map {
+            AgentDesignScreenshotFixture.request($0)
+        }
+        keys = screen == "no-key" ? [] : [KeyRecord(id: "key_kfa_gemini", provider: .gemini, label: "Personal Gemini", lastFour: "1234")]
+        let activeGrantState = screen == "grant-access-budget" ? "budget" : (screen == "grant-expiry-guard" ? "expiring" : "active")
+        grants = [AgentDesignScreenshotFixture.grant(activeGrantState), AgentDesignScreenshotFixture.grant("ended")]
+        successNotice = nil
+    }
+#endif
 }
 
 enum DemoFixtures {
