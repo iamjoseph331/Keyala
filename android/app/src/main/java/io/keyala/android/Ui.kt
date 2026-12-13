@@ -143,6 +143,7 @@ import androidx.compose.ui.semantics.contentDescription
                         if (link != null || couponState.code != null || pendingAgentConnect != null) Hint(t(Text.LoginPending))
                         if (methods.flag("google")) Action(Text.Google, !busy && BuildConfig.GOOGLE_WEB_CLIENT_ID.isNotBlank()) { vm.signIn("google") { json("id_token" to identity.google()) } }
                         if (methods.flag("passkeys")) Action(Text.Passkey, !busy) { vm.signIn("passkey") { api -> identity.passkey(api.call("POST", "/v1/auth/passkey/options").jsonObject) } }
+                        ReportButton(vm)
                         TextButton(onClick = { passwordLogin = true }) { androidx.compose.material3.Text(t(Text.OperatorLogin)) }
                     } else {
                         if (link != null && preview == null) {
@@ -185,7 +186,13 @@ import androidx.compose.ui.semantics.contentDescription
         if (passwordLogin) PasswordLogin(vm) { passwordLogin = false }
         if (detail != null && session != null) key(vm.requestRevision) { RequestDialog(vm, detail!!, vm.requestRevision, verify) }
         if (preview != null && link != null && session != null && !(tab == 2 && deferLinkForKey)) key(vm.linkRevision) { LinkDialog(vm, link!!, preview!!, vm.linkRevision, verify) { deferLinkForKey = true; tab = 2 } }
-        if (error != null) AlertDialog(onDismissRequest = { vm.error.value = null }, title = { androidx.compose.material3.Text(t(Text.Error)) }, text = { androidx.compose.material3.Text(errorText(error!!)) }, confirmButton = { TextButton(onClick = { vm.error.value = null }) { androidx.compose.material3.Text(t(Text.Okay)) } })
+        var report by remember(session, server) { mutableStateOf<ReportContext?>(null) }
+        report?.let { SupportReport(it, server) { report = null } }
+        if (error != null && report == null) AlertDialog(dismissButton = {
+            TextButton(onClick = { report = ReportContext(error = error); vm.error.value = null }) {
+                androidx.compose.material3.Text(androidx.compose.ui.res.stringResource(R.string.report_problem))
+            }
+        }, onDismissRequest = { vm.error.value = null }, title = { androidx.compose.material3.Text(t(Text.Error)) }, text = { androidx.compose.material3.Text(errorText(error!!)) }, confirmButton = { TextButton(onClick = { vm.error.value = null }) { androidx.compose.material3.Text(t(Text.Okay)) } })
         }
     }
 }
@@ -316,6 +323,7 @@ import androidx.compose.ui.semantics.contentDescription
         ProviderConnections(vm, verify) { providerConnections = false }
         return
     }
+    ReportButton(vm)
     Action(Text.ProviderConnections) { providerConnections = true }
     val session by vm.session.collectAsStateWithLifecycle(); val me by vm.me.collectAsStateWithLifecycle(); val preferences by vm.preferences.collectAsStateWithLifecycle(); val passkeys by vm.passkeys.collectAsStateWithLifecycle()
     var deviceAuth by remember { mutableStateOf(vm.vault.requireDeviceAuth) }
@@ -467,6 +475,7 @@ private fun Modifier.observeReview(seconds: Int, stay: () -> Unit): Modifier =
         request.text("upstream_model").takeIf { it.isNotEmpty() }?.let { Field(Text.RouteSummary, it) }
         Field(Text.Estimate, money(request["estimated_usd"])); Field(Text.Actual, money(request["actual_usd"]))
         (request["coupon"] as? JsonObject)?.let { CouponCreditCard(it) }
+        if (request.text("status") != "pending") ReportButton(vm, request, stay)
         if (request.flag("purged")) Hint(t(Text.Purged)) else {
             Headline(t(Text.Payload)); JsonContent(request["payload"])
             Headline(t(Text.Response)); JsonContent(request["response"])
@@ -505,6 +514,7 @@ private fun Modifier.observeReview(seconds: Int, stay: () -> Unit): Modifier =
                 }
                 Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     AgentIdentityHeader(request)
+                    if (status != "pending") ReportButton(vm, request, stay)
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
                         AgentProviderMark(request.text("vendor"), 24.dp)
                         Spacer(Modifier.width(8.dp))

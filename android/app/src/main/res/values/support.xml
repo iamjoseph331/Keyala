@@ -1,0 +1,18 @@
+<resources>
+    <string name="report_problem">Report a problem</string>
+    <string name="report_steps">Steps to reproduce</string>
+    <string name="report_expected">Expected result</string>
+    <string name="report_actual">Actual result</string>
+    <string name="report_warning">Leave out keys, passwords, codes, QR images, private conversations and personal details.</string>
+    <string name="report_details">Include diagnostics</string>
+    <string name="report_explain">App version, device, language, time, environment and error category only. No activity logs.</string>
+    <string name="report_id">Include request ID</string>
+    <string name="report_preview">Report preview</string>
+    <string name="report_mail">Open email draft</string>
+    <string name="report_copy">Copy report</string>
+    <string name="report_address">Copy email address</string>
+    <string name="report_copied">Copied</string>
+    <string name="report_fallback">Offline or no email app? Copy the report and address to send later.</string>
+    <string name="report_image">Optional screenshot: hide sensitive details first, then attach and review it in your email app. Remove large images if sending fails.</string>
+    <string name="report_unavailable">Could not open email. Copy the report and address instead.</string>
+</resources>
