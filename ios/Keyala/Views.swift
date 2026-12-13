@@ -66,7 +66,7 @@ struct InboxView: View {
             }.listRowBackground(Color.clear).listRowInsets(EdgeInsets(top: 4, leading: 0, bottom: 4, trailing: 0)).listRowSeparator(.hidden)
             if !showHistory {
                 Section {
-                    Button { NotificationCenter.default.post(name: .keyalaConnectApp, object: nil) } label: {
+                    Button { NotificationCenter.default.post(name: .keyalaConnectApp, object: ConnectEntry.scan) } label: {
                         Label("Scan Keyala QR", systemImage: "qrcode.viewfinder").font(.headline).frame(maxWidth: .infinity).padding(.vertical, 6)
                     }.foregroundStyle(KeyalaStyle.buttonText).listRowBackground(KeyalaStyle.teal)
                 }
@@ -649,10 +649,10 @@ struct GrantsView: View {
         .modifier(R6FloatingMenu(actions: [
                 R6Action(id: "coupons", title: "Coupons", systemImage: "ticket") { showCoupons = true },
                 R6Action(id: "scan", title: "Scan QR code", systemImage: "qrcode.viewfinder") {
-                    NotificationCenter.default.post(name: .keyalaConnectApp, object: true)
+                    NotificationCenter.default.post(name: .keyalaConnectApp, object: ConnectEntry.scan)
                 },
                 R6Action(id: "manual", title: "Enter pairing code", systemImage: "keyboard") {
-                    NotificationCenter.default.post(name: .keyalaConnectApp, object: "manual")
+                    NotificationCenter.default.post(name: .keyalaConnectApp, object: ConnectEntry.manual)
                 }
         ]))
         .toolbar(.hidden, for: .navigationBar)
@@ -853,7 +853,7 @@ private struct CouponsView: View {
         }.background(KeyalaStyle.navy).localizedNavigationTitle("Coupons")
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
-                    Button { NotificationCenter.default.post(name: .keyalaConnectApp, object: nil) } label: {
+                    Button { NotificationCenter.default.post(name: .keyalaConnectApp, object: ConnectEntry.scan) } label: {
                         Label("Scan a coupon", systemImage: "qrcode.viewfinder")
                     }
                 }
@@ -1892,10 +1892,11 @@ struct DeveloperOptionsView: View {
     }
 }
 
+enum ConnectEntry { case scan, manual, link }
+
 struct ConnectAppView: View {
     var addingKey = false
-    var autoScan = false
-    var manualEntry = false
+    var entry: ConnectEntry = .link
     @FocusState private var focusCode: Bool
     @State private var didFocus = false
     var initialCode: String? = nil
@@ -1937,11 +1938,21 @@ struct ConnectAppView: View {
     }
     private var agentCodeEntry: some View {
         Form {
+            if entry == .scan || scannerError != nil {
+                Section {
+                    Button { Task { await openScanner() } } label: {
+                        Label("Scan QR code", systemImage: "qrcode.viewfinder")
+                    }.disabled(deciding || loading)
+                    if let scannerError {
+                        Text(LocalizedStringKey(scannerError)).font(.footnote).foregroundStyle(KeyalaStyle.warning)
+                    }
+                }
+            }
             Section("Connection code") {
                 TextField("KY-…", text: codeEntryBinding)
                     .focused($focusCode)
                     .task {
-                        guard manualEntry, !didFocus, store.pendingConnectCode == nil else { return }
+                        guard entry == .manual, !didFocus, code.isEmpty else { return }
                         didFocus = true
                         code = "KY-"
                         await Task.yield()
@@ -2095,14 +2106,14 @@ struct ConnectAppView: View {
             .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Done") { dismiss() } } }
             .onAppear {
                 if let initialCode { code = initialCode }
-                if let pending = store.pendingConnectCode { code = pending }
+                if entry == .link, let pending = store.pendingConnectCode { code = pending }
                 if let screenshotPreview, let codeValue = enteredCode {
                     pairing = (codeValue, store.contextGeneration, screenshotPreview)
                     reviewRequested = screenshotReview
                 }
             }
             .task {
-                guard autoScan, !didAutoScan, store.pendingConnectCode == nil,
+                guard entry == .scan, !didAutoScan,
                       store.account != nil || store.demoMode else { return }
                 didAutoScan = true
                 await openScanner()
@@ -2125,6 +2136,7 @@ struct ConnectAppView: View {
                         guard showScanner, scannerGeneration == store.contextGeneration else { return }
                         scannerError = addingKey ? "Camera scanning is unavailable. Paste the setup link below." : "Camera scanning is unavailable. Enter the connection code instead."; showScanner = false
                     }
+                    .overlay { QRScanGuide() }
                     .ignoresSafeArea(edges: .bottom).localizedNavigationTitle(addingKey ? "Scan key setup QR" : "Scan Keyala QR")
                     .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cancel") { showScanner = false } } }
                 }
@@ -2243,10 +2255,12 @@ struct ConnectAppView: View {
 
     private func openScanner() async {
         let generation = store.contextGeneration
+        let linkGeneration = store.linkGeneration
         guard DataScannerViewController.isSupported else { scannerError = addingKey ? "QR scanning isn’t available on this device. Paste the setup link below instead." : "QR scanning isn’t available on this device. Enter the code instead."; return }
-        guard await AVCaptureDevice.requestAccess(for: .video) else { scannerError = addingKey ? "Camera access is off. Enable it in iPhone Settings, or paste the setup link below." : "Camera access is off. Enable it in iPhone Settings, or enter the code instead."; return }
+        let granted = await AVCaptureDevice.requestAccess(for: .video)
+        guard generation == store.contextGeneration, linkGeneration == store.linkGeneration, !Task.isCancelled else { return }
+        guard granted else { scannerError = addingKey ? "Camera access is off. Enable it in iPhone Settings, or paste the setup link below." : "Camera access is off. Enable it in iPhone Settings, or enter the code instead."; return }
         guard DataScannerViewController.isAvailable else { scannerError = addingKey ? "Camera scanning is unavailable. Paste the setup link below." : "Camera scanning is unavailable. Enter the code instead."; return }
-        guard generation == store.contextGeneration, !Task.isCancelled else { return }
         scannerError = nil
         scannerGeneration = generation
         scannerLinkGeneration = store.linkGeneration
@@ -2439,6 +2453,37 @@ struct EnrollmentView: View {
                 if generation == store.contextGeneration, viewToken == token, !Task.isCancelled { errorMessage = error.localizedDescription }
             }
         }
+    }
+}
+
+/// Visual guide only. VisionKit keeps detecting across the entire preview.
+struct QRScanGuide: View {
+    var body: some View {
+        Canvas { context, size in
+            let side = min(360, min(size.width, size.height) * 0.72)
+            let box = CGRect(x: (size.width - side) / 2, y: (size.height - side) / 2, width: side, height: side)
+            let radius = side * 0.06
+            let window = Path(roundedRect: box, cornerRadius: radius)
+            var mask = Path(CGRect(origin: .zero, size: size))
+            mask.addPath(window)
+            context.fill(mask, with: .color(.black.opacity(0.32)), style: FillStyle(eoFill: true))
+            context.stroke(window, with: .color(.white.opacity(0.35)), lineWidth: 1)
+
+            context.translateBy(x: box.midX, y: box.midY)
+            let edge = -side / 2
+            var corner = Path()
+            corner.move(to: CGPoint(x: edge, y: edge + side * 0.15))
+            corner.addArc(tangent1End: CGPoint(x: edge, y: edge),
+                          tangent2End: CGPoint(x: 0, y: edge), radius: radius)
+            corner.addLine(to: CGPoint(x: edge + side * 0.15, y: edge))
+            for _ in 0..<4 {
+                context.stroke(corner, with: .color(.white.opacity(0.92)),
+                               style: StrokeStyle(lineWidth: 4, lineCap: .round))
+                context.rotate(by: .degrees(90))
+            }
+        }
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
     }
 }
 

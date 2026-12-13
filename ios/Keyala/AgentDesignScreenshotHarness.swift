@@ -60,9 +60,13 @@ struct AgentDesignScreenshotOptions {
                 store.loadAgentDesignFixtures(screen: options.screen)
             }
             fixturesReady = true
+            if options.screen == "scan-fallback" {
+                try? await Task.sleep(for: .seconds(1))
+                NotificationCenter.default.post(name: .keyalaConnectApp, object: ConnectEntry.scan)
+            }
             if options.screen == "interactive-root" {
                 try? await Task.sleep(for: .seconds(1))
-                NotificationCenter.default.post(name: .keyalaConnectApp, object: false)
+                NotificationCenter.default.post(name: .keyalaConnectApp, object: ConnectEntry.link)
             }
             guard options.screen == "connected-list" else { return }
             try? await Task.sleep(for: .milliseconds(8_500))
@@ -73,7 +77,15 @@ struct AgentDesignScreenshotOptions {
     @ViewBuilder private var screenshotScreen: some View {
         Group {
         switch options.screen {
-        case "interactive-root": RootView()
+        case "interactive-root", "scan-fallback": RootView()
+        case "scan-guide":
+            NavigationStack {
+                LinearGradient(colors: [.gray, .black], startPoint: .topLeading, endPoint: .bottomTrailing)
+                    .overlay { QRScanGuide() }
+                    .ignoresSafeArea(edges: .bottom)
+                    .localizedNavigationTitle("Scan Keyala QR")
+                    .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cancel") {} } }
+            }
         case "entry": NavigationStack { ConnectAppView(initialCode: "KY-7Q4M2XKD") }
         case "pairing-review": NavigationStack { ConnectAppView(initialCode: "KY-7Q4M2XKD", screenshotPreview: preview, screenshotReview: true) }
         case "connected-list": NavigationStack { GrantsView() }
