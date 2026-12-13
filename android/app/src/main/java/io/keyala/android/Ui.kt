@@ -2,6 +2,7 @@
 package io.keyala.android
 
 import androidx.compose.foundation.*
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.selection.selectable
@@ -71,6 +72,7 @@ import androidx.compose.ui.semantics.contentDescription
         var past by remember { mutableStateOf(false) }
         var menu by remember { mutableStateOf(false) }
         val scroll = rememberScrollState()
+        var nested by remember { mutableStateOf(false) }
         var tab by remember { mutableIntStateOf(0) }
         LaunchedEffect(destination) {
             destination?.let {
@@ -97,7 +99,7 @@ import androidx.compose.ui.semantics.contentDescription
         val connectedName = connectedAgent.orEmpty().ifBlank { androidx.compose.ui.res.stringResource(R.string.agent_badge) }
         val connectedToast = androidx.compose.ui.res.stringResource(R.string.agent_connected_toast, connectedName)
         val connectContentDescription = androidx.compose.ui.res.stringResource(R.string.agent_connect_title)
-        LaunchedEffect(tab) { if (tab != 2) deferLinkForKey = false }
+        LaunchedEffect(tab) { scroll.scrollTo(0); menu = false; if (tab != 2) deferLinkForKey = false }
         LaunchedEffect(pendingAgentConnect, session) {
             if (session != null && pendingAgentConnect != null) {
                 agentConnectCode = pendingAgentConnect.orEmpty()
@@ -135,8 +137,21 @@ import androidx.compose.ui.semantics.contentDescription
         ) { padding ->
             Column(Modifier.padding(padding).fillMaxSize()) {
                 if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
-                Column(Modifier.fillMaxSize().verticalScroll(scroll).padding(20.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) { OutlinedButton(onClick = scan) { androidx.compose.material3.Text(t(Text.Scan)) }; OutlinedButton(onClick = { codeDialog = true }) { androidx.compose.material3.Text(t(Text.EnterCode)) } }
+                val paging = session != null && !busy && !menu && !nested && !deferLinkForKey
+                Column(Modifier.fillMaxSize().pointerInput(tab, paging) {
+                    if (!paging) return@pointerInput
+                    var distance = 0f
+                    detectHorizontalDragGestures(
+                        onDragStart = { distance = 0f },
+                        onHorizontalDrag = { _, delta -> distance += delta },
+                        onDragEnd = {
+                            if (kotlin.math.abs(distance) >= 72.dp.toPx()) {
+                                tab = (tab + if (distance < 0) 1 else -1).coerceIn(0, 3)
+                            }
+                        },
+                    )
+                }.verticalScroll(scroll).padding(20.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                    if (session == null || tab != 3) Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) { OutlinedButton(onClick = scan) { androidx.compose.material3.Text(t(Text.Scan)) }; OutlinedButton(onClick = { codeDialog = true }) { androidx.compose.material3.Text(t(Text.EnterCode)) } }
                     if (session == null) {
                         val methods by vm.methods.collectAsStateWithLifecycle()
                         Headline(t(Text.Tagline)); Hint(t(Text.KeyPrivacy)); Hint(t(Text.ServerHint)); ServerLabel(vm)
@@ -169,8 +184,8 @@ import androidx.compose.ui.semantics.contentDescription
                         when (tab) {
                             0 -> RequestList(vm, past, unread) { past = it; vm.recentActivity.value = null }
                             1 -> GrantList(vm, verify)
-                            2 -> WalletScreen(vm, verify, open)
-                            3 -> Settings(vm, identity, verify, notifications)
+                            2 -> WalletScreen(vm, verify, open, scan) { nested = it }
+                            3 -> Settings(vm, identity, verify, notifications) { nested = it }
                         }
                     }
                 }
@@ -226,6 +241,7 @@ import androidx.compose.ui.semantics.contentDescription
     "request_in_flight" -> R.string.error_request_in_flight
     "no_key" -> R.string.error_no_key
     "route_changed" -> R.string.error_route_changed
+    "provider_changed" -> R.string.provider_changed
     "provider_unavailable" -> R.string.wallet_provider_unavailable
     "provider_permission_required" -> R.string.wallet_provider_permission_required
     "invalid_password" -> R.string.error_invalid_password
@@ -323,8 +339,9 @@ import androidx.compose.ui.semantics.contentDescription
     }) { androidx.compose.material3.Text(stringResource(R.string.enable_settings)) }
 }
 
-@Composable private fun Settings(vm: KeyalaViewModel, identity: Identity, verify: suspend () -> Boolean, notifications: () -> Unit) {
+@Composable private fun Settings(vm: KeyalaViewModel, identity: Identity, verify: suspend () -> Boolean, notifications: () -> Unit, onNested: (Boolean) -> Unit) {
     var providerConnections by remember { mutableStateOf(false) }
+    DisposableEffect(providerConnections) { onNested(providerConnections); onDispose { onNested(false) } }
     if (providerConnections) {
         ProviderConnections(vm, verify) { providerConnections = false }
         return
