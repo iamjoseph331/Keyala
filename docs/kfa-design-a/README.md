@@ -57,9 +57,10 @@ cd android
 ```
 
 The iOS screenshot host is compiled only in Debug and requires the exact
-`app.keyala.kfadesignqa` bundle identifier. It uses the production SwiftUI views,
-and does not start account or push networking. This gallery identifies its fixtures
-as synthetic; the images contain no real account or provider-key data.
+`app.keyala.kfadesignqa` bundle identifier. Its screenshot states use the production
+SwiftUI views without account or push networking. The separate `interactive-root`
+state connects only to localhost mock using an in-memory session. The gallery uses
+synthetic data and contains no real account or provider-key data.
 The ordinary App and Widget retain their shipping bundle identifiers.
 
 ```sh
