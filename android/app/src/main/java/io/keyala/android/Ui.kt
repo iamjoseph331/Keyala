@@ -144,6 +144,7 @@ import androidx.compose.ui.semantics.contentDescription
                         if (methods.flag("google")) Action(Text.Google, !busy && BuildConfig.GOOGLE_WEB_CLIENT_ID.isNotBlank()) { vm.signIn("google") { json("id_token" to identity.google()) } }
                         if (methods.flag("passkeys")) Action(Text.Passkey, !busy) { vm.signIn("passkey") { api -> identity.passkey(api.call("POST", "/v1/auth/passkey/options").jsonObject) } }
                         ReportButton(vm)
+                        PrivacyDetails()
                         TextButton(onClick = { passwordLogin = true }) { androidx.compose.material3.Text(t(Text.OperatorLogin)) }
                     } else {
                         if (link != null && preview == null) {
@@ -293,6 +294,7 @@ import androidx.compose.ui.semantics.contentDescription
             } ?: "—")
             TextButton(onClick = { rebind = grant }) { androidx.compose.material3.Text(t(Text.ChangeKey)) }
         }
+        BlockedSummary(grant)
         Row { TextButton(onClick = { edit = grant }) { androidx.compose.material3.Text(t(Text.Edit)) }; TextButton(onClick = { revoke = grant }) { androidx.compose.material3.Text(t(Text.Revoke)) } }
     } }
     rebind?.let { grant ->
@@ -334,6 +336,7 @@ import androidx.compose.ui.semantics.contentDescription
     Receipt { Headline(t(Text.Passkeys)); passkeys.forEach { key -> Row { androidx.compose.material3.Text(key.text("name"), Modifier.weight(1f)); TextButton(onClick = { removePasskey = key.text("id") }) { androidx.compose.material3.Text(t(Text.Delete)) } } }; Action(Text.AddPasskey) { fresh = "passkey" } }
     Receipt { Headline(t(Text.WebPassword)); Hint(t(Text.PasswordHint)); Action(if (me.flag("has_password")) Text.ResetPassword else Text.Save) { password = true }; if (me.flag("has_password")) Hint(t(Text.ResetHint)); if (me.flag("has_password")) TextButton(onClick = { confirm = Text.WebPassword }) { androidx.compose.material3.Text(t(Text.Delete)) } }
     Receipt { Action(Text.StopAll) { confirm = Text.StopAll }; Hint(t(Text.StopAllHint)); Action(Text.RevokeSessions) { confirm = Text.RevokeSessions }; Action(Text.Logout) { confirm = Text.Logout }; Action(Text.DeleteAccount) { fresh = "delete" } }
+    PrivacyDetails()
     if (password) PasswordDialog(onDismiss = { password = false }) { value -> vm.mutate("PUT", "/v1/me/password", json("password" to value), verify); password = false }
     if (fresh != null) FreshDialog(vm, identity, fresh == "delete", { fresh = null }) { proof ->
         if (fresh == "delete") vm.deleteAccount(proof) else vm.addPasskey(proof, identity::registerPasskey)
@@ -475,6 +478,7 @@ private fun Modifier.observeReview(seconds: Int, stay: () -> Unit): Modifier =
         request.text("upstream_model").takeIf { it.isNotEmpty() }?.let { Field(Text.RouteSummary, it) }
         Field(Text.Estimate, money(request["estimated_usd"])); Field(Text.Actual, money(request["actual_usd"]))
         (request["coupon"] as? JsonObject)?.let { CouponCreditCard(it) }
+        RecordNotes(request)
         if (request.text("status") != "pending") ReportButton(vm, request, stay)
         if (request.flag("purged")) Hint(t(Text.Purged)) else {
             Headline(t(Text.Payload)); JsonContent(request["payload"])
@@ -525,6 +529,7 @@ private fun Modifier.observeReview(seconds: Int, stay: () -> Unit): Modifier =
                     }
                     androidx.compose.material3.Text(amount, style = MaterialTheme.typography.headlineLarge, fontFamily = FontFamily.Serif, fontWeight = FontWeight.SemiBold)
                     androidx.compose.material3.Text(costLabel, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    RecordNotes(request)
                     if (status == "uncertain") androidx.compose.material3.Text(androidx.compose.ui.res.stringResource(R.string.agent_uncertain_copy), color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
                     request.obj("key").takeIf { status != "pending" && it.isNotEmpty() }?.let { key ->
                         AgentKeyValue(
