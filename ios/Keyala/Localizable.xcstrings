@@ -1013,29 +1013,6 @@
         }
       }
     },
-    "Text-to-speech audio is stored encrypted and deleted as soon as the app that asked for it confirms it received it, or 24 hours after the call at the latest.": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Text-to-speech audio is stored encrypted and deleted as soon as the app that asked for it confirms it received it, or 24 hours after the call at the latest."
-          }
-        },
-        "zh-Hant": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "文字轉語音的音訊以加密方式保存，在要求它的 App 確認收到後立即刪除，最晚在呼叫後 24 小時刪除。"
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "音声合成の音声データは暗号化して保存され、要求したアプリが受け取りを確認した時点で、遅くとも呼び出しから 24 時間後に削除されます。"
-          }
-        }
-      }
-    },
     "Records kept with your account, so you can tell who allowed each call and how it ended: how it was decided (on your phone, by a policy you set, by expiry or by revoking), a random id of the signed-in session that decided it (not your device or your identity), when it was sent, the provider's status code and request id, and why an outcome is uncertain. They stay until you delete your account. For an agent connection, the name the agent gave itself is stored and shown as self-reported.": {
       "extractionState": "manual",
       "localizations": {
@@ -20228,6 +20205,72 @@
           "stringUnit": {
             "state": "translated",
             "value": "リクエストが変更されました。もう一度確認してください。"
+          }
+        }
+      }
+    },
+    "About": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "About"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "關於"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "このアプリについて"
+          }
+        }
+      }
+    },
+    "Keyala is a non-commercial concept project: Keyala charges nothing, you pay your providers directly (a coupon is paid by its issuer), and the best part is having fun building it.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Keyala is a non-commercial concept project: Keyala charges nothing, you pay your providers directly (a coupon is paid by its issuer), and the best part is having fun building it."
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Keyala 是非商業的概念專案：Keyala 不收任何費用，費用由你直接付給供應商（Coupon 由發放者支付）。最大的收穫是做得開心。"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Keyala は非商用のコンセプトプロジェクトです。Keyala は料金を一切いただかず、費用はプロバイダーに直接お支払いいただきます（クーポンは発行者が負担します）。いちばんの収穫は、作ること自体を楽しめることです。"
+          }
+        }
+      }
+    },
+    "Text-to-speech isn't supported yet. Coming later.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Text-to-speech isn't supported yet. Coming later."
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "語音合成暫不支援，之後會做。"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "音声合成はまだ対応していません。今後対応予定です。"
           }
         }
       }
