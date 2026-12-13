@@ -3,6 +3,19 @@ import Foundation
 @main
 enum ContractTests {
     static func main() throws {
+        let reportID = "req_0123456789ABCDEF"
+        let support = ReportContext(status: "failed", error: "upstream_error", id: reportID)
+        let reportSummary = support.diagnostics(server: AppPreferences.stagingURL, demo: false, device: "Simulator", date: .now)
+        precondition(reportSummary.contains("staging") && reportSummary.contains("failed/upstream_error"))
+        precondition(support.body(notes: "Retry", diagnostics: nil, includeID: false) == "Retry")
+        precondition(support.body(notes: "", diagnostics: nil, includeID: true) == reportID)
+        precondition(support.body(notes: "", diagnostics: reportSummary, includeID: false) == reportSummary && !reportSummary.contains(reportID))
+        for secret in ["fake-private-prompt", "fake-response", "Authorization: Bearer fake", "KC-fake", "coupon-fake", reportID + "\n"] {
+            let unsafe = ReportContext(status: secret, error: "no_key " + secret, id: secret)
+            let details = unsafe.diagnostics(server: "https://custom.example/" + secret, demo: false, device: "Simulator", date: .now)
+            precondition(unsafe.requestID == nil && details.contains("custom") && details.hasSuffix("general"))
+            precondition(!unsafe.body(notes: "", diagnostics: details, includeID: true).contains(secret))
+        }
         for authorized in [true, false] {
             precondition(RequestHistory.restoreNotifications(saved: nil, authorized: authorized) == authorized)
             precondition(RequestHistory.restoreNotifications(saved: true, authorized: authorized) == authorized)

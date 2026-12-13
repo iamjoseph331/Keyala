@@ -124,10 +124,11 @@ struct RootView: View {
     @State private var selection = 0
     @State private var activeSheet: RootSheet?
     private enum RootSheet: Identifiable {
-        case settings, connect(ConnectEntry), computer
+        case report(ReportContext), settings, connect(ConnectEntry), computer
         case enroll(String), webLogin(String), coupon(String)
         var id: String {
             switch self {
+            case .report: "report"
             case .settings: "settings"
             case .connect: "connect"
             case .computer: "computer"
@@ -162,11 +163,13 @@ struct RootView: View {
         .toolbarBackground(KeyalaStyle.navy, for: .tabBar)
         .toolbarBackground(.visible, for: .tabBar)
         .alert("Keyala", isPresented: $store.showError) {
+            Button("Report a problem") { activeSheet = .report(ReportContext(error: store.reportCode)) }
             Button("OK", role: .cancel) { }
         } message: { Text(store.errorMessage) }
         .sheet(item: $activeSheet) { sheet in
             NavigationStack {
                 switch sheet {
+                case .report(let context): SupportReport(context: context)
                 case .settings:
                     SettingsView(presentedInSheet: true).toolbar { ToolbarItem(placement: .cancellationAction) { Button("Done") { activeSheet = nil } } }
                 case .connect(let entry): ConnectAppView(entry: entry)

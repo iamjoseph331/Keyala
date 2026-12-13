@@ -291,6 +291,7 @@ struct RequestDetailView: View {
     @Environment(\.accessibilityVoiceOverEnabled) private var voiceOver
     @State private var approvedHere = false
     @State private var remaining = 0
+    @State private var reporting = false
     private var counting: Bool {
         RequestHistory.shouldReturn(approvedHere: approvedHere, status: current.status, active: phase == .active, voiceOver: voiceOver)
     }
@@ -416,6 +417,11 @@ struct RequestDetailView: View {
                         }
 
                     } else {
+                        Button("Report a problem") { stay(); reporting = true }
+                            .frame(minHeight: 44)
+                            .sheet(isPresented: $reporting) {
+                                NavigationStack { SupportReport(context: ReportContext(status: current.status, error: current.error, id: current.id)) }
+                            }
                         if let response = current.response {
                             Card { DisclosureGroup("Provider response", isExpanded: $responseExpanded) { json(response) } }
                         } else if !loadingDetail {
@@ -1895,6 +1901,7 @@ struct DeveloperOptionsView: View {
 enum ConnectEntry { case scan, manual, link }
 
 struct ConnectAppView: View {
+    @State private var reportContext: ReportContext?
     var addingKey = false
     var entry: ConnectEntry = .link
     @FocusState private var focusCode: Bool
@@ -2122,7 +2129,9 @@ struct ConnectAppView: View {
             .onChange(of: store.linkGeneration) { _, _ in scannedValue = nil; showScanner = false }
             .onChange(of: store.contextGeneration) { _, _ in pairing = nil; selectedKeyID = nil; showPairPolicy = false; showScanner = false; scannerGeneration = nil }
             .task(id: previewTaskID) { await loadPreview() }
+            .sheet(item: $reportContext) { context in NavigationStack { SupportReport(context: context) } }
             .alert("Keyala", isPresented: $store.showError) {
+                Button("Report a problem") { reportContext = ReportContext(error: store.reportCode) }
                 Button("OK", role: .cancel) { }
             } message: { Text(store.errorMessage) }
             .sheet(isPresented: $showPairPolicy) { ApprovalPolicyView { policy in showPairPolicy = false; decide(approve: true, policy: policy) } }
@@ -2529,9 +2538,12 @@ extension String {
 
 
 struct SupportView: View {
+    @State private var reporting = false
     var body: some View {
         Form {
             Section("Contact") {
+                Button { reporting = true } label: { Label("Report a problem", systemImage: "text.bubble") }
+                    .sheet(isPresented: $reporting) { NavigationStack { SupportReport(context: ReportContext()) } }
                 Link(destination: SupportContact.mailURL) { Label("Email support", systemImage: "envelope") }
                 Text(SupportContact.email).textSelection(.enabled)
                 Text("Include your app version and the steps that failed. Never send API keys, authorization headers, passwords or private prompts.").font(.footnote).foregroundStyle(KeyalaStyle.muted)

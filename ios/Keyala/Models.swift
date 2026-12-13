@@ -1132,3 +1132,43 @@ struct InboxSummary: Decodable {
     let asOf: String
     enum CodingKeys: String, CodingKey { case pendingCount = "pending_count", asOf = "as_of" }
 }
+
+/// A single in-memory snapshot. Never retain a raw server error or URL.
+struct ReportContext: Identifiable {
+    let id = UUID()
+    let category: String
+    let requestID: String?
+    init(status: String? = nil, error: String? = nil, id: String? = nil) {
+        let source: String? = ["failed", "expired", "uncertain", "denied", "completed"].first { $0 == status }
+        let known = ["no_key", "upstream_error", "upstream_unreachable", "keyala_uncertain", "network_error",
+                     "invalid_key", "invalid_link", "coupon_expired", "coupon_not_found", "invalid_response",
+                     "unauthorized", "http_400", "http_401", "http_403", "http_404", "http_409", "http_429", "http_500", "http_503"]
+        let code: String? = known.first { $0 == error }
+        category = [source, code].compactMap { $0 }.joined(separator: "/")
+        requestID = id.flatMap { $0.count == 20 && $0.range(of: "^req_[A-Za-z0-9_-]{16}$", options: .regularExpression) != nil ? $0 : nil }
+    }
+
+    func diagnostics(server: String, demo: Bool, device: String, date: Date) -> String {
+        let environment = switch server {
+        case AppPreferences.productionURL: "production"
+        case AppPreferences.stagingURL: "staging"
+        case AppPreferences.reviewURL: "review"
+        default: "custom"
+        }
+        let bundle = Bundle.main
+        let version = bundle.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "?"
+        let build = bundle.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "?"
+        let formatter = ISO8601DateFormatter()
+        formatter.timeZone = .current
+        return """
+        Keyala \(version) (\(build)) / \(demo ? "demo" : environment)
+        \(device) / \(AppLanguage.selected.localization)
+        \(formatter.string(from: date)) (\(TimeZone.current.identifier))
+        \(category.isEmpty ? "general" : category)
+        """
+    }
+
+    func body(notes: String, diagnostics: String?, includeID: Bool) -> String {
+        [notes, diagnostics, includeID ? requestID : nil].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: "\n\n")
+    }
+}
