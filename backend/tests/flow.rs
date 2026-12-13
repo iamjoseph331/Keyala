@@ -1413,6 +1413,14 @@ async fn startup_sends_approved_and_marks_sending_uncertain() {
     };
     assert_eq!(st("r1").await.unwrap(), "completed");
     assert_eq!(st("r2").await.unwrap(), "uncertain");
+    // the crash leaves its reason and time on the record (KEYALA-37 Phase 1)
+    let (why, at): (Option<String>, Option<String>) =
+        sqlx::query_as("SELECT uncertain_reason, uncertain_at FROM requests WHERE id='r2'")
+            .fetch_one(&s2.db)
+            .await
+            .unwrap();
+    assert_eq!(why.as_deref(), Some("startup_recovery"));
+    assert!(at.is_some());
 }
 
 #[tokio::test]
@@ -11896,4 +11904,291 @@ async fn tts_audio_expires_is_capped_and_a_cut_read_is_uncertain() {
         tts(&t, &tok, "bad.voice", None, speak("hi")).await.status(),
         400
     );
+}
+
+// ---------- records, KEYALA-37 Phase 1 ----------
+
+#[tokio::test]
+async fn records_keep_approval_evidence_grant_origin_and_outcome() {
+    let t = T::new().await;
+    let tok = t.grant("openai", json!({"mode": "ask"})).await;
+    let grants = t.user_get("/v1/me/grants").await;
+    let g = &grants[0];
+    let audit = g["created_audit_id"].as_str().unwrap().to_string();
+    assert!(audit.starts_with("aud_"), "{audit}");
+    assert_eq!(g["revoked_source"], Value::Null);
+
+    // approved on the phone: source, the approving session's audit id, the send and its outcome
+    assert_eq!(t.chat(&tok, 0, msg()).await.status(), 202);
+    let id = t.pending().await;
+    assert_eq!(
+        t.user_post(&format!("/v1/me/requests/{id}/approve"), json!({}))
+            .await
+            .status(),
+        200
+    );
+    let r = t.wait_status(&id, "completed").await;
+    assert_eq!(r["decided_source"], "app");
+    assert_eq!(r["decided_audit_id"], audit.as_str());
+    assert!(r["sending_at"].is_string());
+    assert_eq!(r["outcome_reason"], "completed");
+    assert_eq!(r["upstream_status"], 200);
+    assert_eq!(r["upstream_request_id"], "req_mock_0001");
+    assert!(r["price_version"].is_string());
+    assert_eq!(r["uncertain_reason"], Value::Null);
+    assert_eq!(r["review"], Value::Null);
+
+    // a provider failure is recorded as such
+    assert_eq!(t.chat(&tok, 0, json!({"model": "gpt-4o-mini", "messages": [{"role": "user", "content": "KEYALA_MOCK_FAIL"}], "max_tokens": 50})).await.status(), 202);
+    let id = t.pending().await;
+    t.user_post(&format!("/v1/me/requests/{id}/approve"), json!({}))
+        .await;
+    let r = t.wait_status(&id, "failed").await;
+    assert_eq!(
+        (r["outcome_reason"].clone(), r["upstream_status"].clone()),
+        (json!("upstream_error"), json!(500))
+    );
+
+    // denied on the phone
+    assert_eq!(t.chat(&tok, 0, msg()).await.status(), 202);
+    let id = t.pending().await;
+    t.user_post(&format!("/v1/me/requests/{id}/deny"), json!({}))
+        .await;
+    let r = t.user_get(&format!("/v1/me/requests/{id}")).await;
+    assert_eq!(
+        (r["decided_source"].clone(), r["decided_audit_id"].clone()),
+        (json!("app"), json!(audit))
+    );
+
+    // revoking the grant: pending calls say why, and the grant says who
+    assert_eq!(t.chat(&tok, 0, msg()).await.status(), 202);
+    let id = t.pending().await;
+    let gid = g["id"].as_str().unwrap();
+    let r =
+        t.c.delete(format!("{}/v1/me/grants/{gid}", t.base))
+            .bearer_auth(&t.sess)
+            .send()
+            .await
+            .unwrap();
+    assert_eq!(r.status(), 204);
+    assert_eq!(
+        t.user_get(&format!("/v1/me/requests/{id}")).await["decided_source"],
+        "grant_revoked"
+    );
+    let (src, by): (Option<String>, Option<String>) =
+        sqlx::query_as("SELECT revoked_source, revoked_audit_id FROM grants WHERE id=?")
+            .bind(gid)
+            .fetch_one(&t.state.db)
+            .await
+            .unwrap();
+    assert_eq!(
+        (src.as_deref(), by.as_deref()),
+        (Some("app"), Some(audit.as_str()))
+    );
+
+    // auto-approved by the stored policy
+    let tok = t
+        .grant("openai", json!({"mode": "count", "remaining_count": 3}))
+        .await;
+    let r = t.chat(&tok, 0, msg()).await;
+    let id = r.headers()["x-keyala-request-id"]
+        .to_str()
+        .unwrap()
+        .to_string();
+    assert_eq!(
+        t.user_get(&format!("/v1/me/requests/{id}")).await["decided_source"],
+        "policy"
+    );
+}
+
+#[tokio::test]
+async fn refusals_are_counted_per_grant_without_caller_strings() {
+    let t = T::new().await;
+    let tok = t
+        .grant("openai", json!({"mode": "count", "remaining_count": 5}))
+        .await;
+    let secret_model = "sk-proj-LEAKED-in-model";
+    for _ in 0..2 {
+        let r = t.chat(&tok, 0, json!({"model": secret_model, "messages": [{"role": "user", "content": "PROMPT_MARKER"}], "max_tokens": 50})).await;
+        assert_eq!(r.status(), 400);
+    }
+    let reason = json_of(t.chat(&tok, 0, json!({"model": secret_model, "messages": [{"role": "user", "content": "x"}], "max_tokens": 50})).await).await["error"]["type"].as_str().unwrap().to_string();
+    // before the grant is known: counted, but for nobody
+    let r = t.chat("keyala_grant_nope", 0, msg()).await;
+    assert_eq!(r.status(), 401);
+    // a completed call is not a refusal
+    assert_eq!(t.chat(&tok, 0, msg()).await.status(), 200);
+
+    let g = &t.user_get("/v1/me/grants").await[0];
+    let b = &g["blocked_30d"];
+    assert_eq!(b["total"], 3, "{b}");
+    assert_eq!(b["by_reason"][&reason], 3);
+    assert!(b["since"].as_str().unwrap() >= g["created_at"].as_str().unwrap());
+    let anon: i64 = sqlx::query_scalar("SELECT COALESCE(SUM(n),0) FROM counters WHERE grant_id='' AND user_id IS NULL AND reason='unauthorized'")
+        .fetch_one(&t.state.db).await.unwrap();
+    assert_eq!(anon, 1);
+
+    // nothing the caller wrote reaches counters or the estimate log
+    let dump: Vec<String> = sqlx::query_scalar("SELECT hour||'|'||COALESCE(user_id,'')||'|'||grant_id||'|'||kind||'|'||reason||'|'||vendor||'|'||model FROM counters \
+        UNION ALL SELECT vendor||'|'||COALESCE(model,'')||'|'||endpoint||'|'||outcome||'|'||COALESCE(reason_code,'')||'|'||price_version FROM estimate_log")
+        .fetch_all(&t.state.db).await.unwrap();
+    let all = dump.join("\n");
+    for bad in [
+        secret_model,
+        "PROMPT_MARKER",
+        "keyala_grant_",
+        "sk-test-SECRET1234",
+        "a@b.co",
+    ] {
+        assert!(!all.contains(bad), "{bad} leaked into records:\n{all}");
+    }
+    // the completed call was logged for calibration, with no user/grant/request id
+    let (outcome, dev, est): (String, Option<i64>, Option<i64>) = sqlx::query_as(
+        "SELECT outcome, deviation_ppm, est_output_tokens FROM estimate_log WHERE outcome<>'rejected'",
+    ).fetch_one(&t.state.db).await.unwrap();
+    assert_eq!(outcome, "completed");
+    assert!(
+        dev.is_some_and(|d| d <= 0),
+        "actual never exceeds the reservation ceiling: {dev:?}"
+    );
+    assert_eq!(est, Some(50));
+}
+
+#[tokio::test]
+async fn stuck_sending_turns_uncertain_and_is_never_settled_twice() {
+    let t = T::new().await;
+    let tok = t
+        .grant("openai", json!({"mode": "count", "remaining_count": 5}))
+        .await;
+    assert_eq!(t.chat(&tok, 0, msg()).await.status(), 200);
+    let (gid, spent): (String, i64) =
+        sqlx::query_as("SELECT id, spent_micro FROM grants WHERE revoked_at IS NULL")
+            .fetch_one(&t.state.db)
+            .await
+            .unwrap();
+    let old = "2000-01-01T00:00:00.000Z";
+    for (id, at) in [
+        ("req_stuck", old),
+        ("req_fresh", "9999-01-01T00:00:00.000Z"),
+    ] {
+        sqlx::query("INSERT INTO requests (id,grant_id,user_id,app_id,vendor,model,endpoint,status,estimated_micro,payload,created_at,expires_at,sending_at,decided_at) \
+            SELECT ?, id, user_id, app_id, 'openai','gpt-4o-mini','/v1/openai/chat/completions','sending',10,'',?, '9999', ?, ? FROM grants WHERE id=?")
+            .bind(id).bind(old).bind(at).bind(old).bind(&gid).execute(&t.state.db).await.unwrap();
+    }
+    let changed = keyala_server::sweep_stuck(&t.state).await.unwrap();
+    assert_eq!(changed, vec!["req_stuck".to_string()]);
+    let r = t.user_get("/v1/me/requests/req_stuck").await;
+    assert_eq!(
+        (r["status"].clone(), r["uncertain_reason"].clone()),
+        (json!("uncertain"), json!("stuck"))
+    );
+    assert_eq!(
+        t.user_get("/v1/me/requests/req_fresh").await["status"],
+        "sending"
+    );
+    // a late send cannot finish a request the sweeper already closed: nothing changes, nothing is charged
+    keyala_server::send_request(t.state.clone(), "req_stuck".into()).await;
+    let now: i64 = sqlx::query_scalar("SELECT spent_micro FROM grants WHERE id=?")
+        .bind(&gid)
+        .fetch_one(&t.state.db)
+        .await
+        .unwrap();
+    assert_eq!(now, spent);
+    assert_eq!(
+        t.user_get("/v1/me/requests/req_stuck").await["status"],
+        "uncertain"
+    );
+}
+
+#[tokio::test]
+async fn operators_record_a_review_of_an_uncertain_call() {
+    let (base, c, state) = serve(Config {
+        operators: vec!["google:op-sub".into()],
+        ..test_cfg()
+    })
+    .await;
+    let t = T {
+        sess: dev_session(&c, &base, "user@b.co").await,
+        base,
+        c,
+        state,
+    };
+    assert_eq!(
+        t.set_key("openai", "sk-test-SECRET1234").await.status(),
+        201
+    );
+    let tok = t
+        .grant("openai", json!({"mode": "count", "remaining_count": 5}))
+        .await;
+    let r = t.chat(&tok, 0, msg()).await;
+    let done = r.headers()["x-keyala-request-id"]
+        .to_str()
+        .unwrap()
+        .to_string();
+    sqlx::query("INSERT INTO requests (id,grant_id,user_id,app_id,vendor,model,endpoint,status,estimated_micro,payload,created_at,expires_at,uncertain_reason) \
+        SELECT 'req_u', grant_id, user_id, app_id, vendor, model, endpoint, 'uncertain', 10, '', created_at, expires_at, 'timeout' FROM requests WHERE id=?")
+        .bind(&done).execute(&t.state.db).await.unwrap();
+    let op = dev_session(&t.c, &t.base, "op@b.co").await;
+    sqlx::query("UPDATE users SET google_sub='op-sub' WHERE email='op@b.co'")
+        .execute(&t.state.db)
+        .await
+        .unwrap();
+    let review = |tok: String, id: &str, verdict: &str| {
+        let (c, url, v) = (
+            t.c.clone(),
+            format!("{}/v1/ops/requests/{id}/review", t.base),
+            verdict.to_string(),
+        );
+        async move {
+            c.post(url)
+                .bearer_auth(tok)
+                .json(&json!({"verdict": v}))
+                .send()
+                .await
+                .unwrap()
+        }
+    };
+    // not an operator: the route does not exist
+    assert_eq!(
+        review(t.sess.clone(), "req_u", "executed").await.status(),
+        404
+    );
+    assert_eq!(review(op.clone(), "req_u", "maybe").await.status(), 400);
+    // only uncertain calls are reviewed
+    assert_eq!(review(op.clone(), &done, "executed").await.status(), 404);
+    assert_eq!(
+        review(op.clone(), "req_u", "not_executed").await.status(),
+        200
+    );
+    let r = t.user_get("/v1/me/requests/req_u").await;
+    assert_eq!(
+        r["status"], "uncertain",
+        "a verdict never changes the status"
+    );
+    assert_eq!(r["review"]["verdict"], "not_executed");
+    assert!(r["review"]["reviewed_at"].is_string());
+    assert!(
+        r["review"].get("reviewed_by").is_none(),
+        "the user does not see which operator"
+    );
+}
+
+#[tokio::test]
+async fn stop_all_records_its_source_on_grants_and_requests() {
+    let t = T::new().await;
+    let tok = t.grant("openai", json!({"mode": "ask"})).await;
+    assert_eq!(t.chat(&tok, 0, msg()).await.status(), 202);
+    let id = t.pending().await;
+    assert_eq!(
+        t.user_post("/v1/me/stop-all", json!({})).await.status(),
+        200
+    );
+    let r = t.user_get(&format!("/v1/me/requests/{id}")).await;
+    assert_eq!(r["decided_source"], "stop_all");
+    assert!(r["decided_audit_id"].as_str().unwrap().starts_with("aud_"));
+    let src: String = sqlx::query_scalar("SELECT revoked_source FROM grants")
+        .fetch_one(&t.state.db)
+        .await
+        .unwrap();
+    assert_eq!(src, "stop_all");
 }

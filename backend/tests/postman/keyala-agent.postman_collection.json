@@ -1,0 +1,1444 @@
+{
+ "info": {
+  "name": "Keyala For Agents test cases",
+  "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json",
+  "description": "Keyala For Agents thin slice (docs/PLAN.md § Keyala For Agents). Run top to bottom against staging with the sample account (KEYALA_MOCK_LOGIN): every provider call is mocked, no real key or paid call. Each run pairs a fresh agent, cleans up its pending calls and revokes it. Fill mockUsername/mockPassword in the environment, never in this file."
+ },
+ "item": [
+  {
+   "name": "準備",
+   "item": [
+    {
+     "name": "AGT-00 正式環境 Agent 仍關閉",
+     "description": "Prod 沒有設 `KEYALA_AGENTS`，所以 `/v1/agent/*` 一律 404。如果變成 401，代表 prod 被打開了。",
+     "request": {
+      "method": "GET",
+      "header": [],
+      "url": "{{prodUrl}}/v1/agent/grant"
+     },
+     "event": [
+      {
+       "listen": "test",
+       "script": {
+        "type": "text/javascript",
+        "exec": [
+         "pm.test('status 404', () => pm.response.to.have.status(404));"
+        ]
+       }
+      }
+     ]
+    },
+    {
+     "name": "AGT-01 Sample 帳號登入",
+     "description": "用 staging sample 帳號（`KEYALA_MOCK_LOGIN`）登入。它的 provider 呼叫全是 mock，不會用到真 key、不花錢。拿到的 session 當作手機。",
+     "request": {
+      "method": "POST",
+      "header": [
+       {
+        "key": "Content-Type",
+        "value": "application/json"
+       }
+      ],
+      "url": "{{baseUrl}}/v1/auth/password",
+      "body": {
+       "mode": "raw",
+       "raw": "{\n \"username\": \"{{mockUsername}}\",\n \"password\": \"{{mockPassword}}\"\n}"
+      }
+     },
+     "event": [
+      {
+       "listen": "test",
+       "script": {
+        "type": "text/javascript",
+        "exec": [
+         "pm.test('status 200', () => pm.response.to.have.status(200));",
+         "const b = pm.response.json(); pm.collectionVariables.set('phone', b.session_token || b.token);",
+         "pm.test('got session', () => pm.expect(pm.collectionVariables.get('phone')).to.match(/^keyala_sess_/));"
+        ]
+       }
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "配對",
+   "item": [
+    {
+     "name": "AGT-PAIR-01 未知 vendor 被拒",
+     "description": "Agent 只能接 OpenAI 形狀的 vendor（openai、openrouter、gemini、xai）。",
+     "request": {
+      "method": "POST",
+      "header": [
+       {
+        "key": "Content-Type",
+        "value": "application/json"
+       }
+      ],
+      "url": "{{baseUrl}}/v1/agent/connect",
+      "body": {
+       "mode": "raw",
+       "raw": "{\n \"vendor\": \"anthropic\",\n \"client_label\": \"Postman\"\n}"
+      }
+     },
+     "event": [
+      {
+       "listen": "test",
+       "script": {
+        "type": "text/javascript",
+        "exec": [
+         "pm.test('status 400', () => pm.response.to.have.status(400));"
+        ]
+       }
+      }
+     ]
+    },
+    {
+     "name": "AGT-PAIR-02 空白 client_label 被拒",
+     "description": "Agent 必須自報名稱（1–60 字、無控制字元）。",
+     "request": {
+      "method": "POST",
+      "header": [
+       {
+        "key": "Content-Type",
+        "value": "application/json"
+       }
+      ],
+      "url": "{{baseUrl}}/v1/agent/connect",
+      "body": {
+       "mode": "raw",
+       "raw": "{\n \"vendor\": \"{{vendor}}\",\n \"client_label\": \"  \"\n}"
+      }
+     },
+     "event": [
+      {
+       "listen": "test",
+       "script": {
+        "type": "text/javascript",
+        "exec": [
+         "pm.test('status 400', () => pm.response.to.have.status(400));"
+        ]
+       }
+      }
+     ]
+    },
+    {
+     "name": "AGT-PAIR-03 建立配對碼",
+     "description": "不需要 app secret。回傳 `KY-` + 8 碼、10 分鐘有效、`connect_secret` 只出現這一次。",
+     "request": {
+      "method": "POST",
+      "header": [
+       {
+        "key": "Content-Type",
+        "value": "application/json"
+       }
+      ],
+      "url": "{{baseUrl}}/v1/agent/connect",
+      "body": {
+       "mode": "raw",
+       "raw": "{\n \"vendor\": \"{{vendor}}\",\n \"client_label\": \"Postman agent test\"\n}"
+      }
+     },
+     "event": [
+      {
+       "listen": "test",
+       "script": {
+        "type": "text/javascript",
+        "exec": [
+         "pm.test('status 200', () => pm.response.to.have.status(200));",
+         "const b = pm.response.json();",
+         "pm.test('KY- code', () => pm.expect(b.connect_code).to.match(/^KY-.{8}$/));",
+         "pm.test('connect secret', () => pm.expect(b.connect_secret).to.match(/^keyala_cs_/));",
+         "pm.collectionVariables.set('code', b.connect_code); pm.collectionVariables.set('connectSecret', b.connect_secret);"
+        ]
+       }
+      }
+     ]
+    },
+    {
+     "name": "AGT-PAIR-04 未批准前領不到 token",
+     "description": "手機還沒批准，agent 輪詢只會看到 pending，沒有 grant_token。",
+     "request": {
+      "method": "GET",
+      "header": [
+       {
+        "key": "Authorization",
+        "value": "Bearer {{connectSecret}}"
+       }
+      ],
+      "url": "{{baseUrl}}/v1/connect/{{code}}"
+     },
+     "event": [
+      {
+       "listen": "test",
+       "script": {
+        "type": "text/javascript",
+        "exec": [
+         "pm.test('status 200', () => pm.response.to.have.status(200));",
+         "pm.test('no token yet', () => pm.expect(pm.response.json().grant_token).to.be.undefined);"
+        ]
+       }
+      }
+     ]
+    },
+    {
+     "name": "AGT-PAIR-05 錯的 connect_secret",
+     "description": "別人猜到配對碼也領不走。",
+     "request": {
+      "method": "GET",
+      "header": [
+       {
+        "key": "Authorization",
+        "value": "Bearer keyala_cs_wrong"
+       }
+      ],
+      "url": "{{baseUrl}}/v1/connect/{{code}}"
+     },
+     "event": [
+      {
+       "listen": "test",
+       "script": {
+        "type": "text/javascript",
+        "exec": [
+         "pm.test('rejected', () => pm.expect(pm.response.code).to.be.oneOf([401, 404]));"
+        ]
+       }
+      }
+     ]
+    },
+    {
+     "name": "AGT-PAIR-06 手機預覽",
+     "description": "手機看到的是「Local agent」、kind agent、自報名稱、必須每次問。",
+     "request": {
+      "method": "GET",
+      "header": [
+       {
+        "key": "Authorization",
+        "value": "Bearer {{phone}}"
+       }
+      ],
+      "url": "{{baseUrl}}/v1/me/connect/{{code}}"
+     },
+     "event": [
+      {
+       "listen": "test",
+       "script": {
+        "type": "text/javascript",
+        "exec": [
+         "pm.test('status 200', () => pm.response.to.have.status(200));",
+         "const b = pm.response.json();",
+         "pm.test('agent preview', () => { pm.expect(b.kind).to.eql('agent'); pm.expect(b.client_label).to.eql('Postman agent test'); pm.expect(b.requires_ask).to.eql(true); pm.expect(b.app.name).to.eql('Local agent'); });"
+        ]
+       }
+      }
+     ]
+    },
+    {
+     "name": "AGT-PAIR-07 批准時選 trust 被拒",
+     "description": "Agent 永遠不能 trust。",
+     "request": {
+      "method": "POST",
+      "header": [
+       {
+        "key": "Authorization",
+        "value": "Bearer {{phone}}"
+       },
+       {
+        "key": "Content-Type",
+        "value": "application/json"
+       }
+      ],
+      "url": "{{baseUrl}}/v1/me/connect/{{code}}/approve",
+      "body": {
+       "mode": "raw",
+       "raw": "{\n \"policy\": {\n  \"mode\": \"trust\"\n }\n}"
+      }
+     },
+     "event": [
+      {
+       "listen": "test",
+       "script": {
+        "type": "text/javascript",
+        "exec": [
+         "pm.test('status 400', () => pm.response.to.have.status(400));",
+         "pm.test('error trust_not_allowed', () => pm.expect(pm.response.json().error.type).to.eql('trust_not_allowed'));"
+        ]
+       }
+      }
+     ]
+    },
+    {
+     "name": "AGT-PAIR-08 手機批准（ask）",
+     "description": "到期時間由伺服器定為批准後 24 小時。",
+     "request": {
+      "method": "POST",
+      "header": [
+       {
+        "key": "Authorization",
+        "value": "Bearer {{phone}}"
+       },
+       {
+        "key": "Content-Type",
+        "value": "application/json"
+       }
+      ],
+      "url": "{{baseUrl}}/v1/me/connect/{{code}}/approve",
+      "body": {
+       "mode": "raw",
+       "raw": "{\n \"policy\": {\n  \"mode\": \"ask\"\n }\n}"
+      }
+     },
+     "event": [
+      {
+       "listen": "test",
+       "script": {
+        "type": "text/javascript",
+        "exec": [
+         "pm.test('status 200', () => pm.response.to.have.status(200));",
+         "const g = pm.response.json(); pm.collectionVariables.set('gid', g.id);",
+         "pm.test('agent ask', () => { pm.expect(g.kind).to.eql('agent'); pm.expect(g.policy.mode).to.eql('ask'); });",
+         "const h = (new Date(g.policy.expires_at) - Date.now()) / 3600e3;",
+         "pm.test('ends in ~24h', () => pm.expect(h).to.be.within(23.5, 24.01));"
+        ]
+       }
+      }
+     ]
+    },
+    {
+     "name": "AGT-PAIR-09 Agent 領 token（一次）",
+     "description": "第一次輪詢拿到 grant_token。",
+     "request": {
+      "method": "GET",
+      "header": [
+       {
+        "key": "Authorization",
+        "value": "Bearer {{connectSecret}}"
+       }
+      ],
+      "url": "{{baseUrl}}/v1/connect/{{code}}"
+     },
+     "event": [
+      {
+       "listen": "test",
+       "script": {
+        "type": "text/javascript",
+        "exec": [
+         "pm.test('status 200', () => pm.response.to.have.status(200));",
+         "const t = pm.response.json().grant_token;",
+         "pm.test('token', () => pm.expect(t).to.be.a('string'));",
+         "pm.collectionVariables.set('agentToken', t);"
+        ]
+       }
+      }
+     ]
+    },
+    {
+     "name": "AGT-PAIR-10 Token 不會再給第二次",
+     "description": "同一個 connect_secret 再問，不能再拿到 token。",
+     "request": {
+      "method": "GET",
+      "header": [
+       {
+        "key": "Authorization",
+        "value": "Bearer {{connectSecret}}"
+       }
+      ],
+      "url": "{{baseUrl}}/v1/connect/{{code}}"
+     },
+     "event": [
+      {
+       "listen": "test",
+       "script": {
+        "type": "text/javascript",
+        "exec": [
+         "pm.test('no second token', () => pm.expect(pm.response.code !== 200 || !pm.response.json().grant_token).to.be.true);"
+        ]
+       }
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "Grant 與政策",
+   "item": [
+    {
+     "name": "AGT-GRANT-01 綁定資訊不含秘密",
+     "description": "Adapter 存 token 前給使用者看的資訊：帳號遮罩、Key 名稱與末四碼、可用模型、固定上限。",
+     "request": {
+      "method": "GET",
+      "header": [
+       {
+        "key": "Authorization",
+        "value": "Bearer {{agentToken}}"
+       }
+      ],
+      "url": "{{baseUrl}}/v1/agent/grant"
+     },
+     "event": [
+      {
+       "listen": "test",
+       "script": {
+        "type": "text/javascript",
+        "exec": [
+         "pm.test('status 200', () => pm.response.to.have.status(200));",
+         "const b = pm.response.json(); pm.collectionVariables.set('keyId', b.key.id);",
+         "pm.test('masked account', () => pm.expect(b.account).to.match(/^.\\*\\*\\*@/));",
+         "pm.test('limits', () => { pm.expect(b.limits.max_pending).to.eql(3); pm.expect(b.limits.calls_per_10_min).to.eql(20); });",
+         "pm.test('model offered', () => pm.expect(b.models).to.include(pm.collectionVariables.get('model') || pm.environment.get('model')));",
+         "pm.test('no secret in body', () => pm.expect(pm.response.text()).to.not.match(/sk-|keyala_cs_|keyala_g/));"
+        ]
+       }
+      }
+     ]
+    },
+    {
+     "name": "AGT-GRANT-02 改成 trust 被拒",
+     "description": "事後也不能把 Agent 放寬成 trust。",
+     "request": {
+      "method": "PATCH",
+      "header": [
+       {
+        "key": "Authorization",
+        "value": "Bearer {{phone}}"
+       },
+       {
+        "key": "Content-Type",
+        "value": "application/json"
+       }
+      ],
+      "url": "{{baseUrl}}/v1/me/grants/{{gid}}",
+      "body": {
+       "mode": "raw",
+       "raw": "{\n \"policy\": {\n  \"mode\": \"trust\"\n }\n}"
+      }
+     },
+     "event": [
+      {
+       "listen": "test",
+       "script": {
+        "type": "text/javascript",
+        "exec": [
+         "pm.test('status 400', () => pm.response.to.have.status(400));",
+         "pm.test('error trust_not_allowed', () => pm.expect(pm.response.json().error.type).to.eql('trust_not_allowed'));"
+        ]
+       }
+      }
+     ]
+    },
+    {
+     "name": "AGT-GRANT-03 不能換綁 Key",
+     "description": "Agent 鎖定配對時的 Key（連同一把也不行）。",
+     "request": {
+      "method": "PUT",
+      "header": [
+       {
+        "key": "Authorization",
+        "value": "Bearer {{phone}}"
+       },
+       {
+        "key": "Content-Type",
+        "value": "application/json"
+       }
+      ],
+      "url": "{{baseUrl}}/v1/me/grants/{{gid}}/key",
+      "body": {
+       "mode": "raw",
+       "raw": "{\n \"key_id\": \"{{keyId}}\"\n}"
+      }
+     },
+     "event": [
+      {
+       "listen": "test",
+       "script": {
+        "type": "text/javascript",
+        "exec": [
+         "pm.test('status 409', () => pm.response.to.have.status(409));",
+         "pm.test('error agent_grant_key', () => pm.expect(pm.response.json().error.type).to.eql('agent_grant_key'));"
+        ]
+       }
+      }
+     ]
+    },
+    {
+     "name": "AGT-GRANT-04 App session 不能用 agent 路由",
+     "description": "Agent 路由只接受 agent grant token。",
+     "request": {
+      "method": "GET",
+      "header": [
+       {
+        "key": "Authorization",
+        "value": "Bearer {{phone}}"
+       }
+      ],
+      "url": "{{baseUrl}}/v1/agent/grant"
+     },
+     "event": [
+      {
+       "listen": "test",
+       "script": {
+        "type": "text/javascript",
+        "exec": [
+         "pm.test('rejected', () => pm.expect(pm.response.code).to.be.oneOf([401, 403]));"
+        ]
+       }
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "呼叫、批准、Idempotency",
+   "item": [
+    {
+     "name": "AGT-CALL-01 沒有 Idempotency-Key",
+     "description": "Agent 每次呼叫都必須帶 Idempotency-Key。",
+     "request": {
+      "method": "POST",
+      "header": [
+       {
+        "key": "Authorization",
+        "value": "Bearer {{agentToken}}"
+       },
+       {
+        "key": "Content-Type",
+        "value": "application/json"
+       },
+       {
+        "key": "X-Keyala-Wait",
+        "value": "0"
+       }
+      ],
+      "url": "{{baseUrl}}/v1/{{vendor}}/chat/completions",
+      "body": {
+       "mode": "raw",
+       "raw": "{\n \"model\": \"{{model}}\",\n \"messages\": [\n  {\n   \"role\": \"user\",\n   \"content\": \"Say hi in three words.\"\n  }\n ],\n \"max_tokens\": 50\n}"
+      }
+     },
+     "event": [
+      {
+       "listen": "test",
+       "script": {
+        "type": "text/javascript",
+        "exec": [
+         "pm.test('status 400', () => pm.response.to.have.status(400));",
+         "pm.test('error idempotency_key_required', () => pm.expect(pm.response.json().error.type).to.eql('idempotency_key_required'));"
+        ]
+       }
+      }
+     ]
+    },
+    {
+     "name": "AGT-CALL-02 輸入超過 32 KB",
+     "description": "正規化後的 request JSON 超過 32 KB 直接拒絕，什麼都不存。",
+     "request": {
+      "method": "POST",
+      "header": [
+       {
+        "key": "Authorization",
+        "value": "Bearer {{agentToken}}"
+       },
+       {
+        "key": "Content-Type",
+        "value": "application/json"
+       },
+       {
+        "key": "Idempotency-Key",
+        "value": "{{bigKey}}"
+       },
+       {
+        "key": "X-Keyala-Wait",
+        "value": "0"
+       }
+      ],
+      "url": "{{baseUrl}}/v1/{{vendor}}/chat/completions",
+      "body": {
+       "mode": "raw",
+       "raw": "{\"model\":\"{{model}}\",\"messages\":[{\"role\":\"user\",\"content\":\"{{bigText}}\"}],\"max_tokens\":50}"
+      }
+     },
+     "event": [
+      {
+       "listen": "test",
+       "script": {
+        "type": "text/javascript",
+        "exec": [
+         "pm.test('status 400', () => pm.response.to.have.status(400));",
+         "pm.test('error input_too_large', () => pm.expect(pm.response.json().error.type).to.eql('input_too_large'));"
+        ]
+       }
+      },
+      {
+       "listen": "prerequest",
+       "script": {
+        "type": "text/javascript",
+        "exec": [
+         "pm.collectionVariables.set('bigKey', 'pm-' + Date.now() + '-' + Math.random().toString(36).slice(2, 8));",
+         "pm.collectionVariables.set('bigText', 'a'.repeat(33 * 1024));"
+        ]
+       }
+      }
+     ]
+    },
+    {
+     "name": "AGT-CALL-03 送出呼叫，等手機",
+     "description": "回 202 + request_id。**手動：** 手機開著「詳細推播」時，這筆推播只能顯示通用文字，不能出現模型或金額（cc8c2ae）。",
+     "request": {
+      "method": "POST",
+      "header": [
+       {
+        "key": "Authorization",
+        "value": "Bearer {{agentToken}}"
+       },
+       {
+        "key": "Content-Type",
+        "value": "application/json"
+       },
+       {
+        "key": "Idempotency-Key",
+        "value": "{{k1}}"
+       },
+       {
+        "key": "X-Keyala-Wait",
+        "value": "0"
+       }
+      ],
+      "url": "{{baseUrl}}/v1/{{vendor}}/chat/completions",
+      "body": {
+       "mode": "raw",
+       "raw": "{\n \"model\": \"{{model}}\",\n \"messages\": [\n  {\n   \"role\": \"user\",\n   \"content\": \"Say hi in three words.\"\n  }\n ],\n \"max_tokens\": 50\n}"
+      }
+     },
+     "event": [
+      {
+       "listen": "test",
+       "script": {
+        "type": "text/javascript",
+        "exec": [
+         "pm.test('status 202', () => pm.response.to.have.status(202));",
+         "const b = pm.response.json(); pm.collectionVariables.set('rid', b.request_id);",
+         "pm.test('pending', () => pm.expect(b.status).to.eql('pending'));"
+        ]
+       }
+      },
+      {
+       "listen": "prerequest",
+       "script": {
+        "type": "text/javascript",
+        "exec": [
+         "pm.collectionVariables.set('k1', 'pm-' + Date.now() + '-' + Math.random().toString(36).slice(2, 8));"
+        ]
+       }
+      }
+     ]
+    },
+    {
+     "name": "AGT-CALL-04 相同 key 重送拿回同一筆",
+     "description": "Idempotency：同 key 同 body 不會建立第二筆。",
+     "request": {
+      "method": "POST",
+      "header": [
+       {
+        "key": "Authorization",
+        "value": "Bearer {{agentToken}}"
+       },
+       {
+        "key": "Content-Type",
+        "value": "application/json"
+       },
+       {
+        "key": "Idempotency-Key",
+        "value": "{{k1}}"
+       },
+       {
+        "key": "X-Keyala-Wait",
+        "value": "0"
+       }
+      ],
+      "url": "{{baseUrl}}/v1/{{vendor}}/chat/completions",
+      "body": {
+       "mode": "raw",
+       "raw": "{\n \"model\": \"{{model}}\",\n \"messages\": [\n  {\n   \"role\": \"user\",\n   \"content\": \"Say hi in three words.\"\n  }\n ],\n \"max_tokens\": 50\n}"
+      }
+     },
+     "event": [
+      {
+       "listen": "test",
+       "script": {
+        "type": "text/javascript",
+        "exec": [
+         "pm.test('status 202', () => pm.response.to.have.status(202));",
+         "pm.test('same request', () => pm.expect(pm.response.json().request_id).to.eql(pm.collectionVariables.get('rid')));"
+        ]
+       }
+      }
+     ]
+    },
+    {
+     "name": "AGT-CALL-05 相同 key 不同 body",
+     "description": "同 key 換內容是衝突，不是新呼叫。",
+     "request": {
+      "method": "POST",
+      "header": [
+       {
+        "key": "Authorization",
+        "value": "Bearer {{agentToken}}"
+       },
+       {
+        "key": "Content-Type",
+        "value": "application/json"
+       },
+       {
+        "key": "Idempotency-Key",
+        "value": "{{k1}}"
+       },
+       {
+        "key": "X-Keyala-Wait",
+        "value": "0"
+       }
+      ],
+      "url": "{{baseUrl}}/v1/{{vendor}}/chat/completions",
+      "body": {
+       "mode": "raw",
+       "raw": "{\n \"model\": \"{{model}}\",\n \"messages\": [\n  {\n   \"role\": \"user\",\n   \"content\": \"Something else.\"\n  }\n ],\n \"max_tokens\": 50\n}"
+      }
+     },
+     "event": [
+      {
+       "listen": "test",
+       "script": {
+        "type": "text/javascript",
+        "exec": [
+         "pm.test('status 409', () => pm.response.to.have.status(409));",
+         "pm.test('error idempotency_conflict', () => pm.expect(pm.response.json().error.type).to.eql('idempotency_conflict'));"
+        ]
+       }
+      }
+     ]
+    },
+    {
+     "name": "AGT-CALL-06 用 key 查回請求",
+     "description": "202 掉了時，adapter 用 key 找回原請求。",
+     "request": {
+      "method": "GET",
+      "header": [
+       {
+        "key": "Authorization",
+        "value": "Bearer {{agentToken}}"
+       }
+      ],
+      "url": "{{baseUrl}}/v1/agent/requests?idempotency_key={{k1}}"
+     },
+     "event": [
+      {
+       "listen": "test",
+       "script": {
+        "type": "text/javascript",
+        "exec": [
+         "pm.test('status 200', () => pm.response.to.have.status(200));",
+         "pm.test('found', () => pm.expect(pm.response.json().request_id).to.eql(pm.collectionVariables.get('rid')));"
+        ]
+       }
+      }
+     ]
+    },
+    {
+     "name": "AGT-CALL-07 查不存在的 key",
+     "description": "404 只代表現在找不到；adapter 不能自己重送。",
+     "request": {
+      "method": "GET",
+      "header": [
+       {
+        "key": "Authorization",
+        "value": "Bearer {{agentToken}}"
+       }
+      ],
+      "url": "{{baseUrl}}/v1/agent/requests?idempotency_key=never-used"
+     },
+     "event": [
+      {
+       "listen": "test",
+       "script": {
+        "type": "text/javascript",
+        "exec": [
+         "pm.test('status 404', () => pm.response.to.have.status(404));"
+        ]
+       }
+      }
+     ]
+    },
+    {
+     "name": "AGT-CALL-08 手機看到 agent 來源",
+     "description": "請求帶 grant_kind 與自報名稱，手機不必另查 grant。",
+     "request": {
+      "method": "GET",
+      "header": [
+       {
+        "key": "Authorization",
+        "value": "Bearer {{phone}}"
+       }
+      ],
+      "url": "{{baseUrl}}/v1/me/requests/{{rid}}"
+     },
+     "event": [
+      {
+       "listen": "test",
+       "script": {
+        "type": "text/javascript",
+        "exec": [
+         "pm.test('status 200', () => pm.response.to.have.status(200));",
+         "const b = pm.response.json();",
+         "pm.test('agent source', () => { pm.expect(b.grant_kind).to.eql('agent'); pm.expect(b.client_label).to.eql('Postman agent test'); });"
+        ]
+       }
+      }
+     ]
+    },
+    {
+     "name": "AGT-CALL-09 批准時選 trust 被拒",
+     "description": "逐次批准也不能順便升成 trust。",
+     "request": {
+      "method": "POST",
+      "header": [
+       {
+        "key": "Authorization",
+        "value": "Bearer {{phone}}"
+       },
+       {
+        "key": "Content-Type",
+        "value": "application/json"
+       }
+      ],
+      "url": "{{baseUrl}}/v1/me/requests/{{rid}}/approve",
+      "body": {
+       "mode": "raw",
+       "raw": "{\n \"policy\": {\n  \"mode\": \"trust\"\n }\n}"
+      }
+     },
+     "event": [
+      {
+       "listen": "test",
+       "script": {
+        "type": "text/javascript",
+        "exec": [
+         "pm.test('status 400', () => pm.response.to.have.status(400));",
+         "pm.test('error trust_not_allowed', () => pm.expect(pm.response.json().error.type).to.eql('trust_not_allowed'));"
+        ]
+       }
+      }
+     ]
+    },
+    {
+     "name": "AGT-CALL-10 手機批准",
+     "description": "",
+     "request": {
+      "method": "POST",
+      "header": [
+       {
+        "key": "Authorization",
+        "value": "Bearer {{phone}}"
+       },
+       {
+        "key": "Content-Type",
+        "value": "application/json"
+       }
+      ],
+      "url": "{{baseUrl}}/v1/me/requests/{{rid}}/approve",
+      "body": {
+       "mode": "raw",
+       "raw": "{\n \"policy\": {\n  \"mode\": \"ask\"\n }\n}"
+      }
+     },
+     "event": [
+      {
+       "listen": "test",
+       "script": {
+        "type": "text/javascript",
+        "exec": [
+         "pm.test('status 200', () => pm.response.to.have.status(200));"
+        ]
+       }
+      }
+     ]
+    },
+    {
+     "name": "AGT-CALL-11 Agent 輪詢到完成",
+     "description": "Mock 回覆；沒完成就重試（最多 10 次）。",
+     "request": {
+      "method": "GET",
+      "header": [
+       {
+        "key": "Authorization",
+        "value": "Bearer {{agentToken}}"
+       }
+      ],
+      "url": "{{baseUrl}}/v1/requests/{{rid}}"
+     },
+     "event": [
+      {
+       "listen": "test",
+       "script": {
+        "type": "text/javascript",
+        "exec": [
+         "pm.test('status 200', () => pm.response.to.have.status(200));",
+         "const s = pm.response.json().status; const n = +pm.collectionVariables.get('tries');",
+         "if (['pending','approved','sending'].includes(s) && n < 10) { pm.collectionVariables.set('tries', n + 1); setTimeout(() => {}, 1000); pm.execution.setNextRequest(pm.info.requestName); }",
+         "else { pm.collectionVariables.unset('tries'); pm.test('completed', () => pm.expect(s).to.eql('completed')); }"
+        ]
+       }
+      },
+      {
+       "listen": "prerequest",
+       "script": {
+        "type": "text/javascript",
+        "exec": [
+         "if (!pm.collectionVariables.get('tries')) pm.collectionVariables.set('tries', 0);"
+        ]
+       }
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "待審上限",
+   "item": [
+    {
+     "name": "AGT-PEND-01 待審 #1",
+     "description": "累積待審請求（不批准）。",
+     "request": {
+      "method": "POST",
+      "header": [
+       {
+        "key": "Authorization",
+        "value": "Bearer {{agentToken}}"
+       },
+       {
+        "key": "Content-Type",
+        "value": "application/json"
+       },
+       {
+        "key": "Idempotency-Key",
+        "value": "{{p1}}"
+       },
+       {
+        "key": "X-Keyala-Wait",
+        "value": "0"
+       }
+      ],
+      "url": "{{baseUrl}}/v1/{{vendor}}/chat/completions",
+      "body": {
+       "mode": "raw",
+       "raw": "{\n \"model\": \"{{model}}\",\n \"messages\": [\n  {\n   \"role\": \"user\",\n   \"content\": \"Say hi in three words.\"\n  }\n ],\n \"max_tokens\": 50\n}"
+      }
+     },
+     "event": [
+      {
+       "listen": "test",
+       "script": {
+        "type": "text/javascript",
+        "exec": [
+         "pm.test('status 202', () => pm.response.to.have.status(202));",
+         "pm.collectionVariables.set('pr1', pm.response.json().request_id);"
+        ]
+       }
+      },
+      {
+       "listen": "prerequest",
+       "script": {
+        "type": "text/javascript",
+        "exec": [
+         "pm.collectionVariables.set('p1', 'pm-' + Date.now() + '-' + Math.random().toString(36).slice(2, 8));"
+        ]
+       }
+      }
+     ]
+    },
+    {
+     "name": "AGT-PEND-02 待審 #2",
+     "description": "累積待審請求（不批准）。",
+     "request": {
+      "method": "POST",
+      "header": [
+       {
+        "key": "Authorization",
+        "value": "Bearer {{agentToken}}"
+       },
+       {
+        "key": "Content-Type",
+        "value": "application/json"
+       },
+       {
+        "key": "Idempotency-Key",
+        "value": "{{p2}}"
+       },
+       {
+        "key": "X-Keyala-Wait",
+        "value": "0"
+       }
+      ],
+      "url": "{{baseUrl}}/v1/{{vendor}}/chat/completions",
+      "body": {
+       "mode": "raw",
+       "raw": "{\n \"model\": \"{{model}}\",\n \"messages\": [\n  {\n   \"role\": \"user\",\n   \"content\": \"Say hi in three words.\"\n  }\n ],\n \"max_tokens\": 50\n}"
+      }
+     },
+     "event": [
+      {
+       "listen": "test",
+       "script": {
+        "type": "text/javascript",
+        "exec": [
+         "pm.test('status 202', () => pm.response.to.have.status(202));",
+         "pm.collectionVariables.set('pr2', pm.response.json().request_id);"
+        ]
+       }
+      },
+      {
+       "listen": "prerequest",
+       "script": {
+        "type": "text/javascript",
+        "exec": [
+         "pm.collectionVariables.set('p2', 'pm-' + Date.now() + '-' + Math.random().toString(36).slice(2, 8));"
+        ]
+       }
+      }
+     ]
+    },
+    {
+     "name": "AGT-PEND-03 待審 #3",
+     "description": "累積待審請求（不批准）。",
+     "request": {
+      "method": "POST",
+      "header": [
+       {
+        "key": "Authorization",
+        "value": "Bearer {{agentToken}}"
+       },
+       {
+        "key": "Content-Type",
+        "value": "application/json"
+       },
+       {
+        "key": "Idempotency-Key",
+        "value": "{{p3}}"
+       },
+       {
+        "key": "X-Keyala-Wait",
+        "value": "0"
+       }
+      ],
+      "url": "{{baseUrl}}/v1/{{vendor}}/chat/completions",
+      "body": {
+       "mode": "raw",
+       "raw": "{\n \"model\": \"{{model}}\",\n \"messages\": [\n  {\n   \"role\": \"user\",\n   \"content\": \"Say hi in three words.\"\n  }\n ],\n \"max_tokens\": 50\n}"
+      }
+     },
+     "event": [
+      {
+       "listen": "test",
+       "script": {
+        "type": "text/javascript",
+        "exec": [
+         "pm.test('status 202', () => pm.response.to.have.status(202));",
+         "pm.collectionVariables.set('pr3', pm.response.json().request_id);"
+        ]
+       }
+      },
+      {
+       "listen": "prerequest",
+       "script": {
+        "type": "text/javascript",
+        "exec": [
+         "pm.collectionVariables.set('p3', 'pm-' + Date.now() + '-' + Math.random().toString(36).slice(2, 8));"
+        ]
+       }
+      }
+     ]
+    },
+    {
+     "name": "AGT-PEND-04 第 4 筆待審被擋",
+     "description": "每個 agent grant 最多 3 筆待審。",
+     "request": {
+      "method": "POST",
+      "header": [
+       {
+        "key": "Authorization",
+        "value": "Bearer {{agentToken}}"
+       },
+       {
+        "key": "Content-Type",
+        "value": "application/json"
+       },
+       {
+        "key": "Idempotency-Key",
+        "value": "{{p4}}"
+       },
+       {
+        "key": "X-Keyala-Wait",
+        "value": "0"
+       }
+      ],
+      "url": "{{baseUrl}}/v1/{{vendor}}/chat/completions",
+      "body": {
+       "mode": "raw",
+       "raw": "{\n \"model\": \"{{model}}\",\n \"messages\": [\n  {\n   \"role\": \"user\",\n   \"content\": \"Say hi in three words.\"\n  }\n ],\n \"max_tokens\": 50\n}"
+      }
+     },
+     "event": [
+      {
+       "listen": "test",
+       "script": {
+        "type": "text/javascript",
+        "exec": [
+         "pm.test('status 429', () => pm.response.to.have.status(429));",
+         "pm.test('error too_many_pending', () => pm.expect(pm.response.json().error.type).to.eql('too_many_pending'));"
+        ]
+       }
+      },
+      {
+       "listen": "prerequest",
+       "script": {
+        "type": "text/javascript",
+        "exec": [
+         "pm.collectionVariables.set('p4', 'pm-' + Date.now() + '-' + Math.random().toString(36).slice(2, 8));"
+        ]
+       }
+      }
+     ]
+    },
+    {
+     "name": "AGT-PEND-05 拒絕待審 #1",
+     "description": "收尾，讓下次執行不受影響。",
+     "request": {
+      "method": "POST",
+      "header": [
+       {
+        "key": "Authorization",
+        "value": "Bearer {{phone}}"
+       },
+       {
+        "key": "Content-Type",
+        "value": "application/json"
+       }
+      ],
+      "url": "{{baseUrl}}/v1/me/requests/{{pr1}}/deny",
+      "body": {
+       "mode": "raw",
+       "raw": "{}"
+      }
+     },
+     "event": [
+      {
+       "listen": "test",
+       "script": {
+        "type": "text/javascript",
+        "exec": [
+         "pm.test('status 200', () => pm.response.to.have.status(200));"
+        ]
+       }
+      }
+     ]
+    },
+    {
+     "name": "AGT-PEND-06 拒絕待審 #2",
+     "description": "收尾，讓下次執行不受影響。",
+     "request": {
+      "method": "POST",
+      "header": [
+       {
+        "key": "Authorization",
+        "value": "Bearer {{phone}}"
+       },
+       {
+        "key": "Content-Type",
+        "value": "application/json"
+       }
+      ],
+      "url": "{{baseUrl}}/v1/me/requests/{{pr2}}/deny",
+      "body": {
+       "mode": "raw",
+       "raw": "{}"
+      }
+     },
+     "event": [
+      {
+       "listen": "test",
+       "script": {
+        "type": "text/javascript",
+        "exec": [
+         "pm.test('status 200', () => pm.response.to.have.status(200));"
+        ]
+       }
+      }
+     ]
+    },
+    {
+     "name": "AGT-PEND-07 拒絕待審 #3",
+     "description": "收尾，讓下次執行不受影響。",
+     "request": {
+      "method": "POST",
+      "header": [
+       {
+        "key": "Authorization",
+        "value": "Bearer {{phone}}"
+       },
+       {
+        "key": "Content-Type",
+        "value": "application/json"
+       }
+      ],
+      "url": "{{baseUrl}}/v1/me/requests/{{pr3}}/deny",
+      "body": {
+       "mode": "raw",
+       "raw": "{}"
+      }
+     },
+     "event": [
+      {
+       "listen": "test",
+       "script": {
+        "type": "text/javascript",
+        "exec": [
+         "pm.test('status 200', () => pm.response.to.have.status(200));"
+        ]
+       }
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "撤銷",
+   "item": [
+    {
+     "name": "AGT-END-01 撤銷 agent grant",
+     "description": "",
+     "request": {
+      "method": "DELETE",
+      "header": [
+       {
+        "key": "Authorization",
+        "value": "Bearer {{phone}}"
+       }
+      ],
+      "url": "{{baseUrl}}/v1/me/grants/{{gid}}"
+     },
+     "event": [
+      {
+       "listen": "test",
+       "script": {
+        "type": "text/javascript",
+        "exec": [
+         "pm.test('revoked', () => pm.expect(pm.response.code).to.be.oneOf([200, 204]));"
+        ]
+       }
+      }
+     ]
+    },
+    {
+     "name": "AGT-END-02 撤銷後 token 失效",
+     "description": "撤銷後回 403 grant_revoked，不是 401。",
+     "request": {
+      "method": "GET",
+      "header": [
+       {
+        "key": "Authorization",
+        "value": "Bearer {{agentToken}}"
+       }
+      ],
+      "url": "{{baseUrl}}/v1/agent/grant"
+     },
+     "event": [
+      {
+       "listen": "test",
+       "script": {
+        "type": "text/javascript",
+        "exec": [
+         "pm.test('status 403', () => pm.response.to.have.status(403));",
+         "pm.test('error grant_revoked', () => pm.expect(pm.response.json().error.type).to.eql('grant_revoked'));"
+        ]
+       }
+      }
+     ]
+    },
+    {
+     "name": "AGT-END-03 撤銷後不能再送",
+     "description": "",
+     "request": {
+      "method": "POST",
+      "header": [
+       {
+        "key": "Authorization",
+        "value": "Bearer {{agentToken}}"
+       },
+       {
+        "key": "Content-Type",
+        "value": "application/json"
+       },
+       {
+        "key": "Idempotency-Key",
+        "value": "{{k9}}"
+       },
+       {
+        "key": "X-Keyala-Wait",
+        "value": "0"
+       }
+      ],
+      "url": "{{baseUrl}}/v1/{{vendor}}/chat/completions",
+      "body": {
+       "mode": "raw",
+       "raw": "{\n \"model\": \"{{model}}\",\n \"messages\": [\n  {\n   \"role\": \"user\",\n   \"content\": \"Say hi in three words.\"\n  }\n ],\n \"max_tokens\": 50\n}"
+      }
+     },
+     "event": [
+      {
+       "listen": "test",
+       "script": {
+        "type": "text/javascript",
+        "exec": [
+         "pm.test('status 403', () => pm.response.to.have.status(403));",
+         "pm.test('error grant_revoked', () => pm.expect(pm.response.json().error.type).to.eql('grant_revoked'));"
+        ]
+       }
+      },
+      {
+       "listen": "prerequest",
+       "script": {
+        "type": "text/javascript",
+        "exec": [
+         "pm.collectionVariables.set('k9', 'pm-' + Date.now() + '-' + Math.random().toString(36).slice(2, 8));"
+        ]
+       }
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "人工檢查",
+   "item": [
+    {
+     "name": "AGT-MAN-01 24 小時真的結束 [manual]",
+     "description": "**手動（隔天）：** 在環境填 `oldAgentToken`（24 小時前配對的 token）再跑 呼叫，應回 403 `grant_expired`；到期後才批准的呼叫不會送出（`denied`、退回預留）。",
+     "request": {
+      "method": "GET",
+      "header": [
+       {
+        "key": "Authorization",
+        "value": "Bearer {{oldAgentToken}}"
+       }
+      ],
+      "url": "{{baseUrl}}/v1/agent/grant"
+     },
+     "event": [
+      {
+       "listen": "test",
+       "script": {
+        "type": "text/javascript",
+        "exec": [
+         "if (!pm.environment.get('oldAgentToken')) pm.test.skip('needs a token paired over 24 h ago', () => {});",
+         "else pm.test('expired', () => pm.expect(pm.response.json().error.type).to.eql('grant_expired'));"
+        ]
+       }
+      }
+     ]
+    },
+    {
+     "name": "AGT-MAN-02 一般 app 推播仍是詳細文字 [manual]",
+     "description": "**手動：** 用一般 app（例如 Resume Tailor）發一筆請求，「詳細推播」開著時推播要顯示 app 名稱、模型與預估金額；只有 agent 是通用文字。",
+     "request": {
+      "method": "GET",
+      "header": [],
+      "url": "{{baseUrl}}/v1/status"
+     },
+     "event": [
+      {
+       "listen": "test",
+       "script": {
+        "type": "text/javascript",
+        "exec": [
+         "pm.test('status 200', () => pm.response.to.have.status(200));"
+        ]
+       }
+      }
+     ]
+    }
+   ]
+  }
+ ],
+ "variable": [
+  {
+   "key": "code",
+   "value": ""
+  },
+  {
+   "key": "connectSecret",
+   "value": ""
+  },
+  {
+   "key": "gid",
+   "value": ""
+  },
+  {
+   "key": "agentToken",
+   "value": ""
+  },
+  {
+   "key": "keyId",
+   "value": ""
+  },
+  {
+   "key": "rid",
+   "value": ""
+  },
+  {
+   "key": "k1",
+   "value": ""
+  },
+  {
+   "key": "bigKey",
+   "value": ""
+  },
+  {
+   "key": "bigText",
+   "value": ""
+  },
+  {
+   "key": "p1",
+   "value": ""
+  },
+  {
+   "key": "p2",
+   "value": ""
+  },
+  {
+   "key": "p3",
+   "value": ""
+  },
+  {
+   "key": "p4",
+   "value": ""
+  },
+  {
+   "key": "pr1",
+   "value": ""
+  },
+  {
+   "key": "pr2",
+   "value": ""
+  },
+  {
+   "key": "pr3",
+   "value": ""
+  },
+  {
+   "key": "k9",
+   "value": ""
+  },
+  {
+   "key": "phone",
+   "value": ""
+  }
+ ]
+}

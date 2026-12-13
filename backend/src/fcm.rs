@@ -227,9 +227,14 @@ pub async fn deliver(
                         *s.fcm_token.lock().await = None;
                     }
                     tracing::warn!("FCM rejected push: {code} {}", reason.unwrap_or("-"));
+                    crate::apns::push_failed(s, &format!("fcm_{}", reason.unwrap_or("other")))
+                        .await;
                 }
             }
-            Err(e) => tracing::warn!("FCM error: {}", crate::net_reason(&e)),
+            Err(e) => {
+                tracing::warn!("FCM error: {}", crate::net_reason(&e));
+                crate::apns::push_failed(s, &format!("fcm_{}", crate::net_reason(&e))).await;
+            }
         }
     }
 }
