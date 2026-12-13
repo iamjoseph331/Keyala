@@ -16,12 +16,62 @@ enum ContractTests {
         precondition(agentPreview.keyProvider == .gemini && agentPreview.vendor.title == "Gemini (Google)")
         for vendor in ["gemini", "future_vendor"] {
             let grants = try JSONDecoder().decode([GrantRecord].self, from: Data("""
-            [{"id":"gr_agent","kind":"agent","client_label":"My computer","app":{"id":"app_local_agent","name":"Local agent"},"vendor":"\(vendor)","policy":{"mode":"count","remaining_count":3,"expires_at":"2099-01-01T00:00:00Z"}}]
+            [{"id":"gr_agent","kind":"agent","client_label":"My computer","app":{"id":"app_local_agent","name":"Local agent"},"vendor":"\(vendor)","key":{"id":"key_test","name":"Personal Gemini","vendor":"gemini","last4":"1234","removed":false},"policy":{"mode":"count","remaining_count":3,"expires_at":"2099-01-01T00:00:00Z"}}]
             """.utf8))
             precondition(grants[0].isAgent && grants[0].clientLabel == "My computer" && grants[0].maxRequests == 3)
             precondition(grants[0].provider.title == (vendor == "gemini" ? "Gemini (Google)" : vendor))
             precondition(grants[0].expiresAt == "2099-01-01T00:00:00Z")
+            precondition(grants[0].keyLabel?.name == "Personal Gemini" && grants[0].keyLabel?.last4 == "1234")
         }
+        let agentExpiry = ISO8601DateFormatter().date(from: "2026-12-13T00:00:00Z")!
+        let beforeAgentExpiry = ISO8601DateFormatter().date(from: "2026-12-12T23:59:59Z")!
+        let expiredAgentAt = ISO8601DateFormatter().date(from: "2026-12-13T00:00:00Z")!
+        let expiringAgent = try JSONDecoder().decode(GrantRecord.self, from: Data("""
+        {"id":"gr_agent","kind":"agent","app":{"id":"app_local_agent","name":"Local agent"},"vendor":"gemini","policy":{"mode":"ask","expires_at":"2026-12-13T00:00:00Z"}}
+        """.utf8))
+        precondition(AgentAccessRules.canChangeAccess(expiringAgent, at: beforeAgentExpiry))
+        precondition(!AgentAccessRules.canChangeAccess(expiringAgent, at: agentExpiry))
+        precondition(AgentAccessRules.isExpired(expiringAgent, at: expiredAgentAt))
+        var countedGrant = expiringAgent
+        countedGrant.maxRequests = 7
+        countedGrant.budgetMicrousd = nil
+        countedGrant.usedRequests = 20
+        precondition(countedGrant.accessPolicy.mode == "count" && countedGrant.accessPolicy.remainingCount == 7)
+        var budgetGrant = expiringAgent
+        budgetGrant.maxRequests = nil
+        budgetGrant.budgetMicrousd = 1_250_000
+        precondition(budgetGrant.accessPolicy.mode == "budget" && budgetGrant.accessPolicy.remainingUSD == 1.25)
+        let agentRequest = try JSONDecoder().decode(RequestRecord.self, from: Data("""
+        {"id":"req_agent","grant_id":"gr_agent","grant_kind":"agent","app":{"id":"app_local_agent","name":"Local agent"},"vendor":"gemini","model":"gemini-test","status":"pending","created_at":"2026-12-12T00:00:00Z","estimated_usd":0.01,"payload":{"messages":[]},"key":{"id":"key_removed","name":"Personal Gemini","vendor":"gemini","last4":"1234","removed":true}}
+        """.utf8))
+        precondition(agentRequest.keyLabel?.name == "Personal Gemini" && agentRequest.keyLabel?.last4 == "1234" && agentRequest.keyLabel?.removed == true)
+        precondition(AgentAccessRules.canReview(agentRequest, grant: expiringAgent, at: beforeAgentExpiry))
+        precondition(!AgentAccessRules.canReview(agentRequest, grant: expiringAgent, at: expiredAgentAt))
+        precondition(!AgentAccessRules.canReview(agentRequest, grant: nil, at: beforeAgentExpiry))
+        precondition(AgentAccessRules.canContinueApprovalAfterAuthentication(reviewed: agentRequest, latest: agentRequest, grant: expiringAgent, at: beforeAgentExpiry))
+        var changedAgentRequest = agentRequest
+        changedAgentRequest.payload = .object(["messages": .array([.object(["role": .string("user"), "content": .string("changed after authentication")])])])
+        precondition(!AgentAccessRules.canContinueApprovalAfterAuthentication(reviewed: agentRequest, latest: changedAgentRequest, grant: expiringAgent, at: beforeAgentExpiry))
+        var changedIdentity = agentRequest
+        changedIdentity.grantID = "another-grant"
+        var otherGrant = expiringAgent
+        otherGrant.id = "another-grant"
+        precondition(!AgentAccessRules.canContinueApprovalAfterAuthentication(reviewed: agentRequest, latest: changedIdentity, grant: otherGrant, at: beforeAgentExpiry))
+        changedIdentity = agentRequest
+        changedIdentity.grantKind = nil
+        precondition(!AgentAccessRules.canContinueApprovalAfterAuthentication(reviewed: agentRequest, latest: changedIdentity, grant: expiringAgent, at: beforeAgentExpiry))
+        changedIdentity = agentRequest
+        changedIdentity.estimatedCostMicrousd += 1
+        precondition(!AgentAccessRules.canContinueApprovalAfterAuthentication(reviewed: agentRequest, latest: changedIdentity, grant: expiringAgent, at: beforeAgentExpiry))
+        var completedAgentRequest = agentRequest
+        completedAgentRequest.status = "completed"
+        precondition(!AgentAccessRules.canContinueApprovalAfterAuthentication(reviewed: agentRequest, latest: completedAgentRequest, grant: expiringAgent, at: beforeAgentExpiry))
+        precondition(!AgentAccessRules.canContinueApprovalAfterAuthentication(reviewed: agentRequest, latest: agentRequest, grant: nil, at: beforeAgentExpiry))
+        precondition(!AgentAccessRules.canReview(agentRequest, grant: GrantRecord(id: "other", appID: "app_local_agent", appName: "Local agent", provider: .gemini, model: "", maxRequests: nil, usedRequests: 0, budgetMicrousd: nil, spentMicrousd: 0, reservedMicrousd: 0, expiresAt: "2099-01-01T00:00:00Z", trust: false, alertThresholdMicrousd: nil), at: beforeAgentExpiry))
+        precondition(AgentAccessRules.pairCommand(for: expiringAgent) == "keyala-agent pair --vendor gemini")
+        var unsupportedAgent = expiringAgent
+        unsupportedAgent.provider = Provider(rawValue: "future_vendor")
+        precondition(AgentAccessRules.pairCommand(for: unsupportedAgent) == nil)
         var legacyRequest = try JSONDecoder().decode(RequestRecord.self, from: Data(#"{"id":"req_agent","grant_id":"gr_agent","app":{"id":"app_local_agent","name":"Local agent"},"vendor":"gemini","model":"test-model","status":"pending","created_at":"2026-12-10T00:00:00Z","estimated_usd":0.01}"#.utf8))
         precondition(legacyRequest.grantID == "gr_agent" && legacyRequest.appID == "app_local_agent")
         let loginID = "wl_abcdefghijklmnopqrstuv"
