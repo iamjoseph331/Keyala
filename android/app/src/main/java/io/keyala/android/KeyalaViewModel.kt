@@ -297,7 +297,7 @@ class KeyalaViewModel(application: Application) : AndroidViewModel(application) 
         if (decision in listOf("approve", "confirm", "claim") && !verify()) return@action
         currentCoroutineContext().ensureActive()
         if (!connected.value || !linkSelection.matches(selected, revision)) return@action
-        val body = if (selected.kind == "connect" && decision == "approve") buildJsonObject { put("policy", policy); keyId?.let { put("key_id", it) }; put("billing_vendor", billingVendor ?: shown.text("billing_vendor").ifBlank { shown.text("vendor") }) } else buildJsonObject {}
+        val body = if (selected.kind == "connect" && decision == "approve") shown.connectApproval(policy, billingVendor ?: shown.billingVendor(), keyId) else buildJsonObject {}
         val result = api.call("POST", "${linkPath(selected)}/$decision", body)
         if (linkSelection.matches(selected, revision)) {
             if (selected.kind == "connect" && decision == "approve" && shown.isAgent()) connectedAgentLabel.value = shown.text("client_label")

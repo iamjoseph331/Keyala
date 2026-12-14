@@ -599,19 +599,25 @@ private fun Modifier.observeReview(seconds: Int, stay: () -> Unit): Modifier =
         AgentLinkReview(vm, link, preview, revision, verify, onAddKey)
         return
     }
-    var approve by remember { mutableStateOf(false) }
+    var approve by remember(revision, preview) { mutableStateOf(false) }
     val ready by vm.connected.collectAsStateWithLifecycle()
     val busy by vm.busy.collectAsStateWithLifecycle()
     val keys = preview["keys"]?.objects().orEmpty()
-    val sponsored = preview["coupon"] is JsonObject
-    val approvalBilling = if (preview.isAgent()) preview.text("vendor") else preview.billingVendor()
-    var chooseKey by remember { mutableStateOf(false) }
-    var approvalKey by remember { mutableStateOf<String?>(null) }
+    val alternatives = preview.alternativeKeys()
+    var ownKey by remember(revision, preview) { mutableStateOf(false) }
+    val sponsored = preview["coupon"] is JsonObject && !ownKey
+    val approvalBilling = when {
+        preview.isAgent() -> preview.text("vendor")
+        ownKey -> preview.text("key_billing_vendor").ifBlank { preview.billingVendor() }
+        else -> preview.billingVendor()
+    }
+    var chooseKey by remember(revision, preview) { mutableStateOf(false) }
+    var approvalKey by remember(revision, preview) { mutableStateOf<String?>(null) }
     ReviewDialog(if (preview.isAgent()) androidx.compose.ui.res.stringResource(R.string.agent_local) else if (link.kind == "login") t(Text.WebLogin) else preview.obj("app").text("name").ifBlank { t(Text.Review) }, vm::closeLink) {
         ServerLabel(vm); Hint(t(Text.Phishing)); Field(Text.Expires, preview.text("expires_at"))
         when(link.kind) {
             "connect" -> {
-                Field(Text.Vendor, providerTitle(preview.text("vendor"))); Field(Text.Billing, providerTitle(preview.text("billing_vendor").ifBlank { preview.text("vendor") }))
+                Field(Text.Vendor, providerTitle(preview.text("vendor"))); Field(Text.Billing, providerTitle(approvalBilling))
                 if (preview.isAgent()) {
                     AgentIdentity(preview)
                     Hint(androidx.compose.ui.res.stringResource(R.string.agent_explanation))
@@ -620,6 +626,10 @@ private fun Modifier.observeReview(seconds: Int, stay: () -> Unit): Modifier =
                 } else {
                     val origin = preview.text("origin")
                     if (origin.isBlank()) Hint(t(Text.Unverified)) else Field(Text.Origin, origin)
+                }
+                if (alternatives.isNotEmpty()) {
+                    Choice(androidx.compose.ui.res.stringResource(R.string.connect_coupon), !ownKey) { ownKey = false }
+                    Choice(androidx.compose.ui.res.stringResource(R.string.connect_own_key), ownKey) { ownKey = true }
                 }
                 if (sponsored) {
                     androidx.compose.material3.Text(androidx.compose.ui.res.stringResource(R.string.coupon_phone_approval))
@@ -649,7 +659,7 @@ private fun Modifier.observeReview(seconds: Int, stay: () -> Unit): Modifier =
             }
         }
     }
-    if (chooseKey) KeyPicker(keys, approvalBilling, "", { chooseKey = false }) { id ->
+    if (chooseKey) KeyPicker(if (ownKey) alternatives else keys, approvalBilling, "", { chooseKey = false }) { id ->
         approvalKey = id
         chooseKey = false
         if (preview.isAgent()) vm.decideLink(link, revision, "approve", policy("ask", ""), verify, approvalBilling, id)

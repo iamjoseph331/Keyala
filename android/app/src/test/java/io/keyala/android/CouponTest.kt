@@ -11,6 +11,23 @@ import java.util.concurrent.TimeUnit
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class CouponTest {
+    @Test fun connectFundingIsExplicitAndBoundToPreview() {
+        val auto = wireJson.parseToJsonElement("""{"kind":"app","vendor":"openai","key_billing_vendor":"openrouter",
+          "coupon_auto_applied":true,"coupon":{"batch_id":"b"},"keys":[{"id":"k","vendor":"openrouter"},
+          {"id":"other","vendor":"openai"},{"id":"k2","vendor":"openrouter"}]}""").jsonObject
+        assertEquals(listOf("k", "k2"), auto.alternativeKeys().map { it.text("id") })
+        val ask = json("mode" to "ask")
+        val sponsored = auto.connectApproval(ask, "openai", null)
+        assertEquals("b", sponsored.text("coupon_batch_id"))
+        assertFalse("key_id" in sponsored)
+        val own = auto.connectApproval(ask, "openrouter", "k2")
+        assertEquals("k2", own.text("key_id"))
+        assertFalse("coupon_batch_id" in own)
+        val explicit = JsonObject(auto - "coupon_auto_applied")
+        assertTrue(explicit.alternativeKeys().isEmpty())
+        assertTrue(runCatching { explicit.connectApproval(ask, "openrouter", "k") }.isFailure)
+    }
+
     private val code = "KC-AbCdEf0123456789_-abcd"
     private val coupon = """{"id":"cp_one","batch_id":"b_one","app":{"id":"app_one","name":"Paperplane"},"vendor":"openai","models":["gpt-test"],"remaining_usd":0.75,"expires_at":"2027-01-01T00:00:00Z","status":"active"}"""
     private fun offer(claimed: Boolean = false) = """{"batch_id":"b_one","app":{"id":"app_one","name":"Paperplane"},"vendor":"openai","models":["gpt-test"],"per_coupon_usd":2,"validity_days":7,"claim_deadline":"2027-01-01T00:00:00Z","claimable":true,"coupon":${if (claimed) coupon else "null"}}"""

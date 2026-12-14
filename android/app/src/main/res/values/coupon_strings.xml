@@ -53,4 +53,6 @@
     <string name="coupon_step_one">Only pays requests from this app.</string>
     <string name="coupon_step_two">Every request asks you first.</string>
     <string name="coupon_step_three">Stops when used up, never switches to your personal key.</string>
+    <string name="connect_coupon">Use coupon</string>
+    <string name="connect_own_key">Use my own key</string>
 </resources>
