@@ -15,7 +15,7 @@ pub struct Model {
     pub long_out: i64,
     /// prices checked against the vendor pricing page; unverified models need KEYALA_PRICES_VERIFIED=1
     pub verified: bool,
-    /// not yet through its live release check (G1 Gemini, GX xAI): refused outside mock mode for every grant kind,
+    /// not yet through its live release check (G4 ElevenLabs): refused outside mock mode for every grant kind,
     /// whatever the operator's KEYALA_PRICES_VERIFIED says (`proxy.rs`)
     pub gated: bool,
 }
@@ -125,11 +125,12 @@ pub static MODELS: &[Model] = &[
     // 100K), so the higher rate starts at 100K here: conservative. Cached input is billed at the full rate: also
     // conservative. Reasoning models are left out: `max_output_tokens` "does not apply to tokens used for reasoning"
     // and grok-4.7's reasoning cannot be turned off, so no ceiling exists and its cost cannot be estimated.
-    // `gated` until gate GX (docs/vendors-plan.md §2) confirms the model on Responses with a real key.
+    // Gate GX passed 2026-12-14: one real call with store:false and max_output_tokens 16 came back `completed`,
+    // store false, 1 output token, 0 reasoning tokens and a reported `cost_in_usd_ticks` (US$0.000107) below the
+    // token computation (US$0.000242). xAI adds a hidden prompt: a 9-token message was billed 191 input tokens.
     Model {
         long_in: 2_500_000,
         long_out: 5_000_000,
-        gated: true,
         ..m("xai", "grok-4.20-0309-non-reasoning", 1_250_000, 2_500_000)
     },
     // ElevenLabs text-to-speech, priced per input character: `in_price` is micro-USD per million characters and
@@ -591,9 +592,11 @@ const RESPONSES_KEYS: &[&str] = &[
     "store",
 ];
 
+const XAI_HIDDEN_PROMPT: i64 = 256;
+
 /// xAI Responses API: an explicit allowlist (text in, text out; no tools, search, reasoning options, stored
 /// conversations or priority tier), `store:false` always (xAI keeps responses 30 days by default), the output cap
-/// injected when missing. Same reservation ceiling as `validate`: request JSON bytes + 16 per message + 64.
+/// injected when missing. Reservation ceiling: request JSON bytes + 16 per message + 64 + XAI_HIDDEN_PROMPT.
 pub fn validate_responses(body: &mut Value, allow_unpriced: bool) -> Result<Checked, ApiError> {
     let obj = body
         .as_object_mut()
@@ -686,7 +689,8 @@ pub fn validate_responses(body: &mut Value, allow_unpriced: bool) -> Result<Chec
     let json_bytes = serde_json::to_string(&*body)
         .map(|s| s.len())
         .unwrap_or(usize::MAX / 4) as i64; // exactly what is forwarded
-    let in_tokens = json_bytes + 16 * n_msgs + 64;
+                                           // + XAI_HIDDEN_PROMPT: xAI bills ~180 input tokens it adds itself (GX: 9-token message -> 191)
+    let in_tokens = json_bytes + 16 * n_msgs + 64 + XAI_HIDDEN_PROMPT;
     let (ip, op) = model.rates(in_tokens);
     Ok(Checked {
         model,
@@ -773,6 +777,13 @@ mod tests {
             assert!(validate_responses(&mut bad.clone(), true).is_err(), "{bad}");
         }
         let model = lookup("xai", m).unwrap();
+        assert!(!model.gated);
+        // GX: "ok" was billed 191 input tokens; the ceiling must cover it even at max_output_tokens 1
+        let tiny = validate_responses(
+            &mut serde_json::json!({"model": m, "input": "ok", "max_output_tokens": 1}),
+            true,
+        );
+        assert!(tiny.unwrap().in_tokens >= 191);
         let resp = serde_json::json!({"usage": {"input_tokens": 1_000_000, "output_tokens": 500_000,
             "output_tokens_details": {"reasoning_tokens": 500_000}}});
         // long-prompt rates (1M input >= 100K): $2.50 in + 1M output tokens x $5.00
