@@ -35,23 +35,34 @@ internal fun PageTitle(title: String, actions: @Composable RowScope.() -> Unit) 
 }
 
 @Composable
-internal fun WelcomeSteps() {
-    Image(painterResource(R.drawable.brand_mark), null, Modifier.size(80.dp).clip(RoundedCornerShape(20.dp)))
-    Text("Keyala", color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
-    Text(stringResource(R.string.hero_title), fontFamily = FontFamily.Serif, fontSize = 37.sp,
-        lineHeight = 45.sp, fontWeight = FontWeight.SemiBold)
-    Text(stringResource(R.string.hero_body), color = MaterialTheme.colorScheme.onSurfaceVariant)
-    Receipt {
-        listOf(R.string.step_key, R.string.step_scan, R.string.step_review).forEachIndexed { index, id ->
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                Surface(shape = RoundedCornerShape(50), color = MaterialTheme.colorScheme.secondaryContainer) {
-                    Box(Modifier.sizeIn(minWidth = 30.dp, minHeight = 30.dp), contentAlignment = Alignment.Center) {
-                        Text((index + 1).toString(), color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
-                    }
-                }
-                Text(stringResource(id), style = MaterialTheme.typography.bodyMedium)
-            }
-        }
+internal fun WelcomeHero(options: () -> Unit) {
+    val colors = MaterialTheme.colorScheme
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Text("Keyala", Modifier.weight(1f), fontFamily = FontFamily.Serif, fontSize = 27.sp, fontWeight = FontWeight.Bold)
+        AppearanceRow(compact = true)
+        IconButton(onClick = options) { HomeIcon(R.drawable.ic_settings, stringResource(R.string.more_options)) }
+    }
+    val sky = if (isSystemInDarkTheme()) LocalAccent.current.deep else colors.secondaryContainer
+    Image(painterResource(R.drawable.welcome_scene), null,
+        Modifier.fillMaxWidth().aspectRatio(360f / 206f).clip(RoundedCornerShape(32.dp))
+            .background(androidx.compose.ui.graphics.Brush.verticalGradient(listOf(sky, colors.primary.copy(alpha = 0.42f)))),
+        contentScale = androidx.compose.ui.layout.ContentScale.FillWidth)
+    Column(Modifier.fillMaxWidth().padding(vertical = 8.dp), horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Text(stringResource(R.string.hero_title), fontFamily = FontFamily.Serif, fontSize = 29.sp,
+            lineHeight = 36.sp, fontWeight = FontWeight.Bold, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+        Text(stringResource(R.string.hero_body), color = colors.onSurfaceVariant,
+            textAlign = androidx.compose.ui.text.style.TextAlign.Center, style = MaterialTheme.typography.bodyLarge)
+    }
+}
+
+@Composable
+internal fun SignInAction(label: Text, icon: Int, enabled: Boolean, click: () -> Unit) {
+    Button(onClick = click, enabled = enabled, shape = RoundedCornerShape(18.dp),
+        modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)) {
+        HomeIcon(icon)
+        Spacer(Modifier.width(12.dp))
+        Text(t(label), style = MaterialTheme.typography.titleMedium)
     }
 }
 

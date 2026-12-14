@@ -38,6 +38,7 @@ object PushTokens {
 class KeyalaApplication : Application() {
     override fun onCreate() {
         super.onCreate()
+        io.keyala.android.restoreAppearance(this)
         clearOrphanedStatementDownloads(this)
         getSystemService(NotificationManager::class.java).createNotificationChannel(
             NotificationChannel("keyala_requests", getString(R.string.notifications), NotificationManager.IMPORTANCE_HIGH))

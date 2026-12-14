@@ -1,10 +1,7 @@
 <resources>
     <string name="camera_unavailable">カメラを開けません。設定でカメラの使用を許可するか、コードを入力してください。</string>
-    <string name="hero_title">あなたのキーを、\nあなたの許可で。</string>
-    <string name="hero_body">許可する前に、アプリが送信する内容と概算料金を確認できます。</string>
-    <string name="step_key">プロバイダーの API キーを登録</string>
-    <string name="step_scan">アプリの QR コードをスキャン</string>
-    <string name="step_review">リクエストを確認して許可</string>
+    <string name="hero_title">許可したときだけ、キーを使う。</string>
+    <string name="hero_body">送信内容と概算料金を確認してから許可。API キーはアプリに渡りません。</string>
     <string name="first_key">最初のプロバイダーを追加</string>
     <string name="first_hint">キーを登録すると、利用を許可するアプリを選べます。</string>
     <string name="first_app">最初のアプリを連携</string>

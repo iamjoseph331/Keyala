@@ -1,10 +1,7 @@
 <resources>
     <string name="camera_unavailable">Camera unavailable. Allow camera access in Settings or enter the code below.</string>
-    <string name="hero_title">Your keys.\nYour permission.</string>
-    <string name="hero_body">Review what each app sends and how much it may cost before you approve.</string>
-    <string name="step_key">Add a provider key once</string>
-    <string name="step_scan">Scan the QR code in an app</string>
-    <string name="step_review">Review and approve requests</string>
+    <string name="hero_title">Your keys, your call.</string>
+    <string name="hero_body">See the prompt and estimated cost before you approve. Your API key stays private.</string>
     <string name="first_key">Add your first provider</string>
     <string name="first_hint">Add a key, then choose which apps can use it.</string>
     <string name="first_app">Connect your first app</string>

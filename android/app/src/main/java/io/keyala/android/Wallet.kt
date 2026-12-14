@@ -143,7 +143,7 @@ internal data class WalletScope(val type: String, val id: String? = null, val ve
         }
         else -> {
             val stats = usageSummary?.obj("totals")
-            Surface(Modifier.fillMaxWidth(), color = Color(0xFF21573B), contentColor = Color.White,
+            Surface(Modifier.fillMaxWidth(), color = LocalAccent.current.deep, contentColor = Color.White,
                 shape = RoundedCornerShape(20.dp)) {
                 Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(t(if (metric == WalletMetric.Money) Text.KnownCost else Text.TotalTokens),

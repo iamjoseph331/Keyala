@@ -2,18 +2,18 @@ package io.keyala.android
 
 import android.Manifest
 import android.content.Intent
-import android.net.Uri
+import androidx.core.net.toUri
 import android.os.Build
 import android.os.Bundle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.browser.customtabs.CustomTabsIntent
-import androidx.fragment.app.FragmentActivity
+import androidx.appcompat.app.AppCompatActivity
 import androidx.lifecycle.ViewModelProvider
 import io.keyala.android.platform.Identity
 
-class MainActivity : FragmentActivity() {
+class MainActivity : AppCompatActivity() {
     private lateinit var model: KeyalaViewModel
     private val permission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { model.setNotifications(true) }
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -22,11 +22,13 @@ class MainActivity : FragmentActivity() {
         model = ViewModelProvider(this)[KeyalaViewModel::class.java]
         val identity = Identity(this)
         setContent {
-            KeyalaApp(model, identity,
-                open = { url -> CustomTabsIntent.Builder().build().launchUrl(this, Uri.parse(url)) },
-                notifications = { if (Build.VERSION.SDK_INT >= 33) permission.launch(Manifest.permission.POST_NOTIFICATIONS) else model.setNotifications(true) })
+            DisplayPreferences {
+                KeyalaApp(model, identity,
+                    open = { url -> CustomTabsIntent.Builder().build().launchUrl(this, url.toUri()) },
+                    notifications = { if (Build.VERSION.SDK_INT >= 33) permission.launch(Manifest.permission.POST_NOTIFICATIONS) else model.setNotifications(true) })
+            }
         }
-        handle(intent)
+        if (savedInstanceState == null) handle(intent)
     }
     override fun onNewIntent(intent: Intent) { super.onNewIntent(intent); setIntent(intent); handle(intent) }
     private fun handle(intent: Intent) {

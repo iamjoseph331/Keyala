@@ -5,6 +5,20 @@ Java 17, Gradle 8.11.1. Four tabs provide requests/history, connected apps, keys
 and account/security settings. The app talks to the existing public contract in
 `docs/PLAN.md`. Google accounts remain separate from Apple accounts with the same email.
 
+## Language, appearance and sign-in
+
+Open the palette on the welcome screen or Language and appearance in Settings.
+Choose the system language, English, Traditional Chinese or Japanese. System,
+light and dark appearances work with eucalyptus, ocean and plum accents.
+Android 13 and later share the app language with Android Settings.
+
+Passkey setup requires an HTTPS server advertising a matching RP ID. Before
+registration or passkey sign-in the app checks for an Android association.
+Credential Manager and server verification remain authoritative. The operator
+account uses its Keyala sign-in password for fresh account verification.
+Device unlock stays in the system prompt. An HTTP development server can still
+use device authentication for sensitive actions without registering passkeys.
+
 ## Keys usage display
 
 Keys starts in Money mode. Choose Usage to show Keyala's reported input and

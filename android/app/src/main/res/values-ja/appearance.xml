@@ -1,0 +1,20 @@
+<resources>
+    <string name="display_options">言語と外観</string>
+    <string name="app_language">言語</string>
+    <string name="app_theme">外観</string>
+    <string name="follow_device">システム</string>
+    <string name="mode_light">ライト</string>
+    <string name="mode_dark">ダーク</string>
+    <string name="app_accent">テーマカラー</string>
+    <string name="leaf_color">ユーカリ</string>
+    <string name="ocean_color">オーシャン</string>
+    <string name="plum_color">プラム</string>
+    <string name="no_passkeys_here">このサーバーではパスキーを使えません。端末の画面ロックで操作を確認することはできます。</string>
+    <string name="login_password">Keyala のログインパスワード</string>
+    <string name="proof_password">Keyala にログインしたときのパスワードを入力してください。画面ロックのパターンは Android の認証画面でのみ使用します。</string>
+    <string name="passkey_steps">Keyala アカウントを確認してから、Android の案内に従ってパスキーを保存します。</string>
+    <string name="device_hint">重要な操作を指紋、顔認証、または画面ロックで確認します。</string>
+    <string name="no_account_proof">この端末ではアカウントを確認できません。認証できる端末をご利用ください。</string>
+    <string name="google_independent">Google と Apple では別々の Keyala アカウントが作成されます。</string>
+    <string name="passkey_association">このサーバーでは Android アプリとの関連付けが未設定です。画面ロックは変更せず、別の方法でログインしてください。</string>
+</resources>
