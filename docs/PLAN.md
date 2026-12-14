@@ -529,7 +529,7 @@ Design: `docs/vendors-plan.md` §2.
   400 `unsupported_option`, notably `tools` (web/X search are billed per call), `search_parameters`, `service_tier`
   (priority is 2x), `reasoning`, `previous_response_id`, `include`, `text`, `stream`, `max_tokens`, `messages`.
 - The answer is xAI's Response object as is (`output[]` items, `output[].content[].text` with type `output_text`,
-  `status` `completed` or `incomplete`). Before approval the estimate is the token ceiling times the model's rates.
+  `status` `completed` or `incomplete`). Before approval the estimate is the token ceiling (request JSON bytes + 16 per message + 64 + 256) times the model's rates.
   After the call, `actual_micro` is the cost xAI reports (`usage.cost_in_usd_ticks`, 1e10 ticks per US$, rounded up
   to the micro-USD); only when it is missing is it `usage.input_tokens` + (`usage.output_tokens` +
   `usage.output_tokens_details.reasoning_tokens`) at the model's rates. Stored `output_tokens` is the reported value.
@@ -538,8 +538,9 @@ Design: `docs/vendors-plan.md` §2.
   from 100K (its one threshold) and bills cached input at the full rate: both overestimate. Reasoning models
   (`grok-4.7`) are 400 `model_not_allowed`: xAI's `max_output_tokens` does not cap reasoning tokens, so their cost
   cannot be bounded.
-- The model is **gated** until gate GX confirms it on the Responses API with a real key: until then
-  400 `model_not_allowed`, except in mock mode.
+- Gate GX passed 2026-12-14 (one real call: `completed`, `store:false` echoed, 0 reasoning tokens, reported cost
+  below the token computation), so the model is open to app and agent grants. xAI adds a hidden prompt (a 9-token
+  message was billed 191 input tokens), so the input ceiling adds 256 tokens.
 - Never OpenRouter-routed; coupons refuse `xai`.
 
 ### Route OpenAI / Anthropic apps through OpenRouter (optional, per account)
