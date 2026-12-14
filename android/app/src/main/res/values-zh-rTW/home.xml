@@ -1,0 +1,22 @@
+<resources>
+    <string name="camera_unavailable">無法開啟相機。請到系統設定允許相機權限，或直接輸入代碼。</string>
+    <string name="hero_title">你的金鑰，\n由你決定。</string>
+    <string name="hero_body">每次允許前，先看清楚應用程式要傳送的內容和預估費用。</string>
+    <string name="step_key">新增供應商的 API 金鑰</string>
+    <string name="step_scan">掃描應用程式的 QR 碼</string>
+    <string name="step_review">審閱並決定是否允許請求</string>
+    <string name="first_key">新增第一個供應商</string>
+    <string name="first_hint">加入金鑰後，你可以指定哪些應用程式能使用它。</string>
+    <string name="first_app">連結第一個應用程式</string>
+    <string name="first_app_hint">掃描連線 QR 碼或輸入代碼，確認應用程式與權限後再連線。</string>
+    <string name="caught_up">沒有待審核的請求</string>
+    <string name="caught_hint">需要你允許的請求會顯示在這裡。</string>
+    <string name="no_history">還沒有活動紀錄</string>
+    <string name="history_hint">你可以在這裡查看過去的請求與回覆。</string>
+    <string name="no_reports">建立用量明細後，就能在這裡查看與下載。</string>
+    <string name="inbox_title">收件匣</string>
+    <string name="access_settings">安全性與通知</string>
+    <string name="more_options">更多選項</string>
+    <string name="provider_section">供應商</string>
+    <string name="manual_short">輸入代碼</string>
+</resources>

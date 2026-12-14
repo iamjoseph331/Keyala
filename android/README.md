@@ -125,8 +125,10 @@ has an explicit notice. Stop-all cannot recall requests already sent to provider
 
 English, Traditional Chinese and Japanese resources follow the system language.
 The layout supports dark mode, scrolling, system font scaling and labeled controls.
-QR uses the Google code scanner UI; there is no custom camera or camera permission.
-On devices without supported Google Play Services use a code or incoming link.
+The QR scanner uses bundled ZXing and requests camera access when opened.
+It decodes frames on-device and releases the camera when paused or closed.
+Camera hardware is optional. Enter a code manually if permission is denied.
+Scanned links use the same origin and review checks as incoming links.
 
 ## Beta scope and acceptance
 

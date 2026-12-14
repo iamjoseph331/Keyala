@@ -50,7 +50,7 @@ internal fun parseStatementPeriod(from: String, through: String): WalletPeriod? 
 
 internal fun JsonObject.decimal(key: String): BigDecimal? = text(key).toBigDecimalOrNull()
 
-private fun JsonObject.tokens(field: String): BigDecimal? =
+internal fun JsonObject.tokens(field: String): BigDecimal? =
     text(field).toLongOrNull()?.takeIf { it >= 0L }?.toBigDecimal()
 
 private val maxTokenTotal = Long.MAX_VALUE.toBigDecimal()

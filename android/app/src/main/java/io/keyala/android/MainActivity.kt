@@ -11,7 +11,6 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.browser.customtabs.CustomTabsIntent
 import androidx.fragment.app.FragmentActivity
 import androidx.lifecycle.ViewModelProvider
-import com.google.mlkit.vision.codescanner.GmsBarcodeScanning
 import io.keyala.android.platform.Identity
 
 class MainActivity : FragmentActivity() {
@@ -24,7 +23,6 @@ class MainActivity : FragmentActivity() {
         val identity = Identity(this)
         setContent {
             KeyalaApp(model, identity,
-                scan = { GmsBarcodeScanning.getClient(this).startScan().addOnSuccessListener { it.rawValue?.let(model::receive) }.addOnFailureListener { model.error.value = "error_generic" } },
                 open = { url -> CustomTabsIntent.Builder().build().launchUrl(this, Uri.parse(url)) },
                 notifications = { if (Build.VERSION.SDK_INT >= 33) permission.launch(Manifest.permission.POST_NOTIFICATIONS) else model.setNotifications(true) })
         }

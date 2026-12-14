@@ -33,7 +33,7 @@ import io.keyala.android.platform.Identity
 import kotlinx.serialization.json.*
 import androidx.compose.ui.semantics.contentDescription
 
-@Composable fun KeyalaApp(vm: KeyalaViewModel, identity: Identity, scan: () -> Unit, open: (String) -> Unit, notifications: () -> Unit) {
+@Composable fun KeyalaApp(vm: KeyalaViewModel, identity: Identity, open: (String) -> Unit, notifications: () -> Unit) {
     val dark = isSystemInDarkTheme()
     val colors = if (dark) darkColorScheme(
         primary = AgentColors.tealDark, onPrimary = AgentColors.buttonTextDark,
@@ -49,10 +49,16 @@ import androidx.compose.ui.semantics.contentDescription
         secondaryContainer = Color(0xFFE2EEE4), onSecondaryContainer = AgentColors.creamLight,
         surface = AgentColors.panelLight, onSurface = AgentColors.creamLight,
         background = AgentColors.navyLight, onBackground = AgentColors.creamLight,
-        surfaceVariant = AgentColors.codeLight, onSurfaceVariant = AgentColors.mutedLight,
+        surfaceVariant = AgentColors.codeLight, onSurfaceVariant = Color(0xFF655F57),
         outlineVariant = AgentColors.lineLight, error = AgentColors.warningLight,
     )
-    MaterialTheme(colorScheme = colors) {
+    MaterialTheme(colorScheme = colors.copy(
+        surfaceContainer = colors.surface, surfaceContainerLow = colors.surface,
+        surfaceContainerHigh = colors.surface, surfaceContainerHighest = colors.surface,
+        surfaceContainerLowest = colors.surface, surfaceTint = Color.Transparent,
+        primaryContainer = colors.primary, onPrimaryContainer = colors.onPrimary,
+        outline = colors.onSurfaceVariant,
+    )) {
         val session by vm.session.collectAsStateWithLifecycle()
         val server by vm.server.collectAsStateWithLifecycle()
         val origin by vm.server.collectAsStateWithLifecycle()
@@ -91,6 +97,10 @@ import androidx.compose.ui.semantics.contentDescription
         }
         var serverDialog by remember { mutableStateOf(false) }
         var codeDialog by remember { mutableStateOf(false) }
+        var scanning by remember { mutableStateOf(false) }
+        val scan: () -> Unit = { scanning = true }
+        val titles = listOf(stringResource(R.string.inbox_title), t(Text.Apps), t(Text.Keys), t(Text.Settings))
+        val icons = listOf(R.drawable.ic_inbox, R.drawable.ic_apps, R.drawable.ic_key, R.drawable.ic_settings)
         var agentConnectDialog by remember { mutableStateOf(false) }
         var agentConnectCode by remember { mutableStateOf("") }
         var deferLinkForKey by remember { mutableStateOf(false) }
@@ -117,23 +127,32 @@ import androidx.compose.ui.semantics.contentDescription
         val verify: suspend () -> Boolean = { !vm.vault.requireDeviceAuth || identity.verifyDevice() }
         Scaffold(
             snackbarHost = { SnackbarHost(snackbarState) },
-            floatingActionButton = {
-                if (session != null && tab == 1) Box {
-                    FloatingActionButton(onClick = { menu = true }, modifier = Modifier.semantics { contentDescription = connectContentDescription }) {
-                        androidx.compose.material3.Text("+", fontSize = 28.sp)
+            topBar = {
+                if (session != null) PageTitle(titles[tab]) {
+                    IconButton(onClick = vm::refreshFromToolbar) { HomeIcon(R.drawable.ic_refresh, t(Text.Refresh)) }
+                    if (tab == 1) Box {
+                        FilledIconButton(onClick = { menu = true }) { HomeIcon(R.drawable.ic_plus, connectContentDescription) }
+                        DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                            DropdownMenuItem(text = { Text(t(Text.Scan)) }, onClick = { menu = false; scan() })
+                            DropdownMenuItem(text = { Text(stringResource(R.string.pair_manual)) }, onClick = {
+                                menu = false
+                                agentConnectCode = "KY-"
+                                agentConnectDialog = true
+                            })
+                        }
                     }
-                    DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
-                        DropdownMenuItem(text = { androidx.compose.material3.Text(t(Text.Scan)) }, onClick = { menu = false; scan() })
-                        DropdownMenuItem(text = { androidx.compose.material3.Text(stringResource(R.string.pair_manual)) }, onClick = {
-                            menu = false
-                            agentConnectCode = "KY-"
-                            agentConnectDialog = true
-                        })
+                } else Spacer(Modifier.statusBarsPadding())
+            },
+            bottomBar = {
+                if (session != null) NavigationBar(containerColor = colors.surface, tonalElevation = 0.dp) {
+                    titles.forEachIndexed { index, label ->
+                        NavigationBarItem(selected = tab == index, onClick = { tab = index },
+                            colors = NavigationBarItemDefaults.colors(selectedIconColor = colors.primary, selectedTextColor = colors.primary),
+                            icon = { BadgedBox(badge = { if (index == 0) UnreadBadge(unread) }) { HomeIcon(icons[index]) } },
+                            label = { Text(label) })
                     }
                 }
             },
-            topBar = { TopAppBar(title = { Column { androidx.compose.material3.Text("Keyala", fontFamily = FontFamily.Serif, fontSize = 28.sp); androidx.compose.material3.Text(if (session == null) t(Text.Welcome) else t(listOf(Text.Requests, Text.Apps, Text.Keys, Text.Settings)[tab]), style = MaterialTheme.typography.labelMedium) } }, actions = { TextButton(onClick = { serverDialog = true }) { androidx.compose.material3.Text(t(Text.Server)) }; if (session != null) TextButton(onClick = vm::refreshFromToolbar) { androidx.compose.material3.Text(t(Text.Refresh)) } }) },
-            bottomBar = { if (session != null) NavigationBar { listOf(Text.Requests, Text.Apps, Text.Keys, Text.Settings).forEachIndexed { index, label -> NavigationBarItem(selected = tab == index, onClick = { tab = index }, icon = { BadgedBox(badge = { if (index == 0) UnreadBadge(unread) }) { androidx.compose.material3.Text(listOf("≡", "□", "⌘", "⚙")[index]) } }, label = { androidx.compose.material3.Text(t(label)) }) } } }
         ) { padding ->
             Column(Modifier.padding(padding).fillMaxSize()) {
                 if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
@@ -151,20 +170,37 @@ import androidx.compose.ui.semantics.contentDescription
                         },
                     )
                 }.verticalScroll(scroll).padding(20.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-                    if (session == null || tab != 3) Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) { OutlinedButton(onClick = scan) { androidx.compose.material3.Text(t(Text.Scan)) }; OutlinedButton(onClick = { codeDialog = true }) { androidx.compose.material3.Text(t(Text.EnterCode)) } }
                     if (session == null) {
                         val methods by vm.methods.collectAsStateWithLifecycle()
-                        Headline(t(Text.Tagline)); Hint(t(Text.KeyPrivacy)); Hint(t(Text.ServerHint)); ServerLabel(vm)
+                        WelcomeSteps()
                         if (link != null || couponState.code != null || pendingAgentConnect != null) Hint(t(Text.LoginPending))
-                        if (methods.flag("google")) Action(Text.Google, !busy && BuildConfig.GOOGLE_WEB_CLIENT_ID.isNotBlank()) { vm.signIn("google") { json("id_token" to identity.google()) } }
-                        if (methods.flag("passkeys")) Action(Text.Passkey, !busy) { vm.signIn("passkey") { api -> identity.passkey(api.call("POST", "/v1/auth/passkey/options").jsonObject) } }
-                        ReportButton(vm)
+                        if (methods.flag("google") && BuildConfig.GOOGLE_WEB_CLIENT_ID.isNotBlank()) {
+                            Action(Text.Google, !busy) { vm.signIn("google") { json("id_token" to identity.google()) } }
+                        }
+                        if (methods.flag("passkeys")) Action(Text.Passkey, !busy) {
+                            vm.signIn("passkey") { api -> identity.passkey(api.call("POST", "/v1/auth/passkey/options").jsonObject) }
+                        }
+                        val showOperator = BuildConfig.DEBUG || (!methods.flag("passkeys") &&
+                            (!methods.flag("google") || BuildConfig.GOOGLE_WEB_CLIENT_ID.isBlank()))
+                        if (showOperator) {
+                            OutlinedButton(onClick = { passwordLogin = true }, modifier = Modifier.fillMaxWidth()) { Text(t(Text.OperatorLogin)) }
+                        }
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            TextButton(onClick = scan) { HomeIcon(R.drawable.ic_scan); Spacer(Modifier.width(8.dp)); Text(t(Text.Scan)) }
+                            TextButton(onClick = { codeDialog = true }) { Text(stringResource(R.string.manual_short)) }
+                        }
+                        HorizontalDivider()
+                        Hint(t(Text.KeyPrivacy))
+                        TextButton(onClick = { serverDialog = true }) { Text(t(Text.Server) + "  " + server) }
+                        var more by remember { mutableStateOf(false) }
+                        TextButton(onClick = { more = !more }) { Text(stringResource(R.string.more_options)) }
+                        if (more) {
+                            if (!showOperator) TextButton(onClick = { passwordLogin = true }) { Text(t(Text.OperatorLogin)) }
+                            ReportButton(vm)
+                            Headline(stringResource(R.string.about_title))
+                            Hint(stringResource(R.string.about_project))
+                        }
                         PrivacyDetails()
-    Receipt {
-        Headline(stringResource(R.string.about_title))
-        Hint(stringResource(R.string.about_project))
-    }
-                        TextButton(onClick = { passwordLogin = true }) { androidx.compose.material3.Text(t(Text.OperatorLogin)) }
                     } else {
                         if (link != null && preview == null) {
                             if (link?.kind == "connect") {
@@ -182,15 +218,16 @@ import androidx.compose.ui.semantics.contentDescription
                             }
                         }
                         when (tab) {
-                            0 -> RequestList(vm, past, unread) { past = it; vm.recentActivity.value = null }
-                            1 -> GrantList(vm, verify)
+                            0 -> RequestList(vm, past, unread, scan, { tab = 2 }) { past = it; vm.recentActivity.value = null }
+                            1 -> GrantList(vm, verify, scan, { codeDialog = true })
                             2 -> WalletScreen(vm, verify, open, scan) { nested = it }
-                            3 -> Settings(vm, identity, verify, notifications) { nested = it }
+                            3 -> Settings(vm, identity, verify, notifications, { serverDialog = true }) { nested = it }
                         }
                     }
                 }
             }
         }
+        ScannerHost(scanning, { scanning = false }, { scanning = false; codeDialog = true }, vm::receive)
         if (couponState.visible) CouponScreens(vm.coupons)
         if (serverDialog) InputDialog(Text.Server, Text.Server, server, Text.ServerHint, onDismiss = { serverDialog = false }) { vm.changeServer(it); serverDialog = false }
         if (codeDialog) InputDialog(Text.EnterCode, Text.EnterCode, "", null, onDismiss = { codeDialog = false }) {
@@ -258,31 +295,38 @@ import androidx.compose.ui.semantics.contentDescription
 @Composable private fun ServerLabel(vm: KeyalaViewModel) { val server by vm.server.collectAsStateWithLifecycle(); androidx.compose.material3.Text(server, style = MaterialTheme.typography.labelMedium) }
 @Composable internal fun Headline(text: String) { androidx.compose.material3.Text(text, fontFamily = FontFamily.Serif, style = MaterialTheme.typography.headlineSmall) }
 @Composable internal fun Hint(text: String) { androidx.compose.material3.Text(text, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant) }
-@Composable internal fun Action(label: Text, enabled: Boolean = true, action: () -> Unit) { Button(onClick = action, enabled = enabled, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(12.dp)) { androidx.compose.material3.Text(t(label)) } }
-@Composable internal fun Receipt(content: @Composable ColumnScope.() -> Unit) { Card(Modifier.fillMaxWidth(), shape = RoundedCornerShape(16.dp)) { Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp), content = content) } }
+@Composable internal fun Action(label: Text, enabled: Boolean = true, action: () -> Unit) { Button(onClick = action, enabled = enabled, modifier = Modifier.fillMaxWidth().heightIn(min = 50.dp), shape = RoundedCornerShape(14.dp)) { androidx.compose.material3.Text(t(label)) } }
+@Composable internal fun Receipt(content: @Composable ColumnScope.() -> Unit) {
+    Surface(Modifier.fillMaxWidth(), shape = RoundedCornerShape(18.dp),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)) {
+        Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp), content = content)
+    }
+}
 @Composable internal fun Field(label: Text, value: String) { androidx.compose.material3.Text("${t(label)}: $value", style = MaterialTheme.typography.bodyMedium) }
-@Composable private fun Empty(items: List<JsonObject>) { if (items.isEmpty()) Hint(t(Text.Empty)) }
 @Composable private fun UnreadBadge(count: Int) {
     unreadLabel(count)?.let { label ->
         Badge(containerColor = Color(0xFFBE2132), contentColor = Color.White) { androidx.compose.material3.Text(label) }
     }
 }
 
-@Composable private fun RequestList(vm: KeyalaViewModel, past: Boolean, unread: Int, select: (Boolean) -> Unit) {
+@Composable private fun RequestList(vm: KeyalaViewModel, past: Boolean, unread: Int, scan: () -> Unit, keysTab: () -> Unit, select: (Boolean) -> Unit) {
     val pending by vm.requests.collectAsStateWithLifecycle(); val history by vm.history.collectAsStateWithLifecycle()
     val connected by vm.connected.collectAsStateWithLifecycle()
     val recent by vm.recentActivity.collectAsStateWithLifecycle()
-    Row {
-        TextButton(onClick = { select(false) }) {
-            androidx.compose.material3.Text(t(Text.Pending), fontWeight = if (!past) FontWeight.Bold else FontWeight.Normal)
-            if (unread > 0) { Spacer(Modifier.width(6.dp)); UnreadBadge(unread) }
-        }
-        TextButton(onClick = { select(true) }) {
-            androidx.compose.material3.Text(t(Text.History), fontWeight = if (past) FontWeight.Bold else FontWeight.Normal)
-        }
-    }
+    val keys by vm.keys.collectAsStateWithLifecycle()
+    val grants by vm.grants.collectAsStateWithLifecycle()
+    val badge = unreadLabel(unread)?.let { "  $it" }.orEmpty()
+    Segments(t(Text.Pending) + badge, t(Text.History), past, select)
+    if (!past) ScanAction(scan)
     val list = if (past) history.filterNot { it.text("status") == "pending" }.sortedByDescending { it.text("id") == recent } else pending
-    Empty(list)
+    if (list.isEmpty()) when {
+        past -> Guide(R.drawable.ic_history, R.string.no_history, R.string.history_hint)
+        keys.isEmpty() -> Guide(R.drawable.ic_key, R.string.first_key, R.string.first_hint) {
+            OutlinedButton(onClick = keysTab) { Text(t(Text.AddKey)) }
+        }
+        grants.none { it.text("revoked_at").isBlank() } -> Guide(R.drawable.ic_apps, R.string.first_app, R.string.first_app_hint)
+        else -> Guide(R.drawable.ic_inbox, R.string.caught_up, R.string.caught_hint)
+    }
     list.forEach { item ->
         if (item.isAgentRequest()) AgentRequestRow(item) { vm.showRequest(item.text("id")) }
         else Receipt {
@@ -294,15 +338,20 @@ import androidx.compose.ui.semantics.contentDescription
     if (past && history.isNotEmpty()) Action(Text.More) { vm.moreHistory() }
     if (!connected) Hint(t(Text.Offline))
 }
-@Composable private fun GrantList(vm: KeyalaViewModel, verify: suspend () -> Boolean) {
+@Composable private fun GrantList(vm: KeyalaViewModel, verify: suspend () -> Boolean, scan: () -> Unit, manual: () -> Unit) {
     val grants by vm.grants.collectAsStateWithLifecycle()
     val keys by vm.keys.collectAsStateWithLifecycle()
     var rebind by remember { mutableStateOf<JsonObject?>(null) }
     var edit by remember { mutableStateOf<JsonObject?>(null) }; var revoke by remember { mutableStateOf<JsonObject?>(null) }
     val agents = grants.filter { it.isAgent() && it.text("revoked_at").isBlank() }
     val apps = grants.filterNot { it.isAgent() }.filter { it.text("revoked_at").isBlank() }
-    TextButton(onClick = vm.coupons::openList) { androidx.compose.material3.Text(androidx.compose.ui.res.stringResource(R.string.coupon_title)) }
-    Headline(t(Text.ConnectedApps)); Empty(agents + apps)
+    Destination(stringResource(R.string.coupon_title), R.drawable.ic_ticket, vm.coupons::openList)
+    if (agents.isEmpty() && apps.isEmpty()) {
+        Guide(R.drawable.ic_apps, R.string.first_app, R.string.first_app_hint) {
+            ScanAction(scan)
+            TextButton(onClick = manual) { Text(t(Text.EnterCode)) }
+        }
+    } else Headline(t(Text.ConnectedApps))
     AgentGrantManager(vm, agents, verify)
     apps.forEach { grant -> Receipt {
         androidx.compose.material3.Text(grant.obj("app").text("name"), style = MaterialTheme.typography.titleMedium)
@@ -339,24 +388,30 @@ import androidx.compose.ui.semantics.contentDescription
     }) { androidx.compose.material3.Text(stringResource(R.string.enable_settings)) }
 }
 
-@Composable private fun Settings(vm: KeyalaViewModel, identity: Identity, verify: suspend () -> Boolean, notifications: () -> Unit, onNested: (Boolean) -> Unit) {
+@Composable private fun Settings(vm: KeyalaViewModel, identity: Identity, verify: suspend () -> Boolean, notifications: () -> Unit, serverSettings: () -> Unit, onNested: (Boolean) -> Unit) {
     var providerConnections by remember { mutableStateOf(false) }
     DisposableEffect(providerConnections) { onNested(providerConnections); onDispose { onNested(false) } }
     if (providerConnections) {
         ProviderConnections(vm, verify) { providerConnections = false }
         return
     }
-    ReportButton(vm)
-    Action(Text.ProviderConnections) { providerConnections = true }
     val session by vm.session.collectAsStateWithLifecycle(); val me by vm.me.collectAsStateWithLifecycle(); val preferences by vm.preferences.collectAsStateWithLifecycle(); val passkeys by vm.passkeys.collectAsStateWithLifecycle()
     var deviceAuth by remember { mutableStateOf(vm.vault.requireDeviceAuth) }
     var confirm by remember { mutableStateOf<Text?>(null) }; var fresh by remember { mutableStateOf<String?>(null) }; var password by remember { mutableStateOf(false) }; var removePasskey by remember { mutableStateOf<String?>(null) }
-    Receipt { Headline(t(Text.Account)); androidx.compose.material3.Text(session?.user?.email.orEmpty()); ServerLabel(vm) }
+    Receipt {
+        Headline(t(Text.Account))
+        Text(session?.user?.email.orEmpty())
+        HorizontalDivider()
+        TextButton(onClick = serverSettings) { Text(t(Text.Server) + "  " + vm.server.collectAsStateWithLifecycle().value) }
+    }
+    Destination(t(Text.ProviderConnections), R.drawable.ic_key) { providerConnections = true }
     Receipt { Row(Modifier.fillMaxWidth().semantics(mergeDescendants = true) {}, horizontalArrangement = Arrangement.SpaceBetween) { androidx.compose.material3.Text(t(Text.Route), Modifier.weight(1f)); Switch(checked = preferences.flag("openrouter_for_direct_apis"), onCheckedChange = { value -> vm.mutate("PATCH", "/v1/me/preferences", buildJsonObject { put("openrouter_for_direct_apis", value) }, verify) }) }; Hint(t(Text.RouteHint)); Hint(t(Text.NoKeyFallback)) }
+    Headline(stringResource(R.string.access_settings))
     Receipt { Row(Modifier.fillMaxWidth().semantics(mergeDescendants = true) {}, horizontalArrangement = Arrangement.SpaceBetween) { androidx.compose.material3.Text(t(Text.DeviceAuth), Modifier.weight(1f)); Switch(deviceAuth, onCheckedChange = { value -> vm.action { if (identity.verifyDevice()) { vm.vault.requireDeviceAuth = value; deviceAuth = value } } }) }; NotificationSettings(vm, notifications) }
     Receipt { Headline(t(Text.Passkeys)); passkeys.forEach { key -> Row { androidx.compose.material3.Text(key.text("name"), Modifier.weight(1f)); TextButton(onClick = { removePasskey = key.text("id") }) { androidx.compose.material3.Text(t(Text.Delete)) } } }; Action(Text.AddPasskey) { fresh = "passkey" } }
     Receipt { Headline(t(Text.WebPassword)); Hint(t(Text.PasswordHint)); Action(if (me.flag("has_password")) Text.ResetPassword else Text.Save) { password = true }; if (me.flag("has_password")) Hint(t(Text.ResetHint)); if (me.flag("has_password")) TextButton(onClick = { confirm = Text.WebPassword }) { androidx.compose.material3.Text(t(Text.Delete)) } }
     Receipt { Action(Text.StopAll) { confirm = Text.StopAll }; Hint(t(Text.StopAllHint)); Action(Text.RevokeSessions) { confirm = Text.RevokeSessions }; Action(Text.Logout) { confirm = Text.Logout }; Action(Text.DeleteAccount) { fresh = "delete" } }
+    ReportButton(vm)
     PrivacyDetails()
     if (password) PasswordDialog(onDismiss = { password = false }) { value -> vm.mutate("PUT", "/v1/me/password", json("password" to value), verify); password = false }
     if (fresh != null) FreshDialog(vm, identity, fresh == "delete", { fresh = null }) { proof ->

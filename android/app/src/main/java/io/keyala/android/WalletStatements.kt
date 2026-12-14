@@ -89,11 +89,13 @@ internal fun statementBody(
         }
         else -> {
             Headline(t(Text.Statements))
-            Hint(t(Text.StatementRetention))
-            Action(Text.NewStatement, !busy) { compose = true }
-            Headline(t(Text.History))
+            Receipt {
+                Hint(t(Text.StatementRetention))
+                Action(Text.NewStatement, !busy) { compose = true }
+            }
+            if (history.isNotEmpty()) Headline(t(Text.History))
             if (!loaded && !error) Hint(t(Text.Loading))
-            if (loaded && history.isEmpty()) Hint(t(Text.Empty))
+            if (loaded && history.isEmpty() && !error) Guide(R.drawable.ic_history, R.string.no_history, R.string.no_reports)
             if (error) {
                 Hint(t(Text.Error))
                 TextButton(onClick = { refresh++ }) { Text(t(Text.Refresh)) }

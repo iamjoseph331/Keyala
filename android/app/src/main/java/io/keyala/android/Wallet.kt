@@ -1,6 +1,10 @@
 package io.keyala.android
 
 import android.content.Intent
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.activity.compose.BackHandler
@@ -97,16 +101,10 @@ internal data class WalletScope(val type: String, val id: String? = null, val ve
         it.hasCapability("usage_connection") && !it.hasCapability("proxy")
     } == true
     if (vendor == "elevenlabs") Hint(stringResource(R.string.elevenlabs_speech))
-    if (!usageOnly) Receipt {
-        Text(t(Text.WalletDisplay), style = MaterialTheme.typography.titleSmall)
-        Row(Modifier.selectableGroup(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Box(Modifier.weight(1f)) {
-                Choice(t(Text.WalletMoney), metric == WalletMetric.Money) { vm.setWalletMetric(WalletMetric.Money) }
-            }
-            Box(Modifier.weight(1f)) {
-                Choice(t(Text.WalletTokens), metric == WalletMetric.Usage) { vm.setWalletMetric(WalletMetric.Usage) }
-            }
-        }
+    val addable = remember(providers) { keyProviders(providers) }
+    val locale = LocalConfiguration.current.locales[0]
+    if (!usageOnly) Segments(t(Text.WalletMoney), t(Text.WalletTokens), metric == WalletMetric.Usage) {
+        vm.setWalletMetric(if (it) WalletMetric.Usage else WalletMetric.Money)
     }
     when {
         selected != null -> Receipt {
@@ -144,11 +142,23 @@ internal data class WalletScope(val type: String, val id: String? = null, val ve
             if (providerKeys.isEmpty()) Hint(t(Text.Empty))
         }
         else -> {
-            Hint(t(Text.KeyPrivacy))
-            usageSummary?.let { summary -> Receipt {
-                WalletMetricFields(metric, summary.obj("totals"))
-                Hint(t(Text.UsageSource))
-            } }
+            val stats = usageSummary?.obj("totals")
+            Surface(Modifier.fillMaxWidth(), color = Color(0xFF21573B), contentColor = Color.White,
+                shape = RoundedCornerShape(20.dp)) {
+                Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(t(if (metric == WalletMetric.Money) Text.KnownCost else Text.TotalTokens),
+                        style = MaterialTheme.typography.labelLarge)
+                    Text(stats?.let { metric.formatted(it, locale) } ?: "—", style = MaterialTheme.typography.headlineLarge)
+                    if (metric == WalletMetric.Usage && stats != null) {
+                        Field(Text.InputTokens, stats.tokens("input_tokens")?.toString() ?: "—")
+                        Field(Text.OutputTokens, stats.tokens("output_tokens")?.toString() ?: "—")
+                        if (stats.reportedUsageOnly()) Text(t(Text.ReportedUsageOnly), style = MaterialTheme.typography.bodySmall)
+                    }
+                    Text(t(Text.UsageSource), style = MaterialTheme.typography.bodySmall)
+                }
+            }
+            Action(Text.AddKey, !busy && addable.isNotEmpty()) { editor = "new" }
+            if (keys.isEmpty()) Hint(t(Text.KeyPrivacy))
             val attention = keys.filter {
                 it.text("status") !in listOf("", "active") || it.obj("check").text("result") !in listOf("", "valid", "ok")
             }
@@ -161,20 +171,35 @@ internal data class WalletScope(val type: String, val id: String? = null, val ve
                 }
             }
             val historicVendors = usageSummary?.get("groups")?.objects().orEmpty().map { it.text("id") }
-            TextButton(onClick = { editing = !editing }) {
-                Text(if (editing) t(Text.Close) else stringResource(R.string.manage_providers))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(stringResource(R.string.provider_section), Modifier.weight(1f), style = MaterialTheme.typography.titleLarge)
+                TextButton(onClick = { editing = !editing }) {
+                    Text(if (editing) t(Text.Close) else stringResource(R.string.manage_providers))
+                }
             }
             rows.forEachIndexed { index, id ->
-                Receipt {
-                    Text(providerLabel(id), style = MaterialTheme.typography.titleMedium)
-                    if (id == "elevenlabs") Hint(stringResource(R.string.elevenlabs_speech))
-                    Field(Text.Keys, keys.count { it.text("vendor") == id }.toString())
-                    usageSummary?.let { summary ->
-                        val provider = summary["groups"]?.objects()?.find { it.text("id") == id }
-                        WalletMetricFields(metric, provider?.obj("totals") ?: buildJsonObject {})
+                val provider = usageSummary?.get("groups")?.objects()?.find { it.text("id") == id }
+                val count = keys.count { it.text("vendor") == id }
+                if (!editing) {
+                    Surface(onClick = { vendor = id }, shape = RoundedCornerShape(16.dp)) {
+                        Row(Modifier.fillMaxWidth().padding(16.dp), verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            Column(Modifier.weight(1f)) {
+                                Text(providerLabel(id), style = MaterialTheme.typography.titleMedium)
+                                Hint(t(Text.Keys) + "  " + count)
+                                if (id == "elevenlabs") Hint(stringResource(R.string.elevenlabs_speech))
+                                if (metric == WalletMetric.Usage && provider != null) WalletMetricFields(metric, provider.obj("totals"))
+                            }
+                            if (metric == WalletMetric.Money) {
+                                Text(provider?.let { metric.formatted(it.obj("totals"), locale) } ?: "—")
+                            }
+                            HomeIcon(R.drawable.ic_next)
+                        }
                     }
-                    if (!editing) TextButton(onClick = { vendor = id }) { Text(t(Text.Review)) }
-                    else {
+                } else {
+                    Receipt {
+                        Text(providerLabel(id), style = MaterialTheme.typography.titleMedium)
+                        Field(Text.Keys, count.toString())
                         Row {
                             TextButton(enabled = index > 0, onClick = { vm.saveProviders(list.move(id, -1, keyed)) }) {
                                 Text(stringResource(R.string.move_up))
@@ -232,8 +257,7 @@ internal data class WalletScope(val type: String, val id: String? = null, val ve
         }) { Text(stringResource(R.string.share_setup)) }
         Action(Text.Scan, !busy) { computer = false; scan() }
     }
-    val addable = remember(providers) { keyProviders(providers) }
-    if (selected == null) Action(Text.AddKey, !busy && addable.isNotEmpty()) { editor = "new" }
+    if (selected == null && vendor != null) Action(Text.AddKey, !busy && addable.isNotEmpty()) { editor = "new" }
     if ((vendor == null || vendor == "openrouter") && providers.any { item ->
         item.text("id") == "openrouter" && (item["capabilities"] as? JsonArray)?.contains(JsonPrimitive("oauth")) == true
     }) {
