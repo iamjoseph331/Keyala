@@ -93,6 +93,43 @@ struct CouponPreview: Decodable {
 }
 
 struct RequestRecord: Codable, Identifiable {
+    var decidedSource: String?
+    var uncertainReason: String?
+    struct Review: Codable { let verdict: String }
+    var review: Review?
+
+    var recordNotes: [String] {
+        var notes: [String] = []
+        switch decidedSource {
+        case "app": notes.append(localized("Decision made on the phone"))
+        case "policy": notes.append(localized("Allowed by your rule"))
+        case "expiry": notes.append(localized("Decision time expired"))
+        case "grant_revoked": notes.append(localized("Connection revoked"))
+        case "stop_all": notes.append(localized("All connections stopped"))
+        case "app_deleted": notes.append(localized("App deleted"))
+        case "claim_refused": notes.append(localized("Permission check failed before sending"))
+        case "coupon_revoked": notes.append(localized("Coupon revoked"))
+        case "coupon_closed": notes.append(localized("Coupon closed"))
+        default: break
+        }
+        guard status == "uncertain" else { return notes }
+        switch uncertainReason {
+        case "startup_recovery": notes.append(localized("Server restarted during processing"))
+        case "timeout": notes.append(localized("Provider timed out"))
+        case "network": notes.append(localized("Network connection interrupted"))
+        case "response_cut": notes.append(localized("Provider response interrupted"))
+        case "stuck": notes.append(localized("Sending did not finish in time"))
+        default: break
+        }
+        switch review?.verdict {
+        case "executed": notes.append(localized("Operator review suggests the call ran. The outcome remains uncertain."))
+        case "not_executed": notes.append(localized("Operator review suggests the call did not run. The outcome remains uncertain."))
+        case "still_unknown": notes.append(localized("Operator review could not determine whether the call ran."))
+        default: break
+        }
+        return notes
+    }
+
     var id: String
     var appID: String
     var grantID: String? = nil
@@ -124,12 +161,15 @@ struct RequestRecord: Codable, Identifiable {
     var actualUSD: String { actualCostMicrousd.map { String(format: "$%.6f", Double($0) / 1_000_000) } ?? "Not reported" }
     var estimatedUSD: String { String(format: "$%.6f", Double(estimatedCostMicrousd) / 1_000_000) }
 
-    enum CodingKeys: String, CodingKey { case id, status, model, payload, response, error, coupon, key; case grantKind = "grant_kind", clientLabel = "client_label"; case keyID = "key_id", keyVersion = "key_version", inputTokens = "input_tokens", outputTokens = "output_tokens"; case billingVendor = "billing_vendor", upstreamModel = "upstream_model", grantID = "grant_id", app, vendor, provider, createdAt = "created_at", expiresAt = "expires_at", actualUSD = "actual_usd", estimatedUSD = "estimated_usd" }
+    enum CodingKeys: String, CodingKey { case decidedSource = "decided_source", uncertainReason = "uncertain_reason", review; case id, status, model, payload, response, error, coupon, key; case grantKind = "grant_kind", clientLabel = "client_label"; case keyID = "key_id", keyVersion = "key_version", inputTokens = "input_tokens", outputTokens = "output_tokens"; case billingVendor = "billing_vendor", upstreamModel = "upstream_model", grantID = "grant_id", app, vendor, provider, createdAt = "created_at", expiresAt = "expires_at", actualUSD = "actual_usd", estimatedUSD = "estimated_usd" }
     init(id: String, appID: String, grantKind: String? = nil, appName: String, provider: Provider, model: String, status: String, createdAt: String, expiresAt: String?, payload: JSONValue?, payloadSHA256: String? = nil, estimatedCostMicrousd: Int64, reservedCostMicrousd: Int64 = 0, actualCostMicrousd: Int64?, response: JSONValue?, error: String?, isDemo: Bool = false, coupon: Coupon? = nil) {
         self.id = id; self.appID = appID; self.grantKind = grantKind; self.appName = appName; self.provider = provider; self.model = model; self.status = status; self.createdAt = createdAt; self.expiresAt = expiresAt; self.payload = payload; self.estimatedCostMicrousd = estimatedCostMicrousd; self.actualCostMicrousd = actualCostMicrousd; self.response = response; self.error = error; self.isDemo = isDemo; self.coupon = coupon
     }
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
+        decidedSource = try c.decodeIfPresent(String.self, forKey: .decidedSource)
+        uncertainReason = try c.decodeIfPresent(String.self, forKey: .uncertainReason)
+        review = try c.decodeIfPresent(Review.self, forKey: .review)
         grantID = try c.decodeIfPresent(String.self, forKey: .grantID)
         grantKind = try c.decodeIfPresent(String.self, forKey: .grantKind)
         clientLabel = try c.decodeIfPresent(String.self, forKey: .clientLabel)
@@ -148,6 +188,9 @@ struct RequestRecord: Codable, Identifiable {
     }
     func encode(to encoder: Encoder) throws {
         var c = encoder.container(keyedBy: CodingKeys.self); try c.encode(id, forKey: .id); try c.encode(grantID ?? appID, forKey: .grantID); try c.encode(provider, forKey: .vendor)
+        try c.encodeIfPresent(decidedSource, forKey: .decidedSource)
+        try c.encodeIfPresent(uncertainReason, forKey: .uncertainReason)
+        try c.encodeIfPresent(review, forKey: .review)
         try c.encode(model, forKey: .model); try c.encode(status, forKey: .status); try c.encode(createdAt, forKey: .createdAt); try c.encodeIfPresent(expiresAt, forKey: .expiresAt)
         try c.encodeIfPresent(payload, forKey: .payload); try c.encodeIfPresent(response, forKey: .response); try c.encodeIfPresent(error, forKey: .error)
         try c.encodeIfPresent(grantKind, forKey: .grantKind); try c.encodeIfPresent(clientLabel, forKey: .clientLabel)
@@ -254,6 +297,60 @@ struct KeyRecord: Codable, Identifiable {
 }
 
 struct GrantRecord: Codable, Identifiable {
+    struct BlockedCalls: Codable {
+        let since: String
+        let total: Int
+        let byReason: [String: Int]
+        enum CodingKeys: String, CodingKey { case since, total, byReason = "by_reason" }
+
+        private struct Count: Decodable {
+            let value: Int?
+            init(from decoder: Decoder) throws {
+                value = try? decoder.singleValueContainer().decode(Int.self)
+            }
+        }
+
+        init(from decoder: Decoder) throws {
+            let c = try decoder.container(keyedBy: CodingKeys.self)
+            since = try c.decode(String.self, forKey: .since)
+            total = try c.decode(Int.self, forKey: .total)
+            let counts = try c.decode([String: Count].self, forKey: .byReason)
+            byReason = counts.compactMapValues(\.value).filter { $0.value >= 0 }
+        }
+
+        static func label(for reason: String) -> String {
+            switch reason {
+            case "cost_over_limit": localized("Cost exceeds the limit")
+            case "cost_not_estimable": localized("Cost could not be estimated")
+            case "model_not_allowed": localized("Model not allowed")
+            case "model_not_priced": localized("Model pricing unavailable")
+            case "model_not_routable": localized("Model unavailable via OpenRouter")
+            case "vendor_mismatch": localized("Provider mismatch")
+            case "invalid_request": localized("Invalid request format")
+            case "unsupported_option": localized("Unsupported option")
+            case "unsupported_content": localized("Unsupported content")
+            case "streaming_unsupported": localized("Streaming unavailable")
+            case "input_too_large": localized("Input exceeds the limit")
+            case "max_tokens_too_large": localized("Token limit too high")
+            case "idempotency_conflict": localized("Request ID reused with different content")
+            case "idempotency_key_required": localized("Missing idempotency key")
+            case "too_many_pending": localized("Too many pending requests")
+            case "rate_limited": localized("Too many calls")
+            case "audio_storage_full": localized("Audio storage full")
+            case "agents_disabled": localized("Agent access disabled")
+            case "no_key": localized("No key available")
+            case "insufficient_allowance": localized("Insufficient allowance")
+            case "coupon_exhausted": localized("Coupon used up")
+            case "coupon_expired": localized("Coupon expired")
+            case "coupon_model_not_allowed": localized("Model excluded by coupon")
+            case "coupon_revoked": localized("Coupon revoked")
+            case "coupon_closed": localized("Coupon closed")
+            default: reason
+            }
+        }
+    }
+    var blockedCalls: BlockedCalls?
+
     var kind: String? = nil
     var clientLabel: String? = nil
     var keyLabel: GrantKeyLabel? = nil
@@ -282,12 +379,13 @@ struct GrantRecord: Codable, Identifiable {
         if let budgetMicrousd { return Policy(mode: "budget", remainingUSD: Double(budgetMicrousd) / 1_000_000) }
         return .once
     }
-    enum CodingKeys: String, CodingKey { case id, app, vendor, policy, coupon, kind, key; case clientLabel = "client_label"; case keyID = "key_id"; case billingVendor = "billing_vendor", upstreamModel = "upstream_model", createdAt = "created_at", lastUsedAt = "last_used_at", spentUSD = "spent_usd", requestCount = "request_count" }
+    enum CodingKeys: String, CodingKey { case blockedCalls = "blocked_30d"; case id, app, vendor, policy, coupon, kind, key; case clientLabel = "client_label"; case keyID = "key_id"; case billingVendor = "billing_vendor", upstreamModel = "upstream_model", createdAt = "created_at", lastUsedAt = "last_used_at", spentUSD = "spent_usd", requestCount = "request_count" }
     init(id: String, appID: String, appName: String, provider: Provider, model: String, maxRequests: Int?, usedRequests: Int, budgetMicrousd: Int64?, spentMicrousd: Int64, reservedMicrousd: Int64, expiresAt: String, trust: Bool, alertThresholdMicrousd: Int64?, coupon: Coupon? = nil) {
         self.id = id; self.appID = appID; self.appName = appName; self.provider = provider; self.model = model; self.maxRequests = maxRequests; self.usedRequests = usedRequests; self.budgetMicrousd = budgetMicrousd; self.spentMicrousd = spentMicrousd; self.reservedMicrousd = reservedMicrousd; self.expiresAt = expiresAt; self.trust = trust; self.alertThresholdMicrousd = alertThresholdMicrousd; self.coupon = coupon
     }
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self); let app = try c.decode(WireApp.self, forKey: .app); let policy = try c.decode(WirePolicy.self, forKey: .policy)
+        blockedCalls = try? c.decode(BlockedCalls.self, forKey: .blockedCalls)
         kind = try c.decodeIfPresent(String.self, forKey: .kind); clientLabel = try c.decodeIfPresent(String.self, forKey: .clientLabel)
         keyLabel = try c.decodeIfPresent(GrantKeyLabel.self, forKey: .key)
         keyID = try c.decodeIfPresent(String.self, forKey: .keyID)
@@ -299,7 +397,7 @@ struct GrantRecord: Codable, Identifiable {
         reservedMicrousd = 0; expiresAt = policy.expiresAt ?? ""; alertThresholdMicrousd = try microUSD(policy.alertUSDPerDay, decoder: decoder)
     }
     func encode(to encoder: Encoder) throws {
-        var c = encoder.container(keyedBy: CodingKeys.self); try c.encode(id, forKey: .id); try c.encode(provider, forKey: .vendor); try c.encode(appName, forKey: .app); try c.encode(spentUSD, forKey: .spentUSD); try c.encode(usedRequests, forKey: .requestCount); try c.encodeIfPresent(kind, forKey: .kind); try c.encodeIfPresent(clientLabel, forKey: .clientLabel)
+        var c = encoder.container(keyedBy: CodingKeys.self); try c.encode(id, forKey: .id); try c.encode(provider, forKey: .vendor); try c.encode(appName, forKey: .app); try c.encode(spentUSD, forKey: .spentUSD); try c.encode(usedRequests, forKey: .requestCount); try c.encodeIfPresent(blockedCalls, forKey: .blockedCalls); try c.encodeIfPresent(kind, forKey: .kind); try c.encodeIfPresent(clientLabel, forKey: .clientLabel)
         try c.encodeIfPresent(coupon, forKey: .coupon)
     }
 }
@@ -690,7 +788,14 @@ extension RequestRecord {
         }
         var messages: [RequestMessage] = []
         if let system = body["system"] { messages.append(.init(id: messages.count, role: "System", text: content(system))) }
-        if case .array(let rows)? = body["messages"] {
+        let responses = provider.rawValue == "xai"
+        if responses, let instructions = body["instructions"] {
+            messages.append(.init(id: messages.count, role: "System", text: content(instructions)))
+        }
+        if responses, case .string(let input)? = body["input"] {
+            messages.append(.init(id: messages.count, role: "User", text: input))
+        }
+        if case .array(let rows)? = body[responses ? "input" : "messages"] {
             for row in rows {
                 guard case .object(let message) = row else {
                     messages.append(.init(id: messages.count, role: "Message", text: row.prettyPrinted)); continue
@@ -702,6 +807,21 @@ extension RequestRecord {
             }
         }
         return messages
+    }
+
+    var xaiAnswer: String? {
+        guard provider.rawValue == "xai", case .object(let body)? = response,
+              case .array(let output)? = body["output"] else { return nil }
+        var texts: [String] = []
+        for case .object(let item) in output {
+            guard case .array(let parts)? = item["content"] else { continue }
+            for case .object(let part) in parts {
+                if case .string("output_text")? = part["type"], case .string(let text)? = part["text"] {
+                    texts.append(text)
+                }
+            }
+        }
+        return texts.isEmpty ? nil : texts.joined(separator: "\n\n")
     }
 }
 
@@ -1131,4 +1251,47 @@ struct InboxSummary: Decodable {
     let pendingCount: Int
     let asOf: String
     enum CodingKeys: String, CodingKey { case pendingCount = "pending_count", asOf = "as_of" }
+}
+
+/// A single in-memory snapshot. Never retain a raw server error or URL.
+struct ReportContext: Identifiable {
+    let id = UUID()
+    let category: String
+    let requestID: String?
+    init(status: String? = nil, error: String? = nil, id: String? = nil) {
+        let source: String? = ["failed", "expired", "uncertain", "denied", "completed"].first { $0 == status }
+        let known = ["no_key", "upstream_error", "upstream_unreachable", "keyala_uncertain", "network_error",
+                     "invalid_key", "invalid_link", "coupon_expired", "coupon_not_found", "invalid_response",
+                     "unauthorized", "http_400", "http_401", "http_403", "http_404", "http_409", "http_429", "http_500", "http_503",
+            "http_402", "http_422", "http_502", "http_504", "trust_not_allowed", "coupon_revoked",
+            "invalid_server", "logout_unconfirmed", "error_generic", "no_credentials", "request_in_flight",
+            "coupon_exhausted", "coupon_claim_limit", "coupon_model_not_allowed", "coupon_policy_required"]
+        let code: String? = known.first { $0 == error }
+        category = [source, code].compactMap { $0 }.joined(separator: "/")
+        requestID = id.flatMap { $0.count == 20 && $0.range(of: "^req_[A-Za-z0-9_-]{16}$", options: .regularExpression) != nil ? $0 : nil }
+    }
+
+    func diagnostics(server: String, demo: Bool, device: String, date: Date) -> String {
+        let environment = switch server {
+        case AppPreferences.productionURL, AppPreferences.legacyProductionURL: "production"
+        case AppPreferences.stagingURL, AppPreferences.legacyStagingURL: "staging"
+        case AppPreferences.reviewURL: "review"
+        default: "custom"
+        }
+        let bundle = Bundle.main
+        let version = bundle.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "?"
+        let build = bundle.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "?"
+        let formatter = ISO8601DateFormatter()
+        formatter.timeZone = .current
+        return """
+        Keyala \(version) (\(build)) / \(demo ? "demo" : environment)
+        \(device) / \(AppLanguage.selected.localization)
+        \(formatter.string(from: date))
+        \(category.isEmpty ? "general" : category)
+        """
+    }
+
+    func body(notes: String, diagnostics: String?, includeID: Bool) -> String {
+        [notes, diagnostics, includeID ? requestID : nil].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: "\n\n")
+    }
 }

@@ -79,7 +79,8 @@ import WidgetKit
     @Published var busy = false
     @Published private(set) var isConnectingOpenRouter = false
     @Published var showError = false
-    @Published var errorMessage = ""
+    @Published var errorMessage = "" { didSet { reportCode = nil } }
+    private(set) var reportCode: String?
     @Published var infoMessage: String? { didSet { infoArea = nil } }
     @Published var infoArea: NoticeArea?
     @Published var successNotice: SuccessNotice?
@@ -1137,7 +1138,11 @@ import WidgetKit
         if pendingEnrollmentID == id { pendingEnrollmentID = nil }
     }
     func connectDecision(code: String, approve: Bool, policy: Policy, preview: ConnectPreview, keyID: String? = nil) async -> Bool {
-        guard !approve || preview.coupon?.canConnect != false else { return false }
+        if approve, let coupon = preview.coupon {
+            if let keyID {
+                guard preview.alternativeKeys.contains(where: { $0.id == keyID }) else { return false }
+            } else if !coupon.canConnect { return false }
+        }
         if demoMode {
             infoMessage = "Demo pairing action is local only. No grant token or connection was created."
             return true
@@ -1145,7 +1150,8 @@ import WidgetKit
         let generation = contextGeneration; let api = client
         do {
             let safePolicy = preview.isAgent || preview.coupon != nil ? Policy.once : policy
-            try await api.connectDecision(code: code, approve: approve, policy: safePolicy, billingVendor: preview.keyProvider, keyID: preview.coupon == nil ? keyID : nil)
+            try await api.connectDecision(code: code, approve: approve, policy: safePolicy, billingVendor: keyID == nil ? preview.vendor : preview.keyProvider,
+                                          keyID: keyID, couponBatchID: keyID == nil ? preview.coupon?.batchID : nil)
             guard generation == contextGeneration else { return false }
             if approve && preview.isAgent {
                 showSuccess(String(format: localized("Connected %@"), preview.clientLabel ?? preview.app.name))
@@ -1197,7 +1203,17 @@ import WidgetKit
         if let token = APNSDelegate.currentToken { await uploadDeviceToken(token) }
         else { UIApplication.shared.registerForRemoteNotifications() }
     }
-    private func report(_ error: Error) { errorMessage = error.localizedDescription; showError = true }
+    private func report(_ error: Error) {
+        errorMessage = error.localizedDescription
+        switch error {
+        case APIError.http(let status, _): reportCode = "http_\(status)"
+        case APIError.unauthorized: reportCode = "unauthorized"
+        case APIError.invalidResponse: reportCode = "invalid_response"
+        case is URLError: reportCode = "network_error"
+        default: break
+        }
+        showError = true
+    }
     private func resetRequestPaging() {
         previousNewest = nil
         lastPendingScan = nil

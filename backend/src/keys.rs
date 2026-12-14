@@ -69,7 +69,7 @@ pub const PROVIDERS: [Provider; 6] = [
         name: "Anthropic",
         hint: "sk-ant-api…",
         caps: &["proxy", "key_check"],
-        console: "https://console.anthropic.com/settings/keys",
+        console: "https://platform.claude.com/settings/keys",
         app: true,
         agent: false,
         key_check: "https://api.anthropic.com/v1/models",

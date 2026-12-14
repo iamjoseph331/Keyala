@@ -1,0 +1,18 @@
+<resources>
+    <string name="report_problem">回報問題</string>
+    <string name="report_steps">重現步驟</string>
+    <string name="report_expected">預期結果</string>
+    <string name="report_actual">實際結果</string>
+    <string name="report_warning">請勿提供金鑰、密碼、代碼、QR 碼、私人對話或個人資料。</string>
+    <string name="report_details">附上診斷資訊</string>
+    <string name="report_explain">僅包含版本、裝置、語言、時間、環境與錯誤類別，不含操作紀錄。</string>
+    <string name="report_id">附上請求 ID</string>
+    <string name="report_preview">預覽回報內容</string>
+    <string name="report_mail">開啟郵件草稿</string>
+    <string name="report_copy">複製回報內容</string>
+    <string name="report_address">複製電子郵件地址</string>
+    <string name="report_copied">已複製</string>
+    <string name="report_fallback">離線或沒有郵件 App 時，可複製內容與地址，稍後再寄。</string>
+    <string name="report_image">如需附上截圖，請先遮蔽敏感內容，再到郵件 App 加入並檢查。若寄送失敗，請移除大圖。</string>
+    <string name="report_unavailable">無法開啟郵件，請複製回報內容和地址。</string>
+</resources>

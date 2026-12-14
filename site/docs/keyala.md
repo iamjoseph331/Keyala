@@ -155,7 +155,9 @@ curl -i https://app.keyala.io/v1/openai/chat/completions \
 
 ### 2.4 Pending approval, waiting and retries
 
-When the policy needs the user's decision, Keyala creates a request, notifies the phone and **holds your HTTP call**. `X-Keyala-Wait` is the number of seconds to hold: default 60, maximum 120 (values above are capped; `0` returns immediately). Every proxy response carries `X-Keyala-Request-Id`.
+When the policy needs the user's decision, Keyala creates a request, notifies the phone and **holds your HTTP call**. `X-Keyala-Wait` is the number of seconds to hold: default 60, maximum 120 (values above are capped; `0` returns immediately).
+
+Once Keyala creates a request, `X-Keyala-Request-Id` identifies its record. Each HTTP response also includes `X-Request-Id`. Include that ID when contacting support, even if the call was rejected before a record was created.
 
 | Result | Meaning |
 |---|---|
@@ -224,6 +226,7 @@ All errors are JSON: `{"error":{"type":"...","message":"..."}}`.
 | `unsupported_content` | 400 | Non-text content or tools | Send plain text only |
 | `streaming_unsupported` | 400 | `stream: true` | Do not stream |
 | `rate_limited` | 429 | Too many apps or connect codes from this address | Wait and retry later |
+| `storage_low` | 503 | Server storage is low | Try again later |
 | `upstream_paused` | 503 | Operator paused provider calls | Try again later |
 | `data_key_unreadable` | 503 | Server misconfiguration (wrong master key) | Operator issue |
 | `keyala_uncertain` | 504 | Outcome of the provider call unknown | Poll the request id; never resubmit |
@@ -330,3 +333,5 @@ See `backend/README.md` for the full list and a curl walkthrough of the whole lo
 - The server operator can decrypt a stored key in order to forward an approved call, so users trust the operator and the provider. Your app never receives the key.
 - Text-only calls, no streaming, a fixed model allowlist; unsupported things fail loudly instead of being silently changed.
 - Account deletion removes live keys, grants and history; backups roll off after a retention window instead of being erased instantly.
+
+Keyala is a non-commercial concept project: Keyala charges nothing, you pay your providers directly (a coupon is paid by its issuer), and the best part is having fun building it.

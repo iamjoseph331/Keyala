@@ -370,11 +370,6 @@ pub async fn build_state(cfg: Config) -> Result<AppState, Box<dyn std::error::Er
     sqlx::migrate!("./migrations").run(&db).await?;
     // one transaction: every old (user, vendor) key becomes a keys row with its own id, or nothing changes
     keys::migrate_legacy_keys(&db, &cfg.master_key).await?;
-    // a crash mid-send means we cannot know whether the vendor got it: never retry.
-    sqlx::query("UPDATE requests SET status='uncertain', outcome_reason='uncertain', uncertain_reason='startup_recovery', uncertain_at=? WHERE status='sending'")
-        .bind(now())
-        .execute(&db)
-        .await?;
     // a crash mid-exchange: OpenRouter codes are single use, so never retry; say so instead
     sqlx::query("UPDATE oauth_flows SET status='failed', reason='interrupted', verifier=NULL WHERE status='exchanging'").execute(&db).await?;
     let state: AppState = Arc::new(Inner {
@@ -392,6 +387,7 @@ pub async fn build_state(cfg: Config) -> Result<AppState, Box<dyn std::error::Er
         fcm_token: Default::default(),
         mail_mock: Default::default(),
     });
+    proxy::recover_sending(&state, true).await?;
     coupons::startup(&state).await?;
     // retention first (nothing to encrypt that is due anyway), then encrypt rows written before 0013
     proxy::purge_expired_content(&state).await?;

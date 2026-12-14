@@ -10,6 +10,22 @@ import org.junit.Test
 import java.util.concurrent.TimeUnit
 
 class ContractTest {
+    @Test fun blockedCoverageAndReviewNotes() {
+        fun row(raw: String) = wireJson.parseToJsonElement(raw).jsonObject
+        assertNull(row("{}").blockedCalls())
+        val empty = row("""{"blocked_30d":{"since":"2026-12-12T01:02:03Z","total":0,"by_reason":{}}}""")
+        assertEquals(0L, empty.blockedCalls()?.total)
+        val stats = row("""{"blocked_30d":{"since":"2026-12-12T01:02:03Z","total":3,"by_reason":{"cost_over_limit":3,"bad":null}}}""").blockedCalls()!!
+        assertEquals("2026-12-12T01:02:03Z", stats.since.toString())
+        assertEquals(mapOf("cost_over_limit" to 3L), stats.byReason)
+        assertEquals(R.string.blocked_cost_over_limit, blockedReason("cost_over_limit"))
+        assertNull(blockedReason("future"))
+        val request = row("""{"status":"uncertain","decided_source":"policy","uncertain_reason":"timeout","review":{"verdict":"executed"}}""")
+        assertEquals(listOf(R.string.records_policy, R.string.records_timeout, R.string.records_executed), request.recordNotes())
+        assertEquals("uncertain", request.text("status"))
+        assertTrue(row("""{"status":"failed","decided_source":"unknown","review":{"verdict":"executed"}}""").recordNotes().isEmpty())
+    }
+
     @Test fun manualPairingPreservesServerAndCouponCase() {
         val server = "https://app.keyala.io"
         val foreign = "https://staging.keyala.io/connect/KY-AB12"

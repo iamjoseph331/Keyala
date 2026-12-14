@@ -297,7 +297,7 @@ class KeyalaViewModel(application: Application) : AndroidViewModel(application) 
         if (decision in listOf("approve", "confirm", "claim") && !verify()) return@action
         currentCoroutineContext().ensureActive()
         if (!connected.value || !linkSelection.matches(selected, revision)) return@action
-        val body = if (selected.kind == "connect" && decision == "approve") buildJsonObject { put("policy", policy); keyId?.let { put("key_id", it) }; put("billing_vendor", billingVendor ?: shown.text("billing_vendor").ifBlank { shown.text("vendor") }) } else buildJsonObject {}
+        val body = if (selected.kind == "connect" && decision == "approve") shown.connectApproval(policy, billingVendor ?: shown.billingVendor(), keyId) else buildJsonObject {}
         val result = api.call("POST", "${linkPath(selected)}/$decision", body)
         if (linkSelection.matches(selected, revision)) {
             if (selected.kind == "connect" && decision == "approve" && shown.isAgent()) connectedAgentLabel.value = shown.text("client_label")
@@ -354,6 +354,43 @@ class KeyalaViewModel(application: Application) : AndroidViewModel(application) 
         if (generation == sessionEpoch && stillSelected()) done()
         refresh()
     }
+    private val walletPrefs = application.getSharedPreferences("provider_list", 0)
+    internal val providerList = MutableStateFlow(runCatching {
+        wireJson.decodeFromString<ProviderList>(walletPrefs.getString("list", "{}")!!)
+    }.getOrDefault(ProviderList()))
+
+    internal fun saveProviders(value: ProviderList) {
+        providerList.value = value
+        walletPrefs.edit { putString("list", wireJson.encodeToString(ProviderList.serializer(), value)) }
+    }
+
+    internal fun removeProvider(selection: ProviderRemoval, input: String, verify: suspend () -> Boolean, done: () -> Unit) = action {
+        if (session.value == null || generation != selection.revision || !selection.confirms(input)) return@action
+        val client = api
+        var verified = false
+        try {
+            val removed = if (selection.reviewed.isEmpty()) selection.accepts(keys.value) else selection.execute(
+                input, { generation }, { verify().also { verified = it } },
+                fetch = { client.call("GET", "/v1/me/keys") },
+                delete = { id ->
+                    client.call("DELETE", "/v1/me/keys/$id")
+                    currentCoroutineContext().ensureActive()
+                    decisionRevision++
+                    keys.update { rows -> rows.filterNot { it.text("id") == id } }
+                    usageConnections.update { rows -> rows.filterNot { it.text("key_id") == id } }
+                },
+                publish = { decisionRevision++; keys.value = it },
+            )
+            if (removed) saveProviders(providerList.value.hide(selection.vendor, keys.value.vendors()))
+            else if (verified || selection.reviewed.isEmpty()) error.value = "provider_changed"
+        } finally {
+            if (generation == selection.revision) {
+                done()
+                if (verified) { loadUsageConnections(); refreshFromToolbar() }
+            }
+        }
+    }
+
     fun mutate(method: String, path: String, body: JsonObject? = null, verify: suspend () -> Boolean = { true }, done: (JsonElement) -> Unit = {}) = action {
         if (!verify()) return@action
         currentCoroutineContext().ensureActive()

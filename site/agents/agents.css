@@ -33,3 +33,9 @@ dt { font-weight: 700; color: var(--green); } dd { margin: 4px 0 0; color: var(-
 @media (max-width: 800px) { .hero { grid-template-columns: 1fr; gap: 56px; padding-top: 48px; } h1 { max-width: 18ch; } .benefits { grid-template-columns: 1fr; } .brief { grid-template-columns: 1fr; gap: 28px; } }
 @media (max-width: 480px) { .hero { padding-top: 36px; } .receipt, .brief { padding: 24px; } .steps { grid-template-columns: 1fr; gap: 26px; } .section { margin-block: 56px; } .nav .wrap { gap: 10px; } }
 .brand-promise { font-family: var(--serif); font-weight: 700; color: var(--green); font-size: 1.4rem; margin-bottom: 24px; }
+
+.setup { max-width: 780px; }
+.setup h3 { margin-top: 28px; }
+.setup details { border-bottom: 1px solid var(--line); }
+.setup summary { cursor: pointer; padding: 14px 0; color: var(--green); font-weight: 700; }
+.setup pre { white-space: pre-wrap; overflow-wrap: anywhere; }

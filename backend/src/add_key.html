@@ -27,7 +27,7 @@
     <div class="step">Add a key from this computer</div>
     <h1>Which provider?</h1>
     <p class="muted">You paste the key here, on the computer where you are signed in to the provider. Your phone approves it. This page never sees your Keyala account and can never read a key back.</p>
-    <div class="row"><button data-v="openai">OpenAI</button><button data-v="anthropic">Anthropic</button><button data-v="openrouter">OpenRouter</button><button data-v="gemini">Gemini</button></div>
+    <div class="row" id="vendors"></div>
   </section>
 
   <section id="s-scan" hidden>
@@ -67,12 +67,8 @@
 <p class="muted" style="text-align:center;font-size:.85rem">Personal experimental project. The server you are on decrypts your key to forward your requests. <a href="/privacy">About, privacy and support</a></p></main>
 <script>
 "use strict";
-const V = {
-  openai: { name: "OpenAI", url: "https://platform.openai.com/api-keys", host: "platform.openai.com/api-keys", hint: "sk-proj-..." },
-  anthropic: { name: "Anthropic", url: "https://platform.claude.com/settings/keys", host: "platform.claude.com/settings/keys", hint: "sk-ant-api03-..." },
-  openrouter: { name: "OpenRouter", url: "https://openrouter.ai/settings/keys", host: "openrouter.ai/settings/keys", hint: "sk-or-v1-..." },
-  gemini: { name: "Gemini", url: "https://aistudio.google.com/apikey", host: "aistudio.google.com/apikey", hint: "AQ.Ab... or AIza..." },
-};
+// Filled from /v1/providers, the list the phone apps use, so a new provider never has to be added here by hand.
+const V = {};
 const $ = (id) => document.getElementById(id);
 // The enrollment and its secret live only in this tab's memory. `gen` changes whenever a flow starts
 // or ends, so a late answer from an older flow (start, poll or upload) can never touch the screen.
@@ -131,6 +127,13 @@ async function send() {
 $("send").onclick = send;
 $("key").onkeydown = (e) => { if (e.key === "Enter") send(); };
 $("restart").onclick = () => show("s-pick");
-for (const b of document.querySelectorAll("[data-v]")) b.onclick = () => start(b.dataset.v);
+call("/v1/providers").then((list) => {
+  for (const p of list) {
+    V[p.id] = { name: p.name, url: p.console_url, host: p.console_url.replace(/^https:\/\//, ""), hint: p.key_pattern_hint };
+    const b = document.createElement("button");
+    b.dataset.v = p.id; b.textContent = p.name; b.onclick = () => start(p.id);
+    $("vendors").append(b);
+  }
+}).catch((err) => end("Could not load providers", err.message));
 </script>
 </html>

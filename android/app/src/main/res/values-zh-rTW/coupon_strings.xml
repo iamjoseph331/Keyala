@@ -53,4 +53,6 @@
     <string name="coupon_step_one">只支付來自此 App 的要求。</string>
     <string name="coupon_step_two">每筆要求都會先徵求你的批准。</string>
     <string name="coupon_step_three">額度用盡就會停止，絕不改用你的個人 Key。</string>
+    <string name="connect_coupon">使用優惠券</string>
+    <string name="connect_own_key">使用自己的 Key</string>
 </resources>

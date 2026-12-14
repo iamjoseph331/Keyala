@@ -3,6 +3,33 @@ import Foundation
 @main
 enum ContractTests {
     static func main() throws {
+        let blockedGrant = try JSONDecoder().decode(GrantRecord.self, from: Data(#"{"id":"g","app":{"name":"Test"},"vendor":"openai","policy":{"mode":"ask"},"blocked_30d":{"since":"2026-12-12T01:02:03Z","total":3,"by_reason":{"cost_over_limit":3,"bad":null}}}"#.utf8))
+        precondition(blockedGrant.blockedCalls?.since == "2026-12-12T01:02:03Z")
+        precondition(blockedGrant.blockedCalls?.total == 3 && blockedGrant.blockedCalls?.byReason["cost_over_limit"] == 3)
+        let empty = try JSONDecoder().decode(GrantRecord.BlockedCalls.self, from: Data(#"{"since":"2026-12-12T01:02:03Z","total":0,"by_reason":{}}"#.utf8))
+        precondition(empty.total == 0 && blockedGrant.blockedCalls?.byReason.count == 1)
+        precondition(GrantRecord.BlockedCalls.label(for: "cost_over_limit") != "cost_over_limit")
+        precondition(GrantRecord.BlockedCalls.label(for: "future") == "future")
+        var reviewed = try JSONDecoder().decode(RequestRecord.self, from: Data(#"{"id":"r","model":"test","vendor":"openai","created_at":"2026-12-12T01:02:03Z","status":"uncertain","decided_source":"policy","uncertain_reason":"timeout","review":{"verdict":"executed"}}"#.utf8))
+        precondition(reviewed.status == "uncertain" && reviewed.recordNotes.count == 3)
+        precondition(reviewed.recordNotes.last == localized("Operator review suggests the call ran. The outcome remains uncertain."))
+        reviewed.status = "failed"
+        reviewed.decidedSource = "unknown"
+        precondition(reviewed.recordNotes.isEmpty)
+
+        let reportID = "req_0123456789ABCDEF"
+        let support = ReportContext(status: "failed", error: "upstream_error", id: reportID)
+        let reportSummary = support.diagnostics(server: AppPreferences.stagingURL, demo: false, device: "Simulator", date: .now)
+        precondition(reportSummary.contains("staging") && reportSummary.contains("failed/upstream_error"))
+        precondition(support.body(notes: "Retry", diagnostics: nil, includeID: false) == "Retry")
+        precondition(support.body(notes: "", diagnostics: nil, includeID: true) == reportID)
+        precondition(support.body(notes: "", diagnostics: reportSummary, includeID: false) == reportSummary && !reportSummary.contains(reportID))
+        for secret in ["fake-private-prompt", "fake-response", "Authorization: Bearer fake", "KC-fake", "coupon-fake", reportID + "\n"] {
+            let unsafe = ReportContext(status: secret, error: "no_key " + secret, id: secret)
+            let details = unsafe.diagnostics(server: "https://custom.example/" + secret, demo: false, device: "Simulator", date: .now)
+            precondition(unsafe.requestID == nil && details.contains("custom") && details.hasSuffix("general"))
+            precondition(!unsafe.body(notes: "", diagnostics: details, includeID: true).contains(secret))
+        }
         for authorized in [true, false] {
             precondition(RequestHistory.restoreNotifications(saved: nil, authorized: authorized) == authorized)
             precondition(RequestHistory.restoreNotifications(saved: true, authorized: authorized) == authorized)
@@ -70,6 +97,7 @@ enum ContractTests {
         budgetGrant.maxRequests = nil
         budgetGrant.budgetMicrousd = 1_250_000
         precondition(budgetGrant.accessPolicy.mode == "budget" && budgetGrant.accessPolicy.remainingUSD == 1.25)
+        precondition(expiringAgent.blockedCalls == nil)
         let agentRequest = try JSONDecoder().decode(RequestRecord.self, from: Data("""
         {"id":"req_agent","grant_id":"gr_agent","grant_kind":"agent","app":{"id":"app_local_agent","name":"Local agent"},"vendor":"gemini","model":"gemini-test","status":"pending","created_at":"2026-12-12T00:00:00Z","estimated_usd":0.01,"payload":{"messages":[]},"key":{"id":"key_removed","name":"Personal Gemini","vendor":"gemini","last4":"1234","removed":true}}
         """.utf8))
@@ -290,6 +318,16 @@ enum ContractTests {
         shortcut.grantKind = "app"
         shortcut.estimatedCostMicrousd = 50_000
         precondition(shortcut.canApproveWithSwipe && shortcut.readableMessages.first?.text == "繁體中文と日本語")
+        var grok = shortcut
+        grok.provider = Provider(rawValue: "xai")
+        grok.payload = .object(["instructions": .string("Translate"), "input": .string("Hello")])
+        precondition(grok.readableMessages.map(\.text) == ["Translate", "Hello"])
+        grok.payload = .object(["input": .array([.object(["role": .string("user"), "content": .string("Hi")])])])
+        precondition(grok.readableMessages.first?.text == "Hi")
+        grok.response = .object(["output": .array([.object(["content": .array([.object(["type": .string("output_text"), "text": .string("你好")])])])])])
+        precondition(grok.xaiAnswer == "你好")
+        grok.response = .object(["output": .array([.object(["type": .string("reasoning")])])])
+        precondition(grok.xaiAnswer == nil)
         shortcut.estimatedCostMicrousd = 50_001
         precondition(!shortcut.canApproveWithSwipe)
         shortcut.estimatedCostMicrousd = -1
@@ -383,6 +421,12 @@ enum ContractTests {
         }
         let sponsoredPairing = try decoder.decode(ConnectPreview.self, from: Data(#"{"app":{"name":"Sketchpad"},"vendor":"openai","requires_ask":true,"coupon":\#(offerJSON)}"#.utf8))
         precondition(sponsoredPairing.requiresAsk == true && sponsoredPairing.coupon?.coupon?.id == coupon.id)
+        var automatic = try decoder.decode(ConnectPreview.self, from: Data(#"{"kind":"app","app":{"name":"Sketchpad"},"vendor":"openai","coupon_auto_applied":true,"key_billing_vendor":"openrouter","coupon":\#(offerJSON),"keys":[{"id":"a","name":"A","vendor":"openrouter","last4":"1111"},{"id":"b","name":"B","vendor":"openai","last4":"2222"},{"id":"c","name":"C","vendor":"openrouter","last4":"3333"}]}"#.utf8))
+        precondition(automatic.keyProvider == .openRouter && automatic.alternativeKeys.map(\.id) == ["a", "c"])
+        automatic.couponAutoApplied = false
+        precondition(automatic.alternativeKeys.isEmpty)
+        automatic.couponAutoApplied = nil
+        precondition(automatic.alternativeKeys.isEmpty)
         let sponsoredGrant = try decoder.decode(GrantRecord.self, from: Data(#"{"id":"grant-1","app":{"id":"app-1","name":"Sketchpad"},"vendor":"openai","policy":{"mode":"ask"},"coupon":\#(couponJSON)}"#.utf8))
         precondition(sponsoredGrant.coupon?.id == coupon.id && !sponsoredGrant.trust && grant.coupon == nil)
         let fundedDetail = #"{"id":"req-1","grant_id":"grant-1","app":{"id":"app-1","name":"Sketchpad"},"vendor":"openai","model":"gpt-4.1-mini","status":"pending","estimated_usd":0.000028,"created_at":"2026-11-14T08:22:00Z","payload":{"system":"System prompt","messages":[{"role":"user","content":"User prompt"}]},"coupon":\#(couponJSON)}"#

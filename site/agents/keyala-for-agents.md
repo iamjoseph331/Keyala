@@ -9,11 +9,31 @@ Source and current contract: https://github.com/iamjoseph331/Keyala/blob/dev/doc
 
 ## Availability: experimental preview
 
-Repository status checked on 2026-12-11. KFA is under staging testing, not enabled on the public production service. Use only a server whose operator has explicitly enabled KFA and supplied its base URL, with a supported Keyala phone app. Do not assume that https://app.keyala.io accepts agent requests.
+KFA is in staging testing and is not enabled on the public production service. Claude Code and Codex have both completed real Gemini calls on staging. xAI still awaits validation. ElevenLabs text-to-speech is unavailable. Check the grant for allowed models and limits.
 
-The current interface is HTTP. A local stdio MCP adapter is planned, but no install command or ready-to-use MCP package is offered here. ElevenLabs text-to-speech is planned. Gemini and xAI are present in the development contract but remain gated for real calls pending provider validation. The server's grant response is the source of allowed models and limits; do not infer availability from a provider name.
+## Claude Code and Codex on macOS
 
-## What you need
+The human installs the signed, notarized MCP server and pairs in their own terminal using the Keyala staging app.
+
+Already installed the formula? [Migrate once](https://github.com/iamjoseph331/homebrew-keyala#switching-from-the-formula) to keep your pairing and MCP settings.
+
+```sh
+brew tap iamjoseph331/keyala
+brew trust --cask iamjoseph331/keyala/keyala-agent
+brew install --cask keyala-agent
+```
+
+```sh
+keyala-agent pair --vendor gemini --server https://staging.keyala.io
+```
+
+Enter the code on the phone within 10 minutes, select the Gemini key and approve. Verify the account and key in the terminal and press Enter. Pair again after 24 hours.
+
+Choose the [plugin for your client](https://keyala.io/agents/) or register the server directly with `claude mcp add keyala -- keyala-agent mcp` or `codex mcp add keyala -- keyala-agent mcp`. Use only one method per client.
+
+Check `keyala_status` before calling `keyala_submit`. If it returns `pending`, ask the human to review the call on their phone and use `keyala_get` with the same `request_id`. Do not resubmit. Stop on `uncertain`.
+
+## What you need for direct HTTP integration
 
 - A human with a Keyala account, a supported phone app and their own provider API key stored in Keyala.
 - An operator-enabled KFA server URL.
@@ -21,7 +41,7 @@ The current interface is HTTP. A local stdio MCP adapter is planned, but no inst
 
 No app registration or developer app secret is required for agent pairing. Do not ask the human to paste a provider API key into chat or a source file.
 
-## Workflow
+## HTTP workflow
 
 Paths below are relative to the operator-provided server URL. This is a protocol outline, not a claim that every deployment exposes these routes.
 

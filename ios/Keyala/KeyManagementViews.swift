@@ -144,7 +144,10 @@ struct VaultView: View {
                         } label: {
                             HStack(spacing: 12) {
                                 ProviderMark(provider: provider)
-                                Text(provider.title)
+                                VStack(alignment: .leading) {
+                                    Text(provider.title)
+                                    SpeechAvailability(provider: provider)
+                                }
                                 Spacer()
                             }.frame(minHeight: 44).contentShape(Rectangle())
                                 .accessibilityElement(children: .combine)
@@ -243,6 +246,7 @@ struct VaultView: View {
                     }
                 VStack(alignment: .leading, spacing: 3) {
                     Text(name).font(.headline).foregroundStyle(KeyalaStyle.cream)
+                    SpeechAvailability(provider: provider)
                     Group {
                         if count == 1 { Text("1 key") }
                         else { Text("\(count) keys") }
@@ -367,6 +371,17 @@ private struct ProviderRemovalView: View {
     }
 }
 
+private struct SpeechAvailability: View {
+    let provider: Provider
+    var body: some View {
+        if provider.rawValue == "elevenlabs" {
+            Text("Text-to-speech isn't supported yet. Coming later.")
+                .font(.caption).foregroundStyle(KeyalaStyle.muted)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+    }
+}
+
 private struct R6KeySetupView: View {
     let initialProvider: Provider
     let onComputer: () -> Void
@@ -401,6 +416,7 @@ private struct R6KeySetupView: View {
                         }
                     }
                 }
+                SpeechAvailability(provider: provider)
                 LazyVGrid(columns: [GridItem(.adaptive(minimum: 100))], spacing: 12) {
                     ForEach(methods, id: \.rawValue) { method in
                         Button { perform(method) } label: {
@@ -454,6 +470,7 @@ private struct ProviderKeysView: View {
     var body: some View {
         List {
             Section {
+                SpeechAvailability(provider: provider)
                 if store.providers.first(where: { $0.provider == provider })?.capabilities.contains("proxy") ?? Provider.allCases.contains(provider) {
                     NavigationLink {
                         KeyUsageView(provider: provider)
@@ -538,6 +555,7 @@ private struct KeyEditorView: View {
                         ForEach(eligibleProviders) { Text($0.title).tag($0) }
                     }
                 } else { LabeledContent("Provider", value: provider.title) }
+                SpeechAvailability(provider: provider)
                 if showsMetadata {
                     Section {
                         TextField("Key name", text: $label)
@@ -1574,6 +1592,9 @@ struct UsageConnectionsView: View {
                     } label: {
                         Label("Add a key for \(provider.name)", systemImage: "plus")
                     }
+                    if !store.usageConnections.contains(where: { $0.vendor == provider.provider }) {
+                        SpeechAvailability(provider: provider.provider)
+                    }
                 }
             }.disabled(loading || busy)
             ForEach(store.usageConnections) { connection in
@@ -1670,6 +1691,7 @@ private struct UsageObservation: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             Text(connection.vendor.title).font(.headline)
+            SpeechAvailability(provider: connection.vendor)
             Text("\(connection.keyName) / ••••\(connection.keyLast4)").font(.subheadline)
             Text(connection.scope == .key ? "Key scope" : "Whole account scope")
                 .font(.footnote).foregroundStyle(KeyalaStyle.muted)

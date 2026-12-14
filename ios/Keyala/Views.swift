@@ -291,6 +291,7 @@ struct RequestDetailView: View {
     @Environment(\.accessibilityVoiceOverEnabled) private var voiceOver
     @State private var approvedHere = false
     @State private var remaining = 0
+    @State private var reporting = false
     private var counting: Bool {
         RequestHistory.shouldReturn(approvedHere: approvedHere, status: current.status, active: phase == .active, voiceOver: voiceOver)
     }
@@ -365,6 +366,9 @@ struct RequestDetailView: View {
                             }.font(.subheadline)
                         }
                     }
+                    ForEach(current.recordNotes, id: \.self) { note in
+                        Text(note).font(.subheadline)
+                    }
                     if current.status == "uncertain" {
                         Label(current.isAgent ? "Uncertain: final cost unknown. Not retried." : "The provider may have processed and charged for this request. It will not be retried automatically.", systemImage: "exclamationmark.triangle")
                             .font(.footnote).foregroundStyle(KeyalaStyle.warning)
@@ -416,8 +420,18 @@ struct RequestDetailView: View {
                         }
 
                     } else {
+                        Button("Report a problem") { stay(); reporting = true }
+                            .frame(minHeight: 44)
+                            .sheet(isPresented: $reporting) {
+                                NavigationStack { SupportReport(context: ReportContext(status: current.status, error: current.error, id: current.id)) }
+                            }
                         if let response = current.response {
-                            Card { DisclosureGroup("Provider response", isExpanded: $responseExpanded) { json(response) } }
+                            Card {
+                                VStack(alignment: .leading, spacing: 12) {
+                                    if let answer = current.xaiAnswer { Text(answer).textSelection(.enabled) }
+                                    DisclosureGroup("Provider response", isExpanded: $responseExpanded) { json(response) }
+                                }
+                            }
                         } else if !loadingDetail {
                             Text(LocalizedStringKey(APIError.couponMessage(for: current.error) ?? current.error ?? "No provider response was recorded.")).font(.subheadline).foregroundStyle(KeyalaStyle.muted)
                         }
@@ -1195,6 +1209,18 @@ struct GrantDetailView: View {
                             Text("Coupon calls must be approved one at a time.").font(.footnote).foregroundStyle(KeyalaStyle.muted)
                         }
                     }
+                    if let blocked = current.blockedCalls {
+                        Card {
+                            VStack(alignment: .leading, spacing: 8) {
+                                LabeledContent("Blocked in the last 30 days", value: blocked.total.formatted()).font(.headline)
+                                let since = AgentAccessRules.expiryDate(blocked.since)?.formatted(date: .abbreviated, time: .shortened) ?? blocked.since
+                                Text(String(format: localized("Counting since %@"), since)).font(.footnote)
+                                ForEach(blocked.byReason.sorted { $0.key < $1.key }, id: \.key) { entry in
+                                    LabeledContent(GrantRecord.BlockedCalls.label(for: entry.key), value: entry.value.formatted())
+                                }
+                            }
+                        }
+                    }
                     if updating { ProgressView() }
                 }.padding(20)
             }.safeAreaInset(edge: .bottom) {
@@ -1740,6 +1766,11 @@ struct SettingsView: View {
                         .toolbar(.visible, for: .navigationBar)
                 }
                 NavigationLink("Privacy") { PrivacyView().toolbar(.visible, for: .navigationBar) }
+                NavigationLink("About") {
+                    Form { Text("Keyala is a non-commercial concept project: Keyala charges nothing, you pay your providers directly (a coupon is paid by its issuer), and the best part is having fun building it.").font(.footnote) }
+                        .localizedNavigationTitle("About").navigationBarTitleDisplayMode(.inline)
+                        .toolbar(.visible, for: .navigationBar)
+                }
                 NavigationLink("Developer options") { DeveloperOptionsView().toolbar(.visible, for: .navigationBar) }
             }
         }
@@ -1895,6 +1926,7 @@ struct DeveloperOptionsView: View {
 enum ConnectEntry { case scan, manual, link }
 
 struct ConnectAppView: View {
+    @State private var reportContext: ReportContext?
     var addingKey = false
     var entry: ConnectEntry = .link
     @FocusState private var focusCode: Bool
@@ -1917,6 +1949,7 @@ struct ConnectAppView: View {
     @State private var scannerError: String?
     @State private var showPairPolicy = false
     @State private var selectedKeyID: String?
+    @State private var useOwnKey = false
     @State private var deciding = false
     @State private var loading = false
     private var enteredCode: String? { PairingLink.code(from: code) }
@@ -2036,7 +2069,10 @@ struct ConnectAppView: View {
                                     Label("Unverified app: name chosen by the developer", systemImage: "exclamationmark.triangle").foregroundStyle(KeyalaStyle.warning)
                                 }
                             }
-                            if let coupon = preview.coupon {
+                            if !preview.alternativeKeys.isEmpty {
+                                Toggle("Use my own key", isOn: $useOwnKey).disabled(deciding)
+                            }
+                            if let coupon = preview.coupon, !useOwnKey {
                                 if let claimed = coupon.coupon { CouponDetails(coupon: claimed) }
                                 else { CouponOfferDetails(preview: coupon) }
                                 Text("This connection uses sponsored credit for eligible calls. Your own keys stay unused. Every call needs your approval.")
@@ -2071,7 +2107,7 @@ struct ConnectAppView: View {
                                     Label("Billed through OpenRouter credits", systemImage: "arrow.triangle.branch").foregroundStyle(KeyalaStyle.teal)
                                     Text("This connection uses supported models through OpenRouter, including its downstream providers, instead of a direct provider key.").font(.footnote)
                                 }
-                                let eligible = store.keys.filter { $0.provider == preview.keyProvider }
+                                let eligible = useOwnKey ? preview.alternativeKeys : store.keys.filter { $0.provider == preview.keyProvider }
                                 if eligible.isEmpty {
                                     NavigationLink("Add your \(preview.keyProvider.title) key first") { VaultView(returnConnectCode: pairing.code, suggestedProvider: preview.keyProvider) }
                                 } else {
@@ -2122,7 +2158,9 @@ struct ConnectAppView: View {
             .onChange(of: store.linkGeneration) { _, _ in scannedValue = nil; showScanner = false }
             .onChange(of: store.contextGeneration) { _, _ in pairing = nil; selectedKeyID = nil; showPairPolicy = false; showScanner = false; scannerGeneration = nil }
             .task(id: previewTaskID) { await loadPreview() }
+            .sheet(item: $reportContext) { context in NavigationStack { SupportReport(context: context) } }
             .alert("Keyala", isPresented: $store.showError) {
+                Button("Report a problem") { reportContext = ReportContext(error: store.reportCode) }
                 Button("OK", role: .cancel) { }
             } message: { Text(store.errorMessage) }
             .sheet(isPresented: $showPairPolicy) { ApprovalPolicyView { policy in showPairPolicy = false; decide(approve: true, policy: policy) } }
@@ -2211,6 +2249,7 @@ struct ConnectAppView: View {
         guard screenshotPreview == nil else { return }
         pairing = nil
         selectedKeyID = nil
+        useOwnKey = false
         loading = false
         guard reviewRequested, let value = enteredCode, store.account != nil || store.demoMode else { return }
         guard PairingLink.matchesServer(code, activeServer: store.serverURL) else { return }
@@ -2220,14 +2259,16 @@ struct ConnectAppView: View {
         guard let preview = await store.connectPreview(code: value), !Task.isCancelled,
               generation == store.contextGeneration, enteredCode == value else { return }
         pairing = (value, generation, preview)
-        let eligible = store.keys.filter { $0.provider == preview.keyProvider }
-        if preview.coupon == nil, eligible.count == 1 { selectedKeyID = eligible.first?.id }
+        let eligible = preview.coupon == nil ? store.keys.filter { $0.provider == preview.keyProvider } : preview.alternativeKeys
+        if eligible.count == 1 { selectedKeyID = eligible.first?.id }
     }
     private func decide(approve: Bool, policy: Policy = .once) {
         guard !deciding, let pairing, pairing.code == enteredCode, pairing.generation == store.contextGeneration else { return }
-        let keyID = approve && pairing.preview.coupon == nil ? selectedKeyID : nil
-        if approve && pairing.preview.coupon == nil {
-            guard let keyID, store.keys.contains(where: { $0.id == keyID && $0.provider == pairing.preview.keyProvider }) else { return }
+        let needsKey = approve && (pairing.preview.coupon == nil || useOwnKey)
+        let keyID = needsKey ? selectedKeyID : nil
+        if needsKey {
+            let eligible = useOwnKey ? pairing.preview.alternativeKeys : store.keys
+            guard let keyID, eligible.contains(where: { $0.id == keyID && $0.provider == pairing.preview.keyProvider }) else { return }
         }
         deciding = true
         Task {
@@ -2529,9 +2570,12 @@ extension String {
 
 
 struct SupportView: View {
+    @State private var reporting = false
     var body: some View {
         Form {
             Section("Contact") {
+                Button { reporting = true } label: { Label("Report a problem", systemImage: "text.bubble") }
+                    .sheet(isPresented: $reporting) { NavigationStack { SupportReport(context: ReportContext()) } }
                 Link(destination: SupportContact.mailURL) { Label("Email support", systemImage: "envelope") }
                 Text(SupportContact.email).textSelection(.enabled)
                 Text("Include your app version and the steps that failed. Never send API keys, authorization headers, passwords or private prompts.").font(.footnote).foregroundStyle(KeyalaStyle.muted)
@@ -2569,6 +2613,15 @@ struct PrivacyView: View {
                 Text("Keyala stores request contents, provider responses, timestamps and usage-derived costs so you can inspect them later. Approved request contents are sent to the selected provider, and the calling app receives the response. That app may keep its own copy.")
                 Text("When OpenRouter routing is enabled, requests go through OpenRouter and its downstream providers and use OpenRouter credits.")
                 Text("Treat prompts and responses as account data. Avoid including information you do not want the selected provider or calling app to receive.")
+            }
+            Section("Privacy and data retention") {
+                Text("Requests and responses (the prompt, the reply, timestamps, model and computed cost) are stored so you can review them in the app. They are stored encrypted, and the prompt and reply are deleted 30 days after you decide on the request (or earlier if you delete your account). The exception is a request whose outcome is uncertain (the provider may or may not have received it): its content is kept until that is resolved or you delete your account. Cost, model and timestamps stay so the history and totals still add up.")
+                Text("Text-to-speech isn't supported yet. Coming later.")
+                Text("Records kept with your account, so you can tell who allowed each call and how it ended: how it was decided (on your phone, by a policy you set, by expiry or by revoking), a random id of the signed-in session that decided it (not your device or your identity), when it was sent, the provider's status code and request id, and why an outcome is uncertain. They stay until you delete your account. For an agent connection, the name the agent gave itself is stored and shown as self-reported.")
+                Text("Counts of calls refused before a request was recorded (reason, provider, model, hour) are kept 30 days; the app shows the totals for your own connections. A calibration log of estimated against reported cost (provider, model, size, UTC day; no account, connection or request id) is kept 13 months.")
+                Text("Server logs list each HTTP request's route, status and duration, and errors as fixed reason codes. They never contain keys, prompts, replies, emails, account ids or IP addresses, and the hosting service keeps them for a limited time (about 7 days).")
+                Text("Data goes to: the provider you chose (your key and the request), the app that made the request (the response), the hosting service this server runs on and its network edge (Cloudflare), which carry the traffic and supply your country code, and Apple or Google to deliver notifications to your phone. Your sign-in identity comes from Apple, Google, a passkey or the operator's own login.")
+                Text("Developer reports are aggregates only (counts, cost, model, country code). They never include prompts, responses, keys or personal identifiers.")
             }
             Section("Control and support") {
                 Text("Remove a provider key in Keys or disconnect an app in Apps. Removing a key does not delete your provider account or cancel a provider subscription. Already-sent requests cannot be recalled.")

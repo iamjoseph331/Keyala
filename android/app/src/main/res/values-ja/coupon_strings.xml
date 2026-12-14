@@ -53,4 +53,6 @@
     <string name="coupon_step_one">このアプリからのリクエストだけに使用します。</string>
     <string name="coupon_step_two">リクエストごとに、あなたの承認を求めます。</string>
     <string name="coupon_step_three">使い切ると停止し、個人キーに切り替わることはありません。</string>
+    <string name="connect_coupon">クーポンを使う</string>
+    <string name="connect_own_key">自分のキーを使う</string>
 </resources>

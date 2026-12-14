@@ -154,7 +154,8 @@ pub struct Api {
 impl Api {
     pub fn new(server: &str, token: Option<String>) -> Api {
         let http = reqwest::blocking::Client::builder()
-            .timeout(Duration::from_secs(30))
+            // short: a tool call's deadline (45 s) plus one request must stay under Codex's 60 s tool timeout
+            .timeout(Duration::from_secs(10))
             .user_agent(concat!("keyala-agent/", env!("CARGO_PKG_VERSION")))
             .build()
             .expect("http client");

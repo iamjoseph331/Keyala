@@ -1,6 +1,1501 @@
 {
   "sourceLanguage": "en",
   "strings": {
+    "Cost exceeds the limit": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cost exceeds the limit"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "費用超過上限"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "費用が上限を超過"
+          }
+        }
+      }
+    },
+    "Cost could not be estimated": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cost could not be estimated"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "無法估算費用"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "費用を見積もれません"
+          }
+        }
+      }
+    },
+    "Model not allowed": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Model not allowed"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "不允許此模型"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "許可されていないモデル"
+          }
+        }
+      }
+    },
+    "Model pricing unavailable": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Model pricing unavailable"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "缺少模型價格"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "モデルの料金が不明"
+          }
+        }
+      }
+    },
+    "Model unavailable via OpenRouter": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Model unavailable via OpenRouter"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "無法透過 OpenRouter 使用此模型"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "OpenRouter 経由で利用できないモデル"
+          }
+        }
+      }
+    },
+    "Provider mismatch": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Provider mismatch"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "供應商不符"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "プロバイダーの不一致"
+          }
+        }
+      }
+    },
+    "Invalid request format": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Invalid request format"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "請求格式錯誤"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "リクエストの形式が不正"
+          }
+        }
+      }
+    },
+    "Unsupported option": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Unsupported option"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "不支援的選項"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "未対応のオプション"
+          }
+        }
+      }
+    },
+    "Unsupported content": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Unsupported content"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "不支援的內容"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "未対応のコンテンツ"
+          }
+        }
+      }
+    },
+    "Streaming unavailable": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Streaming unavailable"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "不支援串流"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ストリーミング非対応"
+          }
+        }
+      }
+    },
+    "Input exceeds the limit": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Input exceeds the limit"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "輸入超過上限"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "入力が上限を超過"
+          }
+        }
+      }
+    },
+    "Token limit too high": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Token limit too high"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "設定的 Token 上限過高"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "トークン上限の設定値が過大"
+          }
+        }
+      }
+    },
+    "Request ID reused with different content": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Request ID reused with different content"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "同一請求識別碼用於不同內容"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "同じリクエスト ID で内容が異なります"
+          }
+        }
+      }
+    },
+    "Missing idempotency key": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Missing idempotency key"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "缺少冪等金鑰"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "冪等性キーがありません"
+          }
+        }
+      }
+    },
+    "Too many pending requests": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Too many pending requests"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "待審請求過多"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "承認待ちの件数が上限を超過"
+          }
+        }
+      }
+    },
+    "Too many calls": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Too many calls"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "呼叫過於頻繁"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "呼び出し頻度が上限を超過"
+          }
+        }
+      }
+    },
+    "Audio storage full": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Audio storage full"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "音訊儲存空間已滿"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "音声の保存容量が不足"
+          }
+        }
+      }
+    },
+    "Agent access disabled": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Agent access disabled"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已停用 Agent 存取"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "エージェントの利用が無効"
+          }
+        }
+      }
+    },
+    "No key available": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No key available"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "沒有可用的金鑰"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "利用可能なキーがありません"
+          }
+        }
+      }
+    },
+    "Insufficient allowance": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Insufficient allowance"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "剩餘額度不足"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "利用可能な残高が不足"
+          }
+        }
+      }
+    },
+    "Coupon used up": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Coupon used up"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "優惠券已用完"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "クーポンの上限に到達"
+          }
+        }
+      }
+    },
+    "Coupon expired": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Coupon expired"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "優惠券已過期"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "クーポンの期限切れ"
+          }
+        }
+      }
+    },
+    "Model excluded by coupon": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Model excluded by coupon"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "優惠券不適用此模型"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "クーポン対象外のモデル"
+          }
+        }
+      }
+    },
+    "Blocked in the last 30 days": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Blocked in the last 30 days"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "近 30 天攔截次數"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "過去30日間のブロック件数"
+          }
+        }
+      }
+    },
+    "Counting since %@": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Counting since %@"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "自 %@ 起統計"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ から集計"
+          }
+        }
+      }
+    },
+    "Decision made on the phone": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Decision made on the phone"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "在手機上決定"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "スマートフォンで判断"
+          }
+        }
+      }
+    },
+    "Allowed by your rule": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Allowed by your rule"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "依你的規則允許"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "設定したルールで許可"
+          }
+        }
+      }
+    },
+    "Decision time expired": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Decision time expired"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已超過決定期限"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "承認期限切れ"
+          }
+        }
+      }
+    },
+    "Connection revoked": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Connection revoked"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "連線已撤銷"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "接続の許可を取り消しました"
+          }
+        }
+      }
+    },
+    "All connections stopped": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "All connections stopped"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已停止所有連線"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "すべての接続を停止しました"
+          }
+        }
+      }
+    },
+    "App deleted": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "App deleted"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "App 已刪除"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "アプリが削除されました"
+          }
+        }
+      }
+    },
+    "Permission check failed before sending": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Permission check failed before sending"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "送出前未通過權限檢查"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "送信前の権限確認に失敗しました"
+          }
+        }
+      }
+    },
+    "Coupon revoked": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Coupon revoked"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "優惠券已撤銷"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "クーポンが取り消されました"
+          }
+        }
+      }
+    },
+    "Coupon closed": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Coupon closed"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "優惠券已停用"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "クーポンの利用が終了しました"
+          }
+        }
+      }
+    },
+    "Server restarted during processing": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Server restarted during processing"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "處理期間伺服器重新啟動"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "処理中にサーバーが再起動しました"
+          }
+        }
+      }
+    },
+    "Provider timed out": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Provider timed out"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "等待供應商回應逾時"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "プロバイダーの応答待ちがタイムアウトしました"
+          }
+        }
+      }
+    },
+    "Network connection interrupted": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Network connection interrupted"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "網路連線中斷"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "通信が途切れました"
+          }
+        }
+      }
+    },
+    "Provider response interrupted": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Provider response interrupted"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "供應商回應中斷"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "プロバイダーの応答が途切れました"
+          }
+        }
+      }
+    },
+    "Sending did not finish in time": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sending did not finish in time"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "未能在期限內完成傳送"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "時間内に送信が完了しませんでした"
+          }
+        }
+      }
+    },
+    "Operator review suggests the call ran. The outcome remains uncertain.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Operator review suggests the call ran. The outcome remains uncertain."
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "營運者審查後判斷可能已執行，結果仍不確定。"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "運営者の確認では実行された可能性があります。結果は未確定です。"
+          }
+        }
+      }
+    },
+    "Operator review suggests the call did not run. The outcome remains uncertain.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Operator review suggests the call did not run. The outcome remains uncertain."
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "營運者審查後判斷可能未執行，結果仍不確定。"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "運営者の確認では実行されなかった可能性があります。結果は未確定です。"
+          }
+        }
+      }
+    },
+    "Operator review could not determine whether the call ran.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Operator review could not determine whether the call ran."
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "營運者審查後仍無法確認是否已執行。"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "運営者が確認しましたが、実行の有無は不明です。"
+          }
+        }
+      }
+    },
+    "Privacy and data retention": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Privacy and data retention"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "隱私與資料保存"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "プライバシーとデータの保存"
+          }
+        }
+      }
+    },
+    "Requests and responses (the prompt, the reply, timestamps, model and computed cost) are stored so you can review them in the app. They are stored encrypted, and the prompt and reply are deleted 30 days after you decide on the request (or earlier if you delete your account). The exception is a request whose outcome is uncertain (the provider may or may not have received it): its content is kept until that is resolved or you delete your account. Cost, model and timestamps stay so the history and totals still add up.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Requests and responses (the prompt, the reply, timestamps, model and computed cost) are stored so you can review them in the app. They are stored encrypted, and the prompt and reply are deleted 30 days after you decide on the request (or earlier if you delete your account). The exception is a request whose outcome is uncertain (the provider may or may not have received it): its content is kept until that is resolved or you delete your account. Cost, model and timestamps stay so the history and totals still add up."
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "請求與回應（提示內容、回覆、時間、模型與計算出的費用）會保存，方便你在 App 中查看。內容以加密方式保存，並在你做出決定 30 天後刪除提示與回覆（刪除帳號時會更早刪除）。例外是結果不明的請求（供應商可能收到，也可能沒收到）：其內容會保留到釐清為止，或直到你刪除帳號。費用、模型與時間會保留，讓歷史紀錄與總額仍然正確。"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "リクエストとレスポンス（プロンプト、返答、日時、モデル、計算した費用）は、アプリで確認できるよう保存されます。内容は暗号化して保存され、プロンプトと返答は承認または拒否から 30 日後に削除されます（アカウントを削除した場合はその時点で削除）。例外は結果が不明なリクエスト（プロバイダーに届いたかどうか分からないもの）で、その内容は確認できるまで、またはアカウントを削除するまで保存されます。費用、モデル、日時は履歴と合計のために残ります。"
+          }
+        }
+      }
+    },
+    "Records kept with your account, so you can tell who allowed each call and how it ended: how it was decided (on your phone, by a policy you set, by expiry or by revoking), a random id of the signed-in session that decided it (not your device or your identity), when it was sent, the provider's status code and request id, and why an outcome is uncertain. They stay until you delete your account. For an agent connection, the name the agent gave itself is stored and shown as self-reported.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Records kept with your account, so you can tell who allowed each call and how it ended: how it was decided (on your phone, by a policy you set, by expiry or by revoking), a random id of the signed-in session that decided it (not your device or your identity), when it was sent, the provider's status code and request id, and why an outcome is uncertain. They stay until you delete your account. For an agent connection, the name the agent gave itself is stored and shown as self-reported."
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "跟著你的帳號保存的紀錄，讓你知道每次呼叫是誰允許、結果如何：決定方式（在手機上、依你設定的規則、逾時或撤銷）、做出決定的登入 session 的隨機 id（不是你的裝置或身分）、送出時間、供應商的狀態碼與 request id，以及結果不明的原因。保存到你刪除帳號為止。Agent 連線會保存 Agent 自稱的名稱，並標示為自稱。"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "各呼び出しを誰が許可し、どう終わったかが分かるよう、アカウントとともに保存する記録：決定の方法（スマートフォンで、設定したルールで、期限切れ、または取り消し）、決定したログインセッションのランダムな ID（端末や本人を示すものではありません）、送信日時、プロバイダーのステータスコードとリクエスト ID、結果が不明な理由。アカウントを削除するまで保存されます。エージェント接続では、エージェントが名乗った名前を保存し、自己申告として表示します。"
+          }
+        }
+      }
+    },
+    "Counts of calls refused before a request was recorded (reason, provider, model, hour) are kept 30 days; the app shows the totals for your own connections. A calibration log of estimated against reported cost (provider, model, size, UTC day; no account, connection or request id) is kept 13 months.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Counts of calls refused before a request was recorded (reason, provider, model, hour) are kept 30 days; the app shows the totals for your own connections. A calibration log of estimated against reported cost (provider, model, size, UTC day; no account, connection or request id) is kept 13 months."
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "在建立請求紀錄之前就被拒絕的呼叫，只記次數（原因、供應商、模型、小時），保存 30 天；App 會顯示你自己連線的總數。估算費用與回報費用的校準紀錄（供應商、模型、大小、UTC 日期；不含帳號、連線或請求 id）保存 13 個月。"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "リクエストの記録が作られる前に拒否された呼び出しは、件数のみ（理由、プロバイダー、モデル、時間帯）を 30 日間保存し、アプリではご自身の接続の合計を表示します。見積もり費用と報告された費用の較正記録（プロバイダー、モデル、サイズ、UTC の日付。アカウント、接続、リクエストの ID は含みません）は 13 か月保存します。"
+          }
+        }
+      }
+    },
+    "Server logs list each HTTP request's route, status and duration, and errors as fixed reason codes. They never contain keys, prompts, replies, emails, account ids or IP addresses, and the hosting service keeps them for a limited time (about 7 days).": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Server logs list each HTTP request's route, status and duration, and errors as fixed reason codes. They never contain keys, prompts, replies, emails, account ids or IP addresses, and the hosting service keeps them for a limited time (about 7 days)."
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "伺服器日誌記錄每個 HTTP 請求的路由、狀態與耗時，錯誤只記固定的原因代碼。日誌不含金鑰、提示內容、回覆、email、帳號 id 或 IP 位址，由主機服務保存一段有限的時間（約 7 天）。"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "サーバーのログには、各 HTTP リクエストのルート、ステータス、所要時間と、固定の理由コードによるエラーのみを記録します。キー、プロンプト、返答、メールアドレス、アカウント ID、IP アドレスは含まず、ホスティングサービスが一定期間（約 7 日間）保存します。"
+          }
+        }
+      }
+    },
+    "Data goes to: the provider you chose (your key and the request), the app that made the request (the response), the hosting service this server runs on and its network edge (Cloudflare), which carry the traffic and supply your country code, and Apple or Google to deliver notifications to your phone. Your sign-in identity comes from Apple, Google, a passkey or the operator's own login.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Data goes to: the provider you chose (your key and the request), the app that made the request (the response), the hosting service this server runs on and its network edge (Cloudflare), which carry the traffic and supply your country code, and Apple or Google to deliver notifications to your phone. Your sign-in identity comes from Apple, Google, a passkey or the operator's own login."
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "資料會送到：你選擇的供應商（金鑰與請求）、發出請求的 App（回應）、本伺服器所在的主機服務及其網路邊緣（Cloudflare，負責傳遞流量並提供你的國家代碼），以及負責把通知送到你手機的 Apple 或 Google。登入身分來自 Apple、Google、通行密鑰或營運者自己的登入方式。"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "データの送信先：選択したプロバイダー（キーとリクエスト）、リクエストしたアプリ（レスポンス）、このサーバーが動作するホスティングサービスとそのネットワークエッジ（Cloudflare。通信を中継し、国コードを提供します）、通知をスマートフォンに届ける Apple または Google。ログイン情報は Apple、Google、パスキー、または運営者独自のログインに由来します。"
+          }
+        }
+      }
+    },
+    "Developer reports are aggregates only (counts, cost, model, country code). They never include prompts, responses, keys or personal identifiers.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Developer reports are aggregates only (counts, cost, model, country code). They never include prompts, responses, keys or personal identifiers."
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "開發者報表只有彙總資料（次數、費用、模型、國家代碼），不含提示內容、回應、金鑰或個人識別資訊。"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "開発者レポートは集計のみ（件数、費用、モデル、国コード）で、プロンプト、レスポンス、キー、個人を特定できる情報は含みません。"
+          }
+        }
+      }
+    },
+    "Report a problem": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Report a problem"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "回報問題"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "問題を報告"
+          }
+        }
+      }
+    },
+    "Steps to reproduce": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Steps to reproduce"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "重現步驟"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "再現手順"
+          }
+        }
+      }
+    },
+    "Expected result": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Expected result"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "預期結果"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "期待した結果"
+          }
+        }
+      }
+    },
+    "Actual result": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Actual result"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "實際結果"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "実際の結果"
+          }
+        }
+      }
+    },
+    "Leave out keys, passwords, codes, QR images, private conversations and personal details.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Leave out keys, passwords, codes, QR images, private conversations and personal details."
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "請勿提供金鑰、密碼、代碼、QR 碼、私人對話或個人資料。"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "キー、パスワード、コード、QR コード、非公開の会話、個人情報は含めないでください。"
+          }
+        }
+      }
+    },
+    "Include diagnostics": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Include diagnostics"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "附上診斷資訊"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "診断情報を含める"
+          }
+        }
+      }
+    },
+    "App version, device, language, time, environment and error category only. No activity logs.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "App version, device, language, time, environment and error category only. No activity logs."
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "僅包含版本、裝置、語言、時間、環境與錯誤類別，不含操作紀錄。"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "バージョン、端末、言語、日時、環境、エラーの種類のみ。操作履歴は含みません。"
+          }
+        }
+      }
+    },
+    "Include request ID": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Include request ID"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "附上請求 ID"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "リクエスト ID を含める"
+          }
+        }
+      }
+    },
+    "Report preview": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Report preview"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "預覽回報內容"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "報告内容のプレビュー"
+          }
+        }
+      }
+    },
+    "Open email draft": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Open email draft"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "開啟郵件草稿"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "メールの下書きを開く"
+          }
+        }
+      }
+    },
+    "Copy report": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Copy report"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "複製回報內容"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "報告内容をコピー"
+          }
+        }
+      }
+    },
+    "Copy email address": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Copy email address"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "複製電子郵件地址"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "メールアドレスをコピー"
+          }
+        }
+      }
+    },
+    "Copied": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Copied"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已複製"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "コピーしました"
+          }
+        }
+      }
+    },
+    "Offline or no email app? Copy the report and address to send later.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Offline or no email app? Copy the report and address to send later."
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "離線或沒有郵件 App 時，可複製內容與地址，稍後再寄。"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "オフラインの場合やメールアプリがない場合は、内容と宛先をコピーして後で送信できます。"
+          }
+        }
+      }
+    },
+    "Optional screenshot: hide sensitive details first, then attach and review it in your email app. Remove large images if sending fails.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Optional screenshot: hide sensitive details first, then attach and review it in your email app. Remove large images if sending fails."
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "如需附上截圖，請先遮蔽敏感內容，再到郵件 App 加入並檢查。若寄送失敗，請移除大圖。"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "スクリーンショットを添付する場合は機密情報を隠し、メールアプリで添付して確認してください。送信できない場合は大きな画像を削除してください。"
+          }
+        }
+      }
+    },
+    "Could not open email. Copy the report and address instead.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Could not open email. Copy the report and address instead."
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "無法開啟郵件，請複製回報內容和地址。"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "メールを開けません。報告内容と宛先をコピーしてください。"
+          }
+        }
+      }
+    },
     "Enable in system settings": {
       "extractionState": "manual",
       "localizations": {
@@ -1814,6 +3309,29 @@
           "stringUnit": {
             "state": "translated",
             "value": "接続して毎回確認"
+          }
+        }
+      }
+    },
+    "Use my own key": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Use my own key"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "自分のキーを使う"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "使用自己的 Key"
           }
         }
       }
@@ -18710,6 +20228,72 @@
           "stringUnit": {
             "state": "translated",
             "value": "リクエストが変更されました。もう一度確認してください。"
+          }
+        }
+      }
+    },
+    "About": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "About"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "關於"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "このアプリについて"
+          }
+        }
+      }
+    },
+    "Keyala is a non-commercial concept project: Keyala charges nothing, you pay your providers directly (a coupon is paid by its issuer), and the best part is having fun building it.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Keyala is a non-commercial concept project: Keyala charges nothing, you pay your providers directly (a coupon is paid by its issuer), and the best part is having fun building it."
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Keyala 是非商業的概念專案：Keyala 不收任何費用，費用由你直接付給供應商（Coupon 由發放者支付）。最大的收穫是做得開心。"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Keyala は非商用のコンセプトプロジェクトです。Keyala は料金を一切いただかず、費用はプロバイダーに直接お支払いいただきます（クーポンは発行者が負担します）。いちばんの収穫は、作ること自体を楽しめることです。"
+          }
+        }
+      }
+    },
+    "Text-to-speech isn't supported yet. Coming later.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Text-to-speech isn't supported yet. Coming later."
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "語音合成暫不支援，之後會做。"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "音声合成はまだ対応していません。今後対応予定です。"
           }
         }
       }

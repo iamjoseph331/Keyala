@@ -3,7 +3,7 @@ name = "keyala-agent"
 version = "0.1.0"
 edition = "2021"
 description = "Local MCP server and CLI that lets a coding agent call an AI vendor through Keyala, one phone approval per call"
-license = "MIT"
+license = "Apache-2.0"
 publish = false
 
 [dependencies]
