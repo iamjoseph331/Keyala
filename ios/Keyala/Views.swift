@@ -426,7 +426,12 @@ struct RequestDetailView: View {
                                 NavigationStack { SupportReport(context: ReportContext(status: current.status, error: current.error, id: current.id)) }
                             }
                         if let response = current.response {
-                            Card { DisclosureGroup("Provider response", isExpanded: $responseExpanded) { json(response) } }
+                            Card {
+                                VStack(alignment: .leading, spacing: 12) {
+                                    if let answer = current.xaiAnswer { Text(answer).textSelection(.enabled) }
+                                    DisclosureGroup("Provider response", isExpanded: $responseExpanded) { json(response) }
+                                }
+                            }
                         } else if !loadingDetail {
                             Text(LocalizedStringKey(APIError.couponMessage(for: current.error) ?? current.error ?? "No provider response was recorded.")).font(.subheadline).foregroundStyle(KeyalaStyle.muted)
                         }

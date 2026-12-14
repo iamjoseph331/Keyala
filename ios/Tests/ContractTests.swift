@@ -318,6 +318,16 @@ enum ContractTests {
         shortcut.grantKind = "app"
         shortcut.estimatedCostMicrousd = 50_000
         precondition(shortcut.canApproveWithSwipe && shortcut.readableMessages.first?.text == "繁體中文と日本語")
+        var grok = shortcut
+        grok.provider = Provider(rawValue: "xai")
+        grok.payload = .object(["instructions": .string("Translate"), "input": .string("Hello")])
+        precondition(grok.readableMessages.map(\.text) == ["Translate", "Hello"])
+        grok.payload = .object(["input": .array([.object(["role": .string("user"), "content": .string("Hi")])])])
+        precondition(grok.readableMessages.first?.text == "Hi")
+        grok.response = .object(["output": .array([.object(["content": .array([.object(["type": .string("output_text"), "text": .string("你好")])])])])])
+        precondition(grok.xaiAnswer == "你好")
+        grok.response = .object(["output": .array([.object(["type": .string("reasoning")])])])
+        precondition(grok.xaiAnswer == nil)
         shortcut.estimatedCostMicrousd = 50_001
         precondition(!shortcut.canApproveWithSwipe)
         shortcut.estimatedCostMicrousd = -1

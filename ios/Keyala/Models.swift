@@ -788,7 +788,14 @@ extension RequestRecord {
         }
         var messages: [RequestMessage] = []
         if let system = body["system"] { messages.append(.init(id: messages.count, role: "System", text: content(system))) }
-        if case .array(let rows)? = body["messages"] {
+        let responses = provider.rawValue == "xai"
+        if responses, let instructions = body["instructions"] {
+            messages.append(.init(id: messages.count, role: "System", text: content(instructions)))
+        }
+        if responses, case .string(let input)? = body["input"] {
+            messages.append(.init(id: messages.count, role: "User", text: input))
+        }
+        if case .array(let rows)? = body[responses ? "input" : "messages"] {
             for row in rows {
                 guard case .object(let message) = row else {
                     messages.append(.init(id: messages.count, role: "Message", text: row.prettyPrinted)); continue
@@ -800,6 +807,21 @@ extension RequestRecord {
             }
         }
         return messages
+    }
+
+    var xaiAnswer: String? {
+        guard provider.rawValue == "xai", case .object(let body)? = response,
+              case .array(let output)? = body["output"] else { return nil }
+        var texts: [String] = []
+        for case .object(let item) in output {
+            guard case .array(let parts)? = item["content"] else { continue }
+            for case .object(let part) in parts {
+                if case .string("output_text")? = part["type"], case .string(let text)? = part["text"] {
+                    texts.append(text)
+                }
+            }
+        }
+        return texts.isEmpty ? nil : texts.joined(separator: "\n\n")
     }
 }
 
