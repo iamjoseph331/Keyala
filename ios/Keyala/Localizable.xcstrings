@@ -3313,6 +3313,29 @@
         }
       }
     },
+    "Use my own key": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Use my own key"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "自分のキーを使う"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "使用自己的 Key"
+          }
+        }
+      }
+    },
     "Connect with coupon": {
       "localizations": {
         "zh-Hant": {

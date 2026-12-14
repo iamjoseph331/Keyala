@@ -1138,7 +1138,11 @@ import WidgetKit
         if pendingEnrollmentID == id { pendingEnrollmentID = nil }
     }
     func connectDecision(code: String, approve: Bool, policy: Policy, preview: ConnectPreview, keyID: String? = nil) async -> Bool {
-        guard !approve || preview.coupon?.canConnect != false else { return false }
+        if approve, let coupon = preview.coupon {
+            if let keyID {
+                guard preview.alternativeKeys.contains(where: { $0.id == keyID }) else { return false }
+            } else if !coupon.canConnect { return false }
+        }
         if demoMode {
             infoMessage = "Demo pairing action is local only. No grant token or connection was created."
             return true
@@ -1146,7 +1150,8 @@ import WidgetKit
         let generation = contextGeneration; let api = client
         do {
             let safePolicy = preview.isAgent || preview.coupon != nil ? Policy.once : policy
-            try await api.connectDecision(code: code, approve: approve, policy: safePolicy, billingVendor: preview.keyProvider, keyID: preview.coupon == nil ? keyID : nil)
+            try await api.connectDecision(code: code, approve: approve, policy: safePolicy, billingVendor: keyID == nil ? preview.vendor : preview.keyProvider,
+                                          keyID: keyID, couponBatchID: keyID == nil ? preview.coupon?.batchID : nil)
             guard generation == contextGeneration else { return false }
             if approve && preview.isAgent {
                 showSuccess(String(format: localized("Connected %@"), preview.clientLabel ?? preview.app.name))

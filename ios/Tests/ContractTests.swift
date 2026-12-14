@@ -421,6 +421,12 @@ enum ContractTests {
         }
         let sponsoredPairing = try decoder.decode(ConnectPreview.self, from: Data(#"{"app":{"name":"Sketchpad"},"vendor":"openai","requires_ask":true,"coupon":\#(offerJSON)}"#.utf8))
         precondition(sponsoredPairing.requiresAsk == true && sponsoredPairing.coupon?.coupon?.id == coupon.id)
+        var automatic = try decoder.decode(ConnectPreview.self, from: Data(#"{"kind":"app","app":{"name":"Sketchpad"},"vendor":"openai","coupon_auto_applied":true,"key_billing_vendor":"openrouter","coupon":\#(offerJSON),"keys":[{"id":"a","name":"A","vendor":"openrouter","last4":"1111"},{"id":"b","name":"B","vendor":"openai","last4":"2222"},{"id":"c","name":"C","vendor":"openrouter","last4":"3333"}]}"#.utf8))
+        precondition(automatic.keyProvider == .openRouter && automatic.alternativeKeys.map(\.id) == ["a", "c"])
+        automatic.couponAutoApplied = false
+        precondition(automatic.alternativeKeys.isEmpty)
+        automatic.couponAutoApplied = nil
+        precondition(automatic.alternativeKeys.isEmpty)
         let sponsoredGrant = try decoder.decode(GrantRecord.self, from: Data(#"{"id":"grant-1","app":{"id":"app-1","name":"Sketchpad"},"vendor":"openai","policy":{"mode":"ask"},"coupon":\#(couponJSON)}"#.utf8))
         precondition(sponsoredGrant.coupon?.id == coupon.id && !sponsoredGrant.trust && grant.coupon == nil)
         let fundedDetail = #"{"id":"req-1","grant_id":"grant-1","app":{"id":"app-1","name":"Sketchpad"},"vendor":"openai","model":"gpt-4.1-mini","status":"pending","estimated_usd":0.000028,"created_at":"2026-11-14T08:22:00Z","payload":{"system":"System prompt","messages":[{"role":"user","content":"User prompt"}]},"coupon":\#(couponJSON)}"#

@@ -1949,6 +1949,7 @@ struct ConnectAppView: View {
     @State private var scannerError: String?
     @State private var showPairPolicy = false
     @State private var selectedKeyID: String?
+    @State private var useOwnKey = false
     @State private var deciding = false
     @State private var loading = false
     private var enteredCode: String? { PairingLink.code(from: code) }
@@ -2068,7 +2069,10 @@ struct ConnectAppView: View {
                                     Label("Unverified app: name chosen by the developer", systemImage: "exclamationmark.triangle").foregroundStyle(KeyalaStyle.warning)
                                 }
                             }
-                            if let coupon = preview.coupon {
+                            if !preview.alternativeKeys.isEmpty {
+                                Toggle("Use my own key", isOn: $useOwnKey).disabled(deciding)
+                            }
+                            if let coupon = preview.coupon, !useOwnKey {
                                 if let claimed = coupon.coupon { CouponDetails(coupon: claimed) }
                                 else { CouponOfferDetails(preview: coupon) }
                                 Text("This connection uses sponsored credit for eligible calls. Your own keys stay unused. Every call needs your approval.")
@@ -2103,7 +2107,7 @@ struct ConnectAppView: View {
                                     Label("Billed through OpenRouter credits", systemImage: "arrow.triangle.branch").foregroundStyle(KeyalaStyle.teal)
                                     Text("This connection uses supported models through OpenRouter, including its downstream providers, instead of a direct provider key.").font(.footnote)
                                 }
-                                let eligible = store.keys.filter { $0.provider == preview.keyProvider }
+                                let eligible = useOwnKey ? preview.alternativeKeys : store.keys.filter { $0.provider == preview.keyProvider }
                                 if eligible.isEmpty {
                                     NavigationLink("Add your \(preview.keyProvider.title) key first") { VaultView(returnConnectCode: pairing.code, suggestedProvider: preview.keyProvider) }
                                 } else {
@@ -2245,6 +2249,7 @@ struct ConnectAppView: View {
         guard screenshotPreview == nil else { return }
         pairing = nil
         selectedKeyID = nil
+        useOwnKey = false
         loading = false
         guard reviewRequested, let value = enteredCode, store.account != nil || store.demoMode else { return }
         guard PairingLink.matchesServer(code, activeServer: store.serverURL) else { return }
@@ -2254,14 +2259,16 @@ struct ConnectAppView: View {
         guard let preview = await store.connectPreview(code: value), !Task.isCancelled,
               generation == store.contextGeneration, enteredCode == value else { return }
         pairing = (value, generation, preview)
-        let eligible = store.keys.filter { $0.provider == preview.keyProvider }
-        if preview.coupon == nil, eligible.count == 1 { selectedKeyID = eligible.first?.id }
+        let eligible = preview.coupon == nil ? store.keys.filter { $0.provider == preview.keyProvider } : preview.alternativeKeys
+        if eligible.count == 1 { selectedKeyID = eligible.first?.id }
     }
     private func decide(approve: Bool, policy: Policy = .once) {
         guard !deciding, let pairing, pairing.code == enteredCode, pairing.generation == store.contextGeneration else { return }
-        let keyID = approve && pairing.preview.coupon == nil ? selectedKeyID : nil
-        if approve && pairing.preview.coupon == nil {
-            guard let keyID, store.keys.contains(where: { $0.id == keyID && $0.provider == pairing.preview.keyProvider }) else { return }
+        let needsKey = approve && (pairing.preview.coupon == nil || useOwnKey)
+        let keyID = needsKey ? selectedKeyID : nil
+        if needsKey {
+            let eligible = useOwnKey ? pairing.preview.alternativeKeys : store.keys
+            guard let keyID, eligible.contains(where: { $0.id == keyID && $0.provider == pairing.preview.keyProvider }) else { return }
         }
         deciding = true
         Task {
