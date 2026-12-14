@@ -1,5 +1,8 @@
 package io.keyala.android
 
+import android.content.Intent
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.selection.selectable
@@ -38,7 +41,7 @@ internal fun eligibleKeys(keys: List<JsonObject>, vendor: String) =
 
 internal data class WalletScope(val type: String, val id: String? = null, val vendor: String? = null)
 
-@Composable internal fun WalletScreen(vm: KeyalaViewModel, verify: suspend () -> Boolean, open: (String) -> Unit) {
+@Composable internal fun WalletScreen(vm: KeyalaViewModel, verify: suspend () -> Boolean, open: (String) -> Unit, scan: () -> Unit, onNested: (Boolean) -> Unit) {
     val keys by vm.keys.collectAsStateWithLifecycle()
     val refresh by vm.walletRefresh.collectAsStateWithLifecycle()
     val providers by vm.providers.collectAsStateWithLifecycle()
@@ -56,8 +59,13 @@ internal data class WalletScope(val type: String, val id: String? = null, val ve
     var reload by remember { mutableIntStateOf(0) }
     val selected = keys.find { it.text("id") == keyId }
     val providerKeys = keys.filter { it.text("vendor") == vendor }
-    val registeredVendors = providers.map { it.text("id") }
-    val providerLabel: (String) -> String = { id -> providers.find { it.text("id") == id }?.text("name").orEmpty().ifBlank { id } }
+    val list by vm.providerList.collectAsStateWithLifecycle()
+    val keyed = keys.vendors()
+    val rows = list.visible(keyed)
+    var editing by remember { mutableStateOf(false) }
+    var removal by remember(vm.sessionRevision) { mutableStateOf<ProviderRemoval?>(null) }
+    var computer by remember { mutableStateOf(false) }
+    val providerLabel: (String) -> String = { id -> providers.find { it.text("id") == id }?.text("name").orEmpty().ifBlank { providerTitle(id) } }
     val scope = when {
         selected != null -> WalletScope("key", keyId, vendor)
         project != null -> WalletScope("project", project, vendor)
@@ -74,6 +82,11 @@ internal data class WalletScope(val type: String, val id: String? = null, val ve
         }
     }
     LaunchedEffect(vm, refresh) { vm.loadProviders(); vm.loadUsageConnections() }
+    DisposableEffect(statements, vendor, editing) {
+        onNested(statements || vendor != null || editing)
+        onDispose { onNested(false) }
+    }
+    BackHandler(editing) { editing = false }
     BackHandler(statements || vendor != null, back)
     if (statements || vendor != null) TextButton(onClick = back) { Text(t(Text.Close)) }
     if (statements) {
@@ -83,6 +96,7 @@ internal data class WalletScope(val type: String, val id: String? = null, val ve
     val usageOnly = providers.find { it.text("id") == vendor }?.let {
         it.hasCapability("usage_connection") && !it.hasCapability("proxy")
     } == true
+    if (vendor == "elevenlabs") Hint(stringResource(R.string.elevenlabs_speech))
     if (!usageOnly) Receipt {
         Text(t(Text.WalletDisplay), style = MaterialTheme.typography.titleSmall)
         Row(Modifier.selectableGroup(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -147,18 +161,76 @@ internal data class WalletScope(val type: String, val id: String? = null, val ve
                 }
             }
             val historicVendors = usageSummary?.get("groups")?.objects().orEmpty().map { it.text("id") }
-            (registeredVendors + keys.map { it.text("vendor") } + historicVendors).filter(String::isNotBlank).distinct().forEach { id ->
+            TextButton(onClick = { editing = !editing }) {
+                Text(if (editing) t(Text.Close) else stringResource(R.string.manage_providers))
+            }
+            rows.forEachIndexed { index, id ->
                 Receipt {
                     Text(providerLabel(id), style = MaterialTheme.typography.titleMedium)
+                    if (id == "elevenlabs") Hint(stringResource(R.string.elevenlabs_speech))
                     Field(Text.Keys, keys.count { it.text("vendor") == id }.toString())
                     usageSummary?.let { summary ->
                         val provider = summary["groups"]?.objects()?.find { it.text("id") == id }
                         WalletMetricFields(metric, provider?.obj("totals") ?: buildJsonObject {})
                     }
-                    TextButton(onClick = { vendor = id }) { Text(t(Text.Review)) }
+                    if (!editing) TextButton(onClick = { vendor = id }) { Text(t(Text.Review)) }
+                    else {
+                        Row {
+                            TextButton(enabled = index > 0, onClick = { vm.saveProviders(list.move(id, -1, keyed)) }) {
+                                Text(stringResource(R.string.move_up))
+                            }
+                            TextButton(enabled = index < rows.lastIndex, onClick = { vm.saveProviders(list.move(id, 1, keyed)) }) {
+                                Text(stringResource(R.string.move_down))
+                            }
+                        }
+                        TextButton(enabled = !busy, onClick = {
+                            removal = ProviderRemoval(id, providerLabel(id), keys.filter { it.text("vendor") == id }, vm.sessionRevision)
+                        }) { Text(stringResource(R.string.remove_provider), color = MaterialTheme.colorScheme.error) }
+                    }
+                }
+            }
+            if (editing) {
+                val available = providers.map { it.text("id") } + ProviderList.defaults + list.order + historicVendors
+                available.distinct().filter { it.isNotBlank() && it !in rows }.forEach { id ->
+                    TextButton(onClick = { vm.saveProviders(list.add(id)) }) {
+                        Text(stringResource(R.string.show_provider, providerLabel(id)))
+                    }
                 }
             }
         }
+    }
+    removal?.let { selection ->
+        var input by remember(selection) { mutableStateOf("") }
+        ReviewDialog(stringResource(R.string.remove_provider), { if (!busy) removal = null }) {
+            if (selection.reviewed.isEmpty()) Hint(stringResource(R.string.hide_provider))
+            else {
+                Text(stringResource(R.string.remove_warning, selection.reviewed.size), color = MaterialTheme.colorScheme.error)
+                selection.reviewed.forEach { Text(keyLabel(it)) }
+            }
+            Text(stringResource(R.string.type_provider, selection.title))
+            OutlinedTextField(input, { input = it }, enabled = !busy, singleLine = true,
+                label = { Text(t(Text.Vendor)) })
+            Button(enabled = !busy && selection.confirms(input),
+                colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error),
+                onClick = { vm.removeProvider(selection, input, verify) { removal = null } }) {
+                Text(stringResource(R.string.remove_provider))
+            }
+        }
+    }
+    if (selected == null) TextButton(onClick = { computer = true }) { Text(stringResource(R.string.from_computer)) }
+    if (computer) ReviewDialog(stringResource(R.string.from_computer), { computer = false }) {
+        Hint(stringResource(R.string.computer_instructions))
+        val context = LocalContext.current
+        val address = vm.server.collectAsStateWithLifecycle().value + "/add-key"
+        androidx.compose.foundation.text.selection.SelectionContainer { Text(address) }
+        TextButton(onClick = {
+            val share = Intent(Intent.ACTION_SEND).apply {
+                type = "text/plain"
+                putExtra(Intent.EXTRA_TEXT, address)
+            }
+            context.startActivity(Intent.createChooser(share, null))
+        }) { Text(stringResource(R.string.share_setup)) }
+        Action(Text.Scan, !busy) { computer = false; scan() }
     }
     val addable = remember(providers) { keyProviders(providers) }
     if (selected == null) Action(Text.AddKey, !busy && addable.isNotEmpty()) { editor = "new" }
@@ -220,6 +292,7 @@ internal data class WalletScope(val type: String, val id: String? = null, val ve
                 Choice(item.text("name").ifBlank { item.text("id") }, vendor == item.text("id")) { vendor = item.text("id") }
             }
             Hint(providers.find { it.text("id") == vendor }?.keyHint().orEmpty())
+            if (vendor == "elevenlabs") Hint(stringResource(R.string.elevenlabs_speech))
             SecretField(secret, { secret = it })
         }
         WalletInput(name, { name = it }, Text.KeyName)

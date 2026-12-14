@@ -372,7 +372,23 @@ Plugin 只是包裝：`plugin.json`、啟動 `keyala-agent mcp` 的 MCP 設定�
   Codex 補驗約 1 天；官方目錄送審與每版審查是持續成本。金錢成本接近 0（Apple Developer Program 已有）。
 - **順序**：P1 adapter 通過 dogfood → repo 內自架 marketplace（兩邊共用）→ 有真實使用者要求再送官方目錄。
 - **擁有權**：marketplace 檔案在 repo 根目錄，不在 AGENTS.md 擁有權表內；plugin 本體放 `sdk/agent-mcp/plugin/`
-  （Claude），根目錄的 marketplace 檔案歸屬待定（§20）。
+  （Claude），根目錄的 marketplace 檔案為 Shared（Joseph 12/13）。
+- **實作（KEYALA-50，2026-12-13）**：
+  - Homebrew tap 放獨立 repo `iamjoseph331/homebrew-keyala`（Joseph 12/13 選定；不必 clone 整個 Keyala repo）。目前的 Homebrew 不再自動 tap，且要求先信任：
+    `brew tap iamjoseph331/keyala`、`brew trust --cask iamjoseph331/keyala/keyala-agent`、`brew install --cask keyala-agent`。
+    0.1.0 已發布（2026-12-13，Developer ID 簽章＋公證）。執行檔放 Keyala 的 GitHub Release
+    `keyala-agent-v<版本>`（universal tarball＋`.sha256`）；cask 由 `sdk/agent-mcp/release/release-macos.sh`
+    從 `keyala-agent.rb.in` 產生。更新走 `brew upgrade --cask keyala-agent`；`keyala-agent status` 查 GitHub Release 提示新版（`mcp` 不查）。
+  - 簽章 identifier 固定 `io.keyala.agent`、hardened runtime、公證；Keychain 項目信任的是這個 designated requirement，
+    之後的版本不得更換 identifier 或簽章團隊。
+  - `.claude-plugin/marketplace.json`＋`sdk/agent-mcp/plugin/`（`plugin.json`、`.mcp.json` 只跑 `keyala-agent mcp`）。
+    Claude Code 2.1.332 與 Codex 0.171.0 都能從同一份 marketplace（本機路徑）安裝並註冊 MCP server。
+  - Codex 補驗（mock server，`codex exec`，等同 `codex mcp add` 的設定）：未批准的呼叫在約 45 秒回 `pending`，
+    沒有觸發 60 秒逾時；`uncertain` 時 Codex 改用 `keyala_get`，沒有重送（mock 只收到 1 次 POST）；批准路徑正常。
+    Codex 對 MCP 工具預設要求批准，`codex exec` 需 `default_tools_approval_mode`。修正：等待原本從送出後才計時，
+    且單次 HTTP 逾時 30 秒，網路慢時可能超過 60 秒；改為整個工具呼叫共用 45 秒期限、單次 HTTP 10 秒（最壞約 55 秒）。
+    真機（staging＋手機批准，簽章版 0.1.0）2026-12-14 完成：Claude Code 與 Codex 各一筆 Gemini 呼叫批准後完成；
+    Codex 那筆超過 45 秒才批准，回 `pending` 後以 `keyala_get` 取得結果，沒有重送。`uncertain` 只在 mock 驗證。
 
 ## 15. 手機 UX（iOS／Android 由 Codex 實作）
 
@@ -458,6 +474,7 @@ Agent 推播文字已由 backend 一律泛化；Design A 不改變發送或計�
 | **G1** Gemini 相容層（逐模型） | 白名單兩個模型各做小額真實呼叫（合計預估 < US$0.05，需 Joseph 批准），用會引發長 thinking 的 prompt 配小 `max_tokens`：① 回報的輸出＋thinking 不超過 `max_tokens`；② `usage.completion_tokens`（或 `completion_tokens_details`）含 thinking，與 `total_tokens − prompt_tokens` 一致。任一否 → 該模型改走原生 `:generateContent`（`maxOutputTokens` 官方涵蓋 thinking，解析 `usageMetadata`）或不開放。另測 production 設定下 Agent grant 無法經 `allow_unpriced` 繞過 | Joseph 批准，Claude 執行 |
 | G1 結果（2026-12-13） | 兩個模型 `max_tokens` 都涵蓋思考＋輸出（3.6 Flash：64 → total−prompt 61；2048 → 2044）。3.5 Flash-Lite 沒有隱藏思考，`completion_tokens` = total − prompt。3.6 Flash 的 `completion_tokens` **不含**思考（2048 時回報 80、實際 2044），所以不改走原生端點，改為 Gemini 輸出以 `max(completion_tokens, total_tokens − prompt_tokens)` 計費（同 xAI 把 reasoning 算進輸出），兩個模型解鎖。4 次呼叫約 US$0.02 | 已完成 |
 | **G2** Keychain ACL | 綁定的是 adapter 的**簽章身分**（Team ID＋identifier 的 designated requirement）：① 簽章 adapter 讀得到；② 未簽章程序、ad-hoc 簽章、**其他 Developer ID 簽章**的同名執行檔讀不到（`security` 是 Apple 簽章工具，不能當測試對象）；③ 替換執行檔後讀不到；④ 同身分簽的新版 adapter 仍讀得到；⑤ 從 shell 與從 MCP client 啟動時行為一致（ACL 只辨識簽章程式，不區分子指令或啟動者） | Claude，Joseph 簽章 |
+| G2 結果（2026-12-13） | keyala-agent 0.1.0（Developer ID Application: Joseph Chen，Team 83APHP8F76，identifier `io.keyala.agent`，已公證），經 `brew install` 安裝後以簽章版配對，跑 `release/g2-check.sh`：① 簽章版從 shell（`status`）與作為 MCP server（`keyala_status`）都讀得到、無對話框；② 未簽章建置、ad-hoc 簽章、同團隊不同 identifier 都被擋（跳出 Keychain 對話框，按拒絕後讀不到）；③ 原地把安裝的執行檔換成未簽章版被擋；④ 同身分簽的新版本讀得到、無對話框。其他團隊的 Developer ID（②d）未實測：項目信任的 designated requirement 要求 `leaf[subject.OU] = 83APHP8F76`，其他團隊無法滿足。⑤ 2026-12-14 真機通過：Claude Code（`claude -p`）與 Codex（`codex exec`，`codex mcp add` 設定）都啟動 brew 安裝的簽章版，無對話框讀到連線，staging 上各一筆 gemini-3.5-flash-lite 經手機批准完成（Codex 那筆先回 `pending` 再以 `keyala_get` 取得，未重送；journal 各 1 筆）。附帶觀察：其他程式（如 `security`）可**刪除**此項目而不跳對話框，只會讓使用者需重新配對，不能讀取 | 通過（②d 除外） |
 | **G3** 契約 | PLAN.md CONTRACT CHANGE 與實作同一個 commit | Claude |
 | **G4**（P2） | ElevenLabs 字元計數、扣量與聲音倍率（§6） | Joseph 批准，Claude 執行 |
 
@@ -518,7 +535,7 @@ Agent 推播文字已由 backend 一律泛化；Design A 不改變發送或計�
   已結束的 7 天、未解決的 `uncertain` 不刪（Logs 設計）。
 - [ ] KEYALA-28 優先級（目前 P3），本案先做其 Key 識別子集。
 - [x] 是否支援 Codex：支援，v1 就做（Joseph 12/13）。
-- [ ] Plugin 發布（§14.1）：根目錄 marketplace 檔案歸誰；是否送官方目錄。
+- [ ] Plugin 發布（§14.1）：是否送官方目錄。已定（12/13）：根目錄 marketplace 檔案為 Shared；Homebrew tap 為獨立 repo `homebrew-keyala`。
 
 ## 21. 審查與修訂紀錄
 

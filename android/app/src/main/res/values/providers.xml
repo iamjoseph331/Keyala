@@ -1,0 +1,14 @@
+<resources>
+    <string name="manage_providers">Manage providers</string>
+    <string name="move_up">Move up</string>
+    <string name="move_down">Move down</string>
+    <string name="remove_provider">Remove provider</string>
+    <string name="show_provider">Show %1$s</string>
+    <string name="hide_provider">Hide this provider on this device. You can add it again later.</string>
+    <string name="remove_warning">Keys selected for removal from Keyala: %1$d. Each key is removed separately. Apps using them will need a new key. Calls already sending may finish. Your provider account, history and statements stay intact. If interrupted, check which keys remain.</string>
+    <string name="type_provider">Type %1$s to confirm.</string>
+    <string name="provider_changed">Keys changed. Review the list again before removing this provider.</string>
+    <string name="from_computer">Add from computer</string>
+    <string name="computer_instructions">Open this address on your computer, choose a provider and scan the QR here. Verify the server and provider before approving. Paste the key on the computer and check its last four characters here before saving.</string>
+    <string name="share_setup">Share setup link</string>
+</resources>

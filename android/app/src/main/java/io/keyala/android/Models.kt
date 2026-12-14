@@ -101,3 +101,25 @@ class ReviewSelection<T> {
     fun select(value: T?): Int { this.value = value; return ++revision }
     fun matches(value: T, revision: Int) = this.value == value && this.revision == revision
 }
+
+internal fun JsonObject.alternativeKeys(): List<JsonObject> {
+    if (text("kind") != "app" || get("coupon") !is JsonObject || get("coupon_auto_applied") != JsonPrimitive(true)) return emptyList()
+    val vendor = text("key_billing_vendor").ifBlank { billingVendor() }
+    return get("keys")?.objects().orEmpty().filter {
+        it.text("vendor") == vendor && it.text("id").isNotBlank() && it.text("status") in setOf("", "active")
+    }
+}
+
+internal fun JsonObject.connectApproval(policy: JsonObject, billing: String, keyId: String?): JsonObject {
+    val coupon = get("coupon") as? JsonObject
+    return buildJsonObject {
+        put("policy", policy)
+        put("billing_vendor", billing)
+        if (keyId != null) {
+            require(coupon == null || alternativeKeys().any { it.text("id") == keyId && it.text("vendor") == billing })
+            put("key_id", keyId)
+        } else if (coupon != null) {
+            put("coupon_batch_id", coupon.text("batch_id").also { require(it.isNotBlank()) })
+        }
+    }
+}

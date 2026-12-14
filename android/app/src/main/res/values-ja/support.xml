@@ -1,0 +1,18 @@
+<resources>
+    <string name="report_problem">問題を報告</string>
+    <string name="report_steps">再現手順</string>
+    <string name="report_expected">期待した結果</string>
+    <string name="report_actual">実際の結果</string>
+    <string name="report_warning">キー、パスワード、コード、QR コード、非公開の会話、個人情報は含めないでください。</string>
+    <string name="report_details">診断情報を含める</string>
+    <string name="report_explain">バージョン、端末、言語、日時、環境、エラーの種類のみ。操作履歴は含みません。</string>
+    <string name="report_id">リクエスト ID を含める</string>
+    <string name="report_preview">報告内容のプレビュー</string>
+    <string name="report_mail">メールの下書きを開く</string>
+    <string name="report_copy">報告内容をコピー</string>
+    <string name="report_address">メールアドレスをコピー</string>
+    <string name="report_copied">コピーしました</string>
+    <string name="report_fallback">オフラインの場合やメールアプリがない場合は、内容と宛先をコピーして後で送信できます。</string>
+    <string name="report_image">スクリーンショットを添付する場合は機密情報を隠し、メールアプリで添付して確認してください。送信できない場合は大きな画像を削除してください。</string>
+    <string name="report_unavailable">メールを開けません。報告内容と宛先をコピーしてください。</string>
+</resources>

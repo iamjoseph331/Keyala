@@ -312,9 +312,9 @@ final class APIClient {
         return try await send("/v1/me/grants/\(id)", method: "PATCH", body: Body(policy: policy))
     }
     func connectPreview(code: String) async throws -> ConnectPreview { try await send("/v1/me/connect/\(code)") }
-    func connectDecision(code: String, approve: Bool, policy: Policy? = nil, billingVendor: Provider? = nil, keyID: String? = nil) async throws {
-        struct Body: Encodable { let policy: Policy?; let billing_vendor: Provider?; let key_id: String? }
-        let _: EmptyResponse = try await send("/v1/me/connect/\(code)/\(approve ? "approve" : "deny")", method: "POST", body: approve ? Body(policy: policy, billing_vendor: billingVendor, key_id: keyID) : nil)
+    func connectDecision(code: String, approve: Bool, policy: Policy? = nil, billingVendor: Provider? = nil, keyID: String? = nil, couponBatchID: String? = nil) async throws {
+        struct Body: Encodable { let policy: Policy?; let billing_vendor: Provider?; let key_id: String?; let coupon_batch_id: String? }
+        let _: EmptyResponse = try await send("/v1/me/connect/\(code)/\(approve ? "approve" : "deny")", method: "POST", body: approve ? Body(policy: policy, billing_vendor: billingVendor, key_id: keyID, coupon_batch_id: couponBatchID) : nil)
     }
     func enrollment(id: String) async throws -> KeyEnrollment { try await send("/v1/me/enroll/\(id)") }
     func claimEnrollment(id: String) async throws -> KeyEnrollment { try await send("/v1/me/enroll/\(id)/claim", method: "POST") }
@@ -347,7 +347,13 @@ struct ConnectPreview: Decodable {
     var billingVendor: Provider? = nil
     var coupon: CouponPreview? = nil
     var keys: [KeyRecord]? = nil
-    var keyProvider: Provider { isAgent ? vendor : (billingVendor ?? vendor) }
+    var couponAutoApplied: Bool? = nil
+    var keyBillingVendor: Provider? = nil
+    var keyProvider: Provider { isAgent ? vendor : (keyBillingVendor ?? billingVendor ?? vendor) }
+    var alternativeKeys: [KeyRecord] {
+        guard kind == "app", coupon != nil, couponAutoApplied == true else { return [] }
+        return (keys ?? []).filter { $0.provider == keyProvider && $0.status == "active" && !$0.id.isEmpty }
+    }
 
     var sourceHost: String? {
         guard let origin, let url = URLComponents(string: origin), let host = url.host else { return nil }
@@ -356,6 +362,7 @@ struct ConnectPreview: Decodable {
 
     enum CodingKeys: String, CodingKey {
         case app, vendor, origin, coupon, keys, kind
+        case couponAutoApplied = "coupon_auto_applied", keyBillingVendor = "key_billing_vendor"
         case clientLabel = "client_label"
         case billingVendor = "billing_vendor", suggestedPolicy = "suggested_policy", requiresAsk = "requires_ask"
     }

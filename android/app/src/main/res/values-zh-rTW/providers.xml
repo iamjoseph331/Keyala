@@ -1,0 +1,14 @@
+<resources>
+    <string name="manage_providers">管理供應商</string>
+    <string name="move_up">上移</string>
+    <string name="move_down">下移</string>
+    <string name="remove_provider">移除供應商</string>
+    <string name="show_provider">顯示 %1$s</string>
+    <string name="hide_provider">在此裝置隱藏供應商，之後可以重新加入。</string>
+    <string name="remove_warning">將從 Keyala 逐一移除 %1$d 把金鑰。使用這些金鑰的 App 需改用新金鑰，已送出的請求仍可能完成。供應商帳號、紀錄與對帳單會保留。若操作中斷，請確認剩餘金鑰。</string>
+    <string name="type_provider">輸入 %1$s 以確認。</string>
+    <string name="provider_changed">金鑰已變動，請重新檢查清單再移除供應商。</string>
+    <string name="from_computer">從電腦新增</string>
+    <string name="computer_instructions">在電腦開啟下方網址，選擇供應商後用手機掃描 QR Code。核對伺服器和供應商後再允許。在電腦貼上金鑰，儲存前請在手機核對末四碼。</string>
+    <string name="share_setup">分享設定連結</string>
+</resources>

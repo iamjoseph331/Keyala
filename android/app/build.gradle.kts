@@ -14,7 +14,7 @@ android {
         targetSdk = 36
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         versionCode = 1
-        versionName = "0.1.0"
+        versionName = "1.0"
         buildConfigField("String", "GOOGLE_WEB_CLIENT_ID", propertyString("KEYALA_GOOGLE_WEB_CLIENT_ID"))
         listOf("APP_ID", "API_KEY", "PROJECT_ID", "SENDER_ID").forEach {
             buildConfigField("String", "FIREBASE_$it", propertyString("KEYALA_FIREBASE_$it"))

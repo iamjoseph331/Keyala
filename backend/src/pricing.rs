@@ -700,7 +700,11 @@ pub fn validate_responses(body: &mut Value, allow_unpriced: bool) -> Result<Chec
 pub fn actual_cost(vendor: &str, model: &Model, resp: &Value) -> Option<i64> {
     let u = resp.get("usage")?;
     if responses_shape(vendor) {
-        // xAI reports reasoning tokens apart from output_tokens and bills them: count them as output
+        // xAI reports the exact cost in ticks (1e10 per US$, so 1e4 per micro-USD): use it, rounded up
+        if let Some(t) = u["cost_in_usd_ticks"].as_i64().filter(|t| *t >= 0) {
+            return Some((t + 9_999) / 10_000);
+        }
+        // otherwise from tokens; reasoning tokens are reported apart from output_tokens and billed: count them as output
         let (it, ot) = (u["input_tokens"].as_i64()?, u["output_tokens"].as_i64()?);
         let rt = u["output_tokens_details"]["reasoning_tokens"]
             .as_i64()
@@ -773,6 +777,10 @@ mod tests {
             "output_tokens_details": {"reasoning_tokens": 500_000}}});
         // long-prompt rates (1M input >= 100K): $2.50 in + 1M output tokens x $5.00
         assert_eq!(actual_cost("xai", model, &resp), Some(7_500_000));
+        // the cost xAI reports wins over the token computation
+        let mut reported = resp.clone();
+        reported["usage"]["cost_in_usd_ticks"] = 37_500_001.into(); // US$0.0037500001
+        assert_eq!(actual_cost("xai", model, &reported), Some(3_751));
     }
 
     #[test]

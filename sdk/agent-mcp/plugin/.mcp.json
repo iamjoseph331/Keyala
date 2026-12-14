@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "keyala": {
+      "command": "keyala-agent",
+      "args": ["mcp"]
+    }
+  }
+}

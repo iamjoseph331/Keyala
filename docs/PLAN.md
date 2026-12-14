@@ -308,7 +308,7 @@ whole loop runs locally. OpenRouter keys can also be pasted (`sk-or-…`, checke
 
 ### Add a key from a computer (enrollment)
 The user is usually signed in to the provider's console on a computer, so the key is pasted there,
-on the server's own page `{server}/add-key` (same origin as the API, no CORS; CSP, no-referrer, no-store).
+on the server's own page `{server}/add-key` (same origin as the API, no CORS; CSP, no-referrer, no-store); its provider choices are built from `GET /v1/providers`, the list the phone apps use).
 | Method | Path | Auth | Notes |
 |---|---|---|---|
 | POST | `/v1/enroll` | none (10/10 min per IP) | `{vendor, name?, purpose?, project?}` → `{enroll_id, enroll_url, qr_url, enroll_secret, expires_at}` (10 min). `enroll_id` = `en_` + 22 random chars (unguessable; QR only, no typed code). `enroll_secret` (`keyala_es_…`) stays in the page's memory |
@@ -471,10 +471,13 @@ stored. Definitions: Notion "Keyala Logs 與紀錄設計" §6-7 and docs/keyala-
   or grant. `GET /v1/me/grants` adds `blocked_30d: {since, total, by_reason}` to every grant: refusals for that grant
   since `since` = the latest of 30 days ago, the grant's `created_at` and when counting started (migration 0029). The
   total is complete from `since`; an absent field (older servers) means unknown, never 0.
-- **Estimate log** (`estimate_log`, 13 months): one row per pricing refusal (`model_not_allowed`, `model_not_priced`,
+- **Estimate log** (`estimate_log`, 13 months): one row per token pricing refusal (`model_not_allowed`, `model_not_priced`,
   `model_not_routable`, `cost_over_limit`, `cost_not_estimable`; `outcome=rejected`) and per finished token call
   (`completed`, `unmetered` = no usage reported, `uncertain`), with token ceilings, estimate, reported usage and
-  `deviation_ppm`. `model` is a registry id or null, `endpoint` a Keyala route constant, time a UTC day. No user, grant
+  `deviation_ppm` ((actual − estimate) × 1,000,000 / estimate, truncated toward zero, null without a positive
+  estimate or reported cost, or on overflow). Missing usage records `usage_missing`; uncertain calls use `timeout`, `network`,
+  `response_cut`, `stuck` or `startup_recovery`. Writes are best effort. Retain UTC days from the date 13 calendar months
+  before today (inclusive). `model` is a registry id or null, `endpoint` a Keyala route constant. No user, grant
   or request id. Text-to-speech calls are not logged here (priced from input, nothing to calibrate).
 - **Review of an uncertain call:** `POST /v1/ops/requests/{id}/review {verdict: executed|not_executed|still_unknown}`
   (operators only, same 404 as an unknown route otherwise; 404 if the request is not `uncertain`) records the verdict,
@@ -520,13 +523,16 @@ Design: `docs/vendors-plan.md` §2.
   vendor's (`sk-`, `sk_`); xAI documents no prefix, so none is assumed. Keyala endpoint `POST /v1/xai/responses`.
 - Body keys `model, input, instructions, max_output_tokens, temperature, top_p, store`. `input` is a non-empty
   string or a non-empty array of `{role: user|assistant|system, content: string}` (text only; content parts are
-  400 `unsupported_content`). `store` may only be `false`; Keyala always forwards `store:false` (xAI otherwise keeps
-  responses 30 days). `max_output_tokens` is injected (default 1024, cap 4096) when missing. Everything else is
+  400 `unsupported_content`). `store` may only be `false`; Keyala always forwards `store:false`, so xAI does not keep the
+  conversation for later retrieval (otherwise 30 days). This is not zero retention: xAI still keeps request data up
+  to 30 days for safety review unless the account has Zero Data Retention; Keyala never claims more. `max_output_tokens` is injected (default 1024, cap 4096) when missing. Everything else is
   400 `unsupported_option`, notably `tools` (web/X search are billed per call), `search_parameters`, `service_tier`
   (priority is 2x), `reasoning`, `previous_response_id`, `include`, `text`, `stream`, `max_tokens`, `messages`.
 - The answer is xAI's Response object as is (`output[]` items, `output[].content[].text` with type `output_text`,
-  `status` `completed` or `incomplete`). Cost = `usage.input_tokens` + (`usage.output_tokens` +
-  `usage.output_tokens_details.reasoning_tokens`) at the model's rates; stored `output_tokens` is the reported value.
+  `status` `completed` or `incomplete`). Before approval the estimate is the token ceiling times the model's rates.
+  After the call, `actual_micro` is the cost xAI reports (`usage.cost_in_usd_ticks`, 1e10 ticks per US$, rounded up
+  to the micro-USD); only when it is missing is it `usage.input_tokens` + (`usage.output_tokens` +
+  `usage.output_tokens_details.reasoning_tokens`) at the model's rates. Stored `output_tokens` is the reported value.
 - Model (standard tier, checked 2026-12-12 at docs.grok.com/developers/pricing): `grok-4.20-0309-non-reasoning`
   ($1.25 / $2.50 per 1M). xAI bills every token of a 200K+ prompt at a higher rate ($2.50 / $5); Keyala applies it
   from 100K (its one threshold) and bills cached input at the full rate: both overestimate. Reasoning models

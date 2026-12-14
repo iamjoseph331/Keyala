@@ -1,0 +1,14 @@
+{
+  "name": "keyala",
+  "owner": { "name": "Keyala", "url": "https://keyala.io" },
+  "metadata": { "description": "Keyala plugins for Claude Code and Codex." },
+  "plugins": [
+    {
+      "name": "keyala",
+      "source": "./sdk/agent-mcp/plugin",
+      "description": "Call AI vendors with your own key through Keyala; you approve every call on your phone. Install the keyala-agent binary first.",
+      "version": "0.1.0",
+      "category": "productivity"
+    }
+  ]
+}

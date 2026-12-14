@@ -1,0 +1,14 @@
+<resources>
+    <string name="manage_providers">プロバイダーを管理</string>
+    <string name="move_up">上へ</string>
+    <string name="move_down">下へ</string>
+    <string name="remove_provider">プロバイダーを削除</string>
+    <string name="show_provider">%1$s を表示</string>
+    <string name="hide_provider">この端末で非表示にします。後から追加できます。</string>
+    <string name="remove_warning">Keyala からキーを %1$d 件、順に削除します。利用中のアプリには新しいキーが必要です。送信済みのリクエストは完了する場合があります。プロバイダーのアカウント、履歴、明細は残ります。中断した場合は、残りのキーをご確認ください。</string>
+    <string name="type_provider">確認のため %1$s と入力してください。</string>
+    <string name="provider_changed">キーが変更されました。削除する前に一覧をご確認ください。</string>
+    <string name="from_computer">パソコンから追加</string>
+    <string name="computer_instructions">パソコンで次のアドレスを開き、プロバイダーを選んでスマートフォンで QR コードを読み取ります。サーバーとプロバイダーを確認して許可し、パソコンでキーを貼り付けます。保存する前にスマートフォンで末尾の4文字を確認してください。</string>
+    <string name="share_setup">設定用リンクを共有</string>
+</resources>
