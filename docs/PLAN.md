@@ -471,10 +471,13 @@ stored. Definitions: Notion "Keyala Logs 與紀錄設計" §6-7 and docs/keyala-
   or grant. `GET /v1/me/grants` adds `blocked_30d: {since, total, by_reason}` to every grant: refusals for that grant
   since `since` = the latest of 30 days ago, the grant's `created_at` and when counting started (migration 0029). The
   total is complete from `since`; an absent field (older servers) means unknown, never 0.
-- **Estimate log** (`estimate_log`, 13 months): one row per pricing refusal (`model_not_allowed`, `model_not_priced`,
+- **Estimate log** (`estimate_log`, 13 months): one row per token pricing refusal (`model_not_allowed`, `model_not_priced`,
   `model_not_routable`, `cost_over_limit`, `cost_not_estimable`; `outcome=rejected`) and per finished token call
   (`completed`, `unmetered` = no usage reported, `uncertain`), with token ceilings, estimate, reported usage and
-  `deviation_ppm`. `model` is a registry id or null, `endpoint` a Keyala route constant, time a UTC day. No user, grant
+  `deviation_ppm` ((actual − estimate) × 1,000,000 / estimate, truncated toward zero, null without a positive
+  estimate or reported cost, or on overflow). Missing usage records `usage_missing`; uncertain calls use `timeout`, `network`,
+  `response_cut`, `stuck` or `startup_recovery`. Writes are best effort. Retain UTC days from the date 13 calendar months
+  before today (inclusive). `model` is a registry id or null, `endpoint` a Keyala route constant. No user, grant
   or request id. Text-to-speech calls are not logged here (priced from input, nothing to calibrate).
 - **Review of an uncertain call:** `POST /v1/ops/requests/{id}/review {verdict: executed|not_executed|still_unknown}`
   (operators only, same 404 as an unknown route otherwise; 404 if the request is not `uncertain`) records the verdict,

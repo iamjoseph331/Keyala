@@ -1420,6 +1420,9 @@ async fn startup_sends_approved_and_marks_sending_uncertain() {
             .await
             .unwrap();
     assert_eq!(why.as_deref(), Some("startup_recovery"));
+    let logged: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM estimate_log WHERE outcome='uncertain' AND reason_code='startup_recovery'")
+        .fetch_one(&s2.db).await.unwrap();
+    assert_eq!(logged, 1);
     assert!(at.is_some());
 }
 
@@ -1457,6 +1460,9 @@ async fn missing_usage_keeps_actual_null_and_charges_estimate() {
     let d = t.user_get(&format!("/v1/me/requests/{id}")).await;
     assert!(d["actual_usd"].is_null());
     let est = d["estimated_usd"].as_f64().unwrap();
+    let logged: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM estimate_log WHERE outcome='unmetered' AND reason_code='usage_missing' AND actual_micro IS NULL AND deviation_ppm IS NULL")
+        .fetch_one(&t.state.db).await.unwrap();
+    assert_eq!(logged, 1);
     let g = t.user_get("/v1/me/grants").await;
     assert!((g[0]["spent_usd"].as_f64().unwrap() - est).abs() < 1e-9);
     assert!((g[0]["policy"]["remaining_usd"].as_f64().unwrap() - (1.0 - est)).abs() < 1e-9);
@@ -11287,6 +11293,9 @@ async fn agent_grants_ignore_the_prices_verified_override() {
             .await
             .unwrap();
     assert_eq!(error_type(r).await, "model_not_allowed");
+    let rows: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM estimate_log WHERE vendor='xai' AND model='grok-4.20-0309-non-reasoning' AND outcome='rejected' AND reason_code='model_not_allowed' AND price_version<>''")
+        .fetch_one(&t.state.db).await.unwrap();
+    assert_eq!(rows, 1);
 }
 
 #[tokio::test]
@@ -11725,6 +11734,12 @@ async fn gated_models_stay_closed_to_apps_despite_the_price_override() {
     )
     .await;
     assert_eq!(error_type(r).await, "cost_not_estimable");
+    let tts_rows: i64 =
+        sqlx::query_scalar("SELECT COUNT(*) FROM estimate_log WHERE vendor='elevenlabs'")
+            .fetch_one(&t.state.db)
+            .await
+            .unwrap();
+    assert_eq!(tts_rows, 0);
 }
 
 async fn tts(t: &T, tok: &str, voice: &str, idem: Option<&str>, body: Value) -> Response {
@@ -12032,6 +12047,9 @@ async fn refusals_are_counted_per_grant_without_caller_strings() {
     let b = &g["blocked_30d"];
     assert_eq!(b["total"], 3, "{b}");
     assert_eq!(b["by_reason"][&reason], 3);
+    let logged: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM estimate_log WHERE outcome='rejected' AND model IS NULL AND length(day_utc)=10 AND input_bytes>0 AND reason_code='model_not_allowed'")
+        .fetch_one(&t.state.db).await.unwrap();
+    assert_eq!(logged, 3);
     assert!(b["since"].as_str().unwrap() >= g["created_at"].as_str().unwrap());
     let anon: i64 = sqlx::query_scalar("SELECT COALESCE(SUM(n),0) FROM counters WHERE grant_id='' AND user_id IS NULL AND reason='unauthorized'")
         .fetch_one(&t.state.db).await.unwrap();
@@ -12086,6 +12104,19 @@ async fn stuck_sending_turns_uncertain_and_is_never_settled_twice() {
     }
     let changed = keyala_server::sweep_stuck(&t.state).await.unwrap();
     assert_eq!(changed, vec!["req_stuck".to_string()]);
+    assert!(keyala_server::sweep_stuck(&t.state)
+        .await
+        .unwrap()
+        .is_empty());
+    assert_eq!(
+        sqlx::query_scalar::<_, i64>(
+            "SELECT COUNT(*) FROM estimate_log WHERE outcome='uncertain' AND reason_code='stuck' AND est_input_tokens IS NULL"
+        )
+        .fetch_one(&t.state.db)
+        .await
+        .unwrap(),
+        1
+    );
     let r = t.user_get("/v1/me/requests/req_stuck").await;
     assert_eq!(
         (r["status"].clone(), r["uncertain_reason"].clone()),

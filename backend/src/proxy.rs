@@ -650,8 +650,23 @@ pub async fn sweeper(s: AppState) {
 /// Claimed but never finished (a database write failed after the claim and the process kept running): the
 /// outcome is unknown, so `uncertain`. The reservation stays and nothing is resent. Returns the ids it changed.
 pub async fn sweep_stuck(s: &AppState) -> Result<Vec<String>, sqlx::Error> {
-    sqlx::query_scalar("UPDATE requests SET status='uncertain', outcome_reason='uncertain', uncertain_reason='stuck', uncertain_at=?1 WHERE status='sending' AND sending_at<=?2 RETURNING id")
-        .bind(now()).bind(after(-STUCK_SECS)).fetch_all(&s.db).await
+    recover_sending(s, false).await
+}
+
+/// Only the winner of the sending -> uncertain transition records calibration data.
+pub(super) async fn recover_sending(
+    s: &AppState,
+    startup: bool,
+) -> Result<Vec<String>, sqlx::Error> {
+    let reason = if startup { "startup_recovery" } else { "stuck" };
+    let ids: Vec<String> = sqlx::query_scalar("UPDATE requests SET status='uncertain', outcome_reason='uncertain', uncertain_reason=?, uncertain_at=? WHERE status='sending' AND (? OR sending_at<=?) RETURNING id")
+        .bind(reason).bind(now()).bind(startup).bind(after(-STUCK_SECS)).fetch_all(&s.db).await?;
+    for id in &ids {
+        if let Ok(Some(r)) = request_row(s, id).await {
+            log_estimate(s, &r, (None, None, None), Some(reason)).await;
+        }
+    }
+    Ok(ids)
 }
 
 /// A `sending` request older than this is stuck: 5 times the 120 s upstream timeout. Counted from `sending_at`,
@@ -969,13 +984,20 @@ async fn finish(s: &AppState, r: &RequestRow, f: Fin<'_>) -> Result<(), sqlx::Er
     if r.coupon_id.is_some() {
         crate::coupons::kick(s);
     }
-    if r.unit == "token" && status != "failed" {
-        let outcome = match (status, actual) {
-            ("completed", Some(_)) => "completed",
-            ("completed", None) => "unmetered",
-            _ => "uncertain",
-        };
-        let (cin, cout) = ceilings(r).unwrap_or((0, 0));
+    if status != "failed" {
+        log_estimate(s, r, (tin, tout, actual), f.why).await;
+    }
+    Ok(())
+}
+
+async fn log_estimate(
+    s: &AppState,
+    r: &RequestRow,
+    usage: (Option<i64>, Option<i64>, Option<i64>),
+    why: Option<&'static str>,
+) {
+    if r.unit == "token" {
+        let limits = ceilings(r);
         let pv = r
             .price_version
             .clone()
@@ -988,14 +1010,13 @@ async fn finish(s: &AppState, r: &RequestRow, f: Fin<'_>) -> Result<(), sqlx::Er
                 .and_then(|p| p.path)
                 .unwrap_or(""),
             r.payload.len() as i64,
-            (cin, cout, r.estimated_micro),
-            (tin, tout, actual),
-            outcome,
+            (limits.map(|v| v.0), limits.map(|v| v.1), r.estimated_micro),
+            usage,
+            why,
             &pv,
         )
         .await;
     }
-    Ok(())
 }
 
 /// The token ceilings the estimate was built from, recomputed from the stored (already normalized) payload.
