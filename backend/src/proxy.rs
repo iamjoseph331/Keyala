@@ -1125,7 +1125,8 @@ fn mock(vendor: &str, payload: &str, key: &str, url: &str) -> Up {
                            "content": [{"type": "output_text", "text": text, "annotations": []}]}],
                "store": false,
                "usage": {"input_tokens": inp, "output_tokens": out, "output_tokens_details": {"reasoning_tokens": 0},
-                         "total_tokens": inp + out}})
+                         "total_tokens": inp + out,
+                         "cost_in_usd_ticks": (inp * 1_250_000 + out * 2_500_000) * 10}})
     } else if pricing::openai_shape(vendor) {
         json!({"id": "chatcmpl-mock", "object": "chat.completion", "created": 0, "model": model,
                "choices": [{"index": 0, "message": {"role": "assistant", "content": text}, "finish_reason": "stop"}],

@@ -2656,11 +2656,12 @@ async fn key_enrollment_from_a_computer() {
 
     // pages, QR, universal links; no CORS on enrollment
     let page = t.c.get(b("/add-key")).send().await.unwrap();
-    assert!(page.headers()["content-security-policy"]
-        .to_str()
-        .unwrap()
-        .contains("frame-ancestors 'none'"));
+    let csp = page.headers()["content-security-policy"].clone();
     assert!(page.headers().get("access-control-allow-origin").is_none());
+    let html = page.text().await.unwrap();
+    // the provider choices come from the same list as the phone apps, never a hand-kept copy
+    assert!(html.contains("call(\"/v1/providers\")") && !html.contains("data-v=\"openai\""));
+    assert!(csp.to_str().unwrap().contains("frame-ancestors 'none'"));
     let qr =
         t.c.get(b(&format!("/enroll/{id}/qr.svg")))
             .send()
