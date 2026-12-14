@@ -10886,36 +10886,6 @@ async fn inbox_summary_counts_only_this_owners_unexpired_pending_requests() {
 
 // ---------- Keyala For Agents (thin slice) ----------
 
-/// Pairs a local agent the way keyala-agent does: connect, the phone approves, the agent claims with connect_secret.
-async fn agent_pair(t: &T, vendor: &str) -> (String, String) {
-    let conn = json_of(
-        t.c.post(format!("{}/v1/agent/connect", t.base))
-            .json(&json!({"vendor": vendor, "client_label": "Claude Code (test)"}))
-            .send()
-            .await
-            .unwrap(),
-    )
-    .await;
-    let code = conn["connect_code"].as_str().unwrap();
-    let g = json_of(
-        t.user_post(&format!("/v1/me/connect/{code}/approve"), json!({}))
-            .await,
-    )
-    .await;
-    let p = json_of(
-        t.c.get(format!("{}/v1/connect/{code}", t.base))
-            .bearer_auth(conn["connect_secret"].as_str().unwrap())
-            .send()
-            .await
-            .unwrap(),
-    )
-    .await;
-    (
-        p["grant_token"].as_str().unwrap().to_string(),
-        g["id"].as_str().unwrap().to_string(),
-    )
-}
-
 async fn agent_call(t: &T, tok: &str, idem: Option<&str>, body: Value) -> Response {
     let mut r =
         t.c.post(format!("{}/v1/gemini/chat/completions", t.base))
@@ -11243,60 +11213,6 @@ async fn connect_code_guessing_is_limited_per_account() {
     // checked before the lookup: past the limit even the right code is refused
     let r = t.user_get_raw(&format!("/v1/me/connect/{code}")).await;
     assert_eq!(r.status(), 429);
-}
-
-#[tokio::test]
-async fn agent_grants_ignore_the_prices_verified_override() {
-    let (base, c, state) = serve(Config {
-        vendor_mock: false,
-        prices_verified: true,
-        ..test_cfg()
-    })
-    .await;
-    let sess = json_of(
-        c.post(format!("{base}/v1/auth/dev"))
-            .json(&json!({"email": "a@b.co"}))
-            .send()
-            .await
-            .unwrap(),
-    )
-    .await["session_token"]
-        .as_str()
-        .unwrap()
-        .to_string();
-    let t = T {
-        base,
-        c,
-        sess,
-        state,
-    };
-    // stored directly: adding a key outside mock mode would ask the real provider
-    let uid: String = sqlx::query_scalar("SELECT id FROM users WHERE email='a@b.co'")
-        .fetch_one(&t.state.db)
-        .await
-        .unwrap();
-    let (ct, n) = keyala_server::encrypt(
-        &[7u8; 32],
-        &keyala_server::key_aad(&uid, "xai", "key_g"),
-        "xai-TEST-KEY1234",
-    );
-    sqlx::query("INSERT INTO keys (id,user_id,vendor,name,last4,ciphertext,nonce,created_at,updated_at,secret_updated_at) VALUES ('key_g',?,'xai','g','1234',?,?,'t','t','t')")
-        .bind(&uid).bind(ct).bind(n).execute(&t.state.db).await.unwrap();
-    // Gemini passed G1; xAI models are still gated (GX), and the override must not open them for an agent
-    let (tok, _) = agent_pair(&t, "xai").await;
-    let r =
-        t.c.post(format!("{}/v1/xai/responses", t.base))
-            .bearer_auth(&tok)
-            .header("X-Keyala-Wait", "0")
-            .header("Idempotency-Key", "k")
-            .json(&json!({"model": "grok-4.20-0309-non-reasoning", "input": "hi"}))
-            .send()
-            .await
-            .unwrap();
-    assert_eq!(error_type(r).await, "model_not_allowed");
-    let rows: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM estimate_log WHERE vendor='xai' AND model='grok-4.20-0309-non-reasoning' AND outcome='rejected' AND reason_code='model_not_allowed' AND price_version<>''")
-        .fetch_one(&t.state.db).await.unwrap();
-    assert_eq!(rows, 1);
 }
 
 #[tokio::test]
@@ -11674,7 +11590,7 @@ async fn xai_refuses_options_that_change_the_price() {
 
 #[tokio::test]
 async fn gated_models_stay_closed_to_apps_despite_the_price_override() {
-    // not mock mode, and the operator asserts prices: a gated model is still refused for an app grant
+    // not mock mode, and the operator asserts prices: TTS stays closed for an app grant (G4; xAI passed GX)
     // built by hand: T::on would store an OpenAI key, which outside mock mode asks the real provider
     let (base, c, state) = serve(Config {
         vendor_mock: false,
@@ -11703,20 +11619,6 @@ async fn gated_models_stay_closed_to_apps_despite_the_price_override() {
         .fetch_one(&t.state.db)
         .await
         .unwrap();
-    let (ct, n) = keyala_server::encrypt(
-        &[7u8; 32],
-        &keyala_server::key_aad(&uid, "xai", "key_x"),
-        "xai-TESTKEY00001234",
-    );
-    sqlx::query("INSERT INTO keys (id,user_id,vendor,name,last4,ciphertext,nonce,created_at,updated_at,secret_updated_at) VALUES ('key_x',?,'xai','x','1234',?,?,'t','t','t')")
-        .bind(&uid).bind(ct).bind(n).execute(&t.state.db).await.unwrap();
-    let tok = t.grant("xai", json!({"mode": "trust"})).await;
-    let body =
-        json!({"model": "grok-4.20-0309-non-reasoning", "input": "hi", "max_output_tokens": 50});
-    assert_eq!(
-        error_type(vendor_call(&t, "xai", &tok, body).await).await,
-        "model_not_allowed"
-    );
     // TTS: a voice without a confirmed credit rate cannot be priced, and the models are gated until G4
     let (ct, n) = keyala_server::encrypt(
         &[7u8; 32],

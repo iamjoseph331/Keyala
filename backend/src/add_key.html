@@ -12,7 +12,7 @@
   main { max-width:520px; margin:6vh auto; padding:0 16px; }
   .card { background:var(--card); border:1px solid var(--line); border-radius:16px; padding:28px; }
   h1 { font-size:1.4rem; margin:0 0 4px } p { margin:8px 0 } .muted { color:var(--muted) }
-  .row { display:flex; gap:12px; margin-top:20px } .row button { flex:1 }
+  .row { display:flex; flex-wrap:wrap; gap:12px; margin-top:20px } .row button { flex:1 1 30%; white-space:nowrap }
   button { font:inherit; padding:12px 16px; border-radius:10px; border:1px solid var(--line); background:var(--card); color:var(--ink); cursor:pointer }
   button.primary { background:var(--accent); color:var(--card); border-color:var(--accent) }
   button:disabled { opacity:.5; cursor:default }
