@@ -45,7 +45,7 @@ internal fun eligibleKeys(keys: List<JsonObject>, vendor: String) =
 
 internal data class WalletScope(val type: String, val id: String? = null, val vendor: String? = null)
 
-@Composable internal fun WalletScreen(vm: KeyalaViewModel, verify: suspend () -> Boolean, open: (String) -> Unit, scan: () -> Unit, onNested: (Boolean) -> Unit) {
+@Composable internal fun WalletScreen(vm: KeyalaViewModel, verify: suspend () -> Boolean, open: (String) -> Unit, scan: () -> Unit, action: WalletAction?, consumed: () -> Unit, onNested: (Boolean) -> Unit) {
     val keys by vm.keys.collectAsStateWithLifecycle()
     val refresh by vm.walletRefresh.collectAsStateWithLifecycle()
     val providers by vm.providers.collectAsStateWithLifecycle()
@@ -86,6 +86,14 @@ internal data class WalletScope(val type: String, val id: String? = null, val ve
         }
     }
     LaunchedEffect(vm, refresh) { vm.loadProviders(); vm.loadUsageConnections() }
+    LaunchedEffect(action) {
+        when (action) {
+            WalletAction.Add -> editor = "new"
+            WalletAction.Statements -> statements = true
+            null -> return@LaunchedEffect
+        }
+        consumed()
+    }
     DisposableEffect(statements, vendor, editing) {
         onNested(statements || vendor != null || editing)
         onDispose { onNested(false) }
@@ -157,7 +165,6 @@ internal data class WalletScope(val type: String, val id: String? = null, val ve
                     Text(t(Text.UsageSource), style = MaterialTheme.typography.bodySmall)
                 }
             }
-            Action(Text.AddKey, !busy && addable.isNotEmpty()) { editor = "new" }
             if (keys.isEmpty()) Hint(t(Text.KeyPrivacy))
             val attention = keys.filter {
                 it.text("status") !in listOf("", "active") || it.obj("check").text("result") !in listOf("", "valid", "ok")
@@ -269,7 +276,7 @@ internal data class WalletScope(val type: String, val id: String? = null, val ve
         } }
     }
     if (!usageOnly) {
-        Action(Text.Statements) { statements = true }
+        if (vendor != null) Action(Text.Statements) { statements = true }
         UsagePanel(vm, scope, metric, reload, refresh) { usageSummary = it }
     }
     val snapshots = connections.filter { connection -> keys.any { it.text("id") == connection.text("key_id") } }.filter {

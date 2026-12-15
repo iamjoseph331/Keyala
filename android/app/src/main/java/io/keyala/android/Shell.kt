@@ -1,0 +1,110 @@
+package io.keyala.android
+
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.spring
+import androidx.compose.foundation.*
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+
+internal enum class WalletAction { Add, Statements }
+
+@Composable
+internal fun ShellSegments(labels: List<String>, selected: Int, select: (Int) -> Unit) {
+    val palette = MaterialTheme.colorScheme
+    val shape = RoundedCornerShape(24.dp)
+    val large = LocalDensity.current.fontScale >= 1.5f
+    Row(Modifier.fillMaxWidth().selectableGroup().clip(shape).border(1.dp, palette.outline, shape)
+        .height(IntrinsicSize.Max)) {
+        labels.forEachIndexed { i, label ->
+            val active = i == selected
+            if (i > 0) VerticalDivider(color = palette.outline)
+            Row(Modifier.weight(1f).fillMaxHeight().heightIn(min = 48.dp)
+                .background(if (active) palette.secondaryContainer else Color.Transparent)
+                .selectable(active, role = Role.Tab) { select(i) }.padding(horizontal = 6.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.Center) {
+                if (active && !large) {
+                    Icon(androidx.compose.ui.res.painterResource(R.drawable.ic_check), null, Modifier.size(17.dp))
+                    Spacer(Modifier.width(6.dp))
+                }
+                Text(label, style = MaterialTheme.typography.labelLarge,
+                    fontWeight = if (active) FontWeight.Bold else FontWeight.Medium)
+            }
+        }
+    }
+}
+
+@Composable
+internal fun ShellFab(scan: Boolean, close: Boolean = false, action: () -> Unit) {
+    val label = if (close) t(Text.Close) else if (scan) t(Text.Scan) else stringResource(R.string.shell_menu)
+    FloatingActionButton(onClick = action, modifier = Modifier.size(56.dp), shape = RoundedCornerShape(16.dp),
+        containerColor = MaterialTheme.colorScheme.primary, contentColor = MaterialTheme.colorScheme.onPrimary) {
+        Box(Modifier.graphicsLayer { rotationZ = if (close) 45f else 0f }) {
+            HomeIcon(if (scan) R.drawable.ic_scan else R.drawable.ic_plus, label)
+        }
+    }
+}
+
+@Composable
+internal fun ShellActions(
+    tab: Int, bottomPx: Int, scan: () -> Unit,
+    manual: () -> Unit, coupons: () -> Unit, wallet: (WalletAction) -> Unit,
+) {
+    var expanded by remember(tab) { mutableStateOf(false) }
+    val dismiss: () -> Unit = { expanded = false }
+    val apps = tab == 1
+    ShellFab(tab == 0) { if (tab == 0) scan() else expanded = true }
+    if (!expanded) return
+    val bottom = with(LocalDensity.current) { bottomPx.toDp() }
+    Dialog(onDismissRequest = dismiss, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
+        val progress = remember { Animatable(0f) }
+        LaunchedEffect(Unit) { progress.animateTo(1f, spring(dampingRatio = 0.78f, stiffness = 450f)) }
+        Box(Modifier.fillMaxSize().clickable(remember { MutableInteractionSource() }, null, onClickLabel = t(Text.Close), onClick = dismiss),
+            contentAlignment = Alignment.BottomEnd) {
+            Column(Modifier.statusBarsPadding().padding(bottom = bottom + 16.dp, end = 16.dp, start = 16.dp)
+                .verticalScroll(rememberScrollState()), horizontalAlignment = Alignment.End,
+                verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Column(Modifier.graphicsLayer {
+                    alpha = progress.value.coerceIn(0f, 1f)
+                    translationY = (1 - progress.value) * 32.dp.toPx()
+                }, horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    if (apps) {
+                        MenuAction(R.string.shell_scan_qr, R.drawable.ic_scan) { dismiss(); scan() }
+                        MenuAction(R.string.shell_enter, R.drawable.ic_keyboard) { dismiss(); manual() }
+                        MenuAction(R.string.shell_coupons, R.drawable.ic_ticket) { dismiss(); coupons() }
+                    } else {
+                        MenuAction(R.string.shell_add, R.drawable.ic_plus) { dismiss(); wallet(WalletAction.Add) }
+                        MenuAction(R.string.shell_statements, R.drawable.ic_receipt) { dismiss(); wallet(WalletAction.Statements) }
+                    }
+                }
+                ShellFab(false, true, dismiss)
+            }
+        }
+    }
+}
+
+@Composable private fun MenuAction(label: Int, icon: Int, action: () -> Unit) {
+    Surface(onClick = action, shape = RoundedCornerShape(20.dp), shadowElevation = 2.dp) {
+        Row(Modifier.heightIn(min = 52.dp).padding(horizontal = 18.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Text(stringResource(label), Modifier.weight(1f, fill = false), fontWeight = FontWeight.SemiBold)
+            HomeIcon(icon)
+        }
+    }
+}

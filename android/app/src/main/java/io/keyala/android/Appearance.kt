@@ -134,3 +134,14 @@ internal fun AppearanceRow(compact: Boolean = false) {
             }
         })
 }
+
+@Composable
+internal fun AppearanceModes() {
+    val prefs = LocalContext.current.displayPrefs()
+    val labels = listOf(R.string.shell_auto, R.string.mode_light, R.string.mode_dark)
+    Text(stringResource(R.string.shell_appearance), style = MaterialTheme.typography.labelLarge)
+    ShellSegments(labels.map { stringResource(it) }, modes.indexOf(prefs.getInt("mode", modes.first()))) { index ->
+        prefs.edit { putInt("mode", modes[index]) }
+        AppCompatDelegate.setDefaultNightMode(modes[index])
+    }
+}

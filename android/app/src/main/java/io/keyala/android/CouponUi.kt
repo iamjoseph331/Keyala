@@ -101,7 +101,7 @@ fun CouponScreens(controller: CouponController) {
         Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Text(app.text("name").ifBlank { appName }, textAlign = TextAlign.Center, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
         Text(stringResource(R.string.coupon_sponsored_by), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        Text(couponMoney(preview["per_coupon_usd"]), style = MaterialTheme.typography.displaySmall.copy(fontFamily = FontFamily.Serif, fontSize = 52.sp), fontWeight = FontWeight.Medium)
+        Text(couponMoney(preview["per_coupon_usd"]), style = MaterialTheme.typography.displaySmall.copy(fontFamily = FontFamily.SansSerif, fontSize = 52.sp), fontWeight = FontWeight.Medium)
         Text(stringResource(R.string.coupon_amount), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         CouponOnlyIn(app.text("name"))
         }
@@ -169,7 +169,7 @@ fun CouponScreens(controller: CouponController) {
         Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
             Text(stringResource(R.string.coupon_credit_card), style = MaterialTheme.typography.labelLarge, color = content)
             Text(stringResource(R.string.coupon_remaining), style = MaterialTheme.typography.bodyMedium, color = content)
-            Text(remaining, style = MaterialTheme.typography.headlineMedium.copy(fontFamily = FontFamily.Serif), fontWeight = FontWeight.Bold, color = content)
+            Text(remaining, style = MaterialTheme.typography.headlineMedium.copy(fontFamily = FontFamily.SansSerif), fontWeight = FontWeight.Bold, color = content)
             CouponOnlyIn(app)
             Text(stringResource(R.string.coupon_expires) + ": " + localizedCouponDate(coupon.text("expires_at")), style = MaterialTheme.typography.bodyMedium, color = content)
             Text(semanticsStatus, style = MaterialTheme.typography.labelLarge, color = content)
