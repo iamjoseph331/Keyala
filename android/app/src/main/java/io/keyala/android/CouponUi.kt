@@ -157,7 +157,7 @@ fun CouponScreens(controller: CouponController) {
     }
 }
 
-@Composable fun CouponCreditCard(coupon: JsonObject, onClick: (() -> Unit)? = null) {
+@Composable fun CouponCreditCard(coupon: JsonObject, compact: Boolean = false, onClick: (() -> Unit)? = null) {
     val remaining = couponMoney(coupon["remaining_usd"])
     val active = coupon.text("status") == "active"
     val container = if (active) androidx.compose.ui.graphics.Color(0xFF315F43) else MaterialTheme.colorScheme.surface
@@ -167,6 +167,12 @@ fun CouponScreens(controller: CouponController) {
     Card(modifier = Modifier.fillMaxWidth().then(if (onClick == null) Modifier else Modifier.clickable(role = Role.Button, onClick = onClick))
         .semantics { stateDescription = semanticsStatus }, shape = RoundedCornerShape(20.dp), colors = CardDefaults.cardColors(containerColor = container)) {
         Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
+            if (compact) {
+                Text(stringResource(R.string.flow_coupon) + "   " + remaining, style = MaterialTheme.typography.titleMedium, color = content)
+                CouponOnlyIn(app)
+                if (!active) Text(semanticsStatus, color = content)
+                return@Column
+            }
             Text(stringResource(R.string.coupon_credit_card), style = MaterialTheme.typography.labelLarge, color = content)
             Text(stringResource(R.string.coupon_remaining), style = MaterialTheme.typography.bodyMedium, color = content)
             Text(remaining, style = MaterialTheme.typography.headlineMedium.copy(fontFamily = FontFamily.SansSerif), fontWeight = FontWeight.Bold, color = content)

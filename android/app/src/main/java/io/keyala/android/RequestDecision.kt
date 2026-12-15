@@ -61,4 +61,5 @@ private fun sameAgentDecisionSnapshot(reviewed: JsonObject, latest: JsonObject):
         latest.text("grant_id") == reviewed.text("grant_id") && latest.text("grant_kind") == reviewed.text("grant_kind") &&
         latest.text("vendor") == reviewed.text("vendor") && latest.text("model") == reviewed.text("model") &&
         latest["estimated_usd"] == reviewed["estimated_usd"] && latest["payload"] == reviewed["payload"] &&
+        latest["coupon"] == reviewed["coupon"] && latest["billing_vendor"] == reviewed["billing_vendor"] &&
         latest["purged"] == reviewed["purged"] && latest["client_label"] == reviewed["client_label"]

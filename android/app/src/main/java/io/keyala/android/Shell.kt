@@ -23,7 +23,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 
-internal enum class WalletAction { Add, Statements }
+internal enum class WalletAction { Add, Statements, Manage }
 
 @Composable
 internal fun ShellSegments(labels: List<String>, selected: Int, select: (Int) -> Unit) {
@@ -107,4 +107,50 @@ internal fun ShellActions(
             HomeIcon(icon)
         }
     }
+}
+
+@Composable
+internal fun FlowTitle(label: String, back: () -> Unit, actions: @Composable RowScope.() -> Unit = {}) {
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        IconButton(onClick = back) { HomeIcon(R.drawable.ic_back, stringResource(R.string.flow_back)) }
+        Text(label, Modifier.weight(1f), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+        actions()
+    }
+}
+
+@Composable
+internal fun Panel(content: @Composable ColumnScope.() -> Unit) {
+    Surface(Modifier.fillMaxWidth(), shape = RoundedCornerShape(20.dp)) { Column(content = content) }
+}
+
+@Composable
+internal fun PanelRow(name: String, sub: String = "", amount: String = "", vendor: String = "",
+                      warning: Boolean = false, click: (() -> Unit)? = null) {
+    Row(Modifier.fillMaxWidth().then(if (click == null) Modifier else Modifier.clickable(onClick = click))
+        .heightIn(min = 62.dp).padding(horizontal = 14.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        if (vendor.isNotEmpty()) ProviderLogo(vendor)
+        Column(Modifier.weight(1f)) {
+            Text(name, style = MaterialTheme.typography.titleMedium)
+            if (sub.isNotBlank()) Text(sub, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        if (warning) Icon(androidx.compose.ui.res.painterResource(R.drawable.ic_info), t(Text.Attention), Modifier.size(18.dp), tint = Color(0xFFC17714))
+        if (amount.isNotEmpty()) Text(amount, Modifier.widthIn(max = 136.dp), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+        else if (click != null) HomeIcon(R.drawable.ic_next)
+    }
+}
+
+@Composable
+internal fun ProviderLogo(vendor: String, size: androidx.compose.ui.unit.Dp = 30.dp) {
+    val dark = MaterialTheme.colorScheme.surface.red < 0.5f
+    val logo = when (vendor.lowercase()) {
+        "openai" -> if (dark) R.drawable.vendor_openai_dark else R.drawable.vendor_openai
+        "openrouter" -> if (dark) R.drawable.vendor_openrouter_dark else R.drawable.vendor_openrouter
+        "anthropic" -> R.drawable.vendor_anthropic
+        "elevenlabs" -> R.drawable.vendor_elevenlabs
+        "gemini" -> R.drawable.vendor_gemini
+        else -> return AgentProviderMark(vendor, size)
+    }
+    Image(androidx.compose.ui.res.painterResource(logo), null, Modifier.size(size).clip(RoundedCornerShape(6.dp))
+        .background(if (dark && vendor in listOf("anthropic","elevenlabs")) Color.White else Color.Transparent))
 }

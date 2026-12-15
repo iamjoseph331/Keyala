@@ -45,6 +45,8 @@ class KeyalaViewModel(application: Application) : AndroidViewModel(application) 
         updateUnread()
     }
 
+    internal fun isUnread(id: String) = id !in opened
+
     private fun updateUnread() {
         unread.value = unreadCount(requests.value, opened)
     }
@@ -302,6 +304,9 @@ class KeyalaViewModel(application: Application) : AndroidViewModel(application) 
         val result = api.call("POST", "${linkPath(selected)}/$decision", body)
         if (linkSelection.matches(selected, revision)) {
             if (selected.kind == "connect" && decision == "approve" && shown.isAgent()) connectedAgentLabel.value = shown.text("client_label")
+            if (selected.kind == "enroll" && decision == "confirm") {
+                android.widget.Toast.makeText(getApplication<Application>(), R.string.flow_added, android.widget.Toast.LENGTH_SHORT).show()
+            }
             if (selected.kind == "enroll" && decision == "claim") preview.value = result.jsonObject else closeLink()
         }
         refresh()
@@ -310,6 +315,7 @@ class KeyalaViewModel(application: Application) : AndroidViewModel(application) 
         if (!connected.value) { error.value = "network_error"; return@action }
         if (!requestSelection.matches(id, revision)) return@action
         val reviewedRequest = detail.value?.takeIf { it.text("id") == id && it.text("status") == "pending" } ?: return@action
+        if (approve && (policy?.text("mode") ?: "once") !in reviewedRequest.reviewModes()) return@action
         val sessionEpoch = generation
         val currentRequest = requestDecisionSnapshotAfterVerification(
             reviewedRequest = reviewedRequest,

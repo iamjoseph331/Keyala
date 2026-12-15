@@ -11,6 +11,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material3.*
+import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.graphics.lerp
@@ -156,8 +157,10 @@ import androidx.compose.ui.semantics.contentDescription
                     { vm.coupons.openList() }, { walletAction = it })
             },
             topBar = {
-                if (session != null) PageTitle(titles[tab]) {
-                    IconButton(onClick = vm::refreshFromToolbar) { HomeIcon(R.drawable.ic_refresh, t(Text.Refresh)) }
+                if (session != null && !(tab == 2 && nested)) PageTitle(titles[tab]) {
+                    if (tab == 2) IconButton(onClick = { walletAction = WalletAction.Manage }) {
+                        HomeIcon(R.drawable.ic_tune, stringResource(R.string.flow_sort))
+                    } else IconButton(onClick = vm::refreshFromToolbar) { HomeIcon(R.drawable.ic_refresh, t(Text.Refresh)) }
                     if (tab == 1) IconButton(onClick = { stopAll = true }, enabled = !busy) {
                         CompositionLocalProvider(LocalContentColor provides Color(0xFFCE3835)) {
                             HomeIcon(R.drawable.ic_stop, t(Text.StopAll))
@@ -166,7 +169,7 @@ import androidx.compose.ui.semantics.contentDescription
                 }
             },
             bottomBar = {
-                if (session != null) NavigationBar(modifier = Modifier.onSizeChanged { navHeight = it.height }, containerColor = colors.surfaceVariant, tonalElevation = 0.dp) {
+                if (session != null && !(tab == 2 && nested)) NavigationBar(modifier = Modifier.onSizeChanged { navHeight = it.height }, containerColor = colors.surfaceVariant, tonalElevation = 0.dp) {
                     titles.forEachIndexed { index, label ->
                         NavigationBarItem(selected = tab == index, onClick = { tab = index },
                             colors = NavigationBarItemDefaults.colors(selectedIconColor = colors.primary, selectedTextColor = colors.primary),
@@ -215,9 +218,9 @@ import androidx.compose.ui.semantics.contentDescription
                         }
                     }
                     when (tab) {
-                        0 -> RequestList(vm, past, unread, { tab = 2 }) { past = it; vm.recentActivity.value = null }
+                        0 -> RequestList(vm, past, unread, { walletAction = WalletAction.Add; tab = 2 }) { past = it; vm.recentActivity.value = null }
                         1 -> GrantList(vm, verify)
-                        2 -> WalletScreen(vm, verify, open, scan, walletAction, { walletAction = null }) { nested = it }
+                        2 -> WalletScreen(vm, verify, open, scan, scroll, snackbarState, walletAction, { walletAction = null }) { nested = it }
                         3 -> Settings(vm, identity, verify, notifications, { serverDialog = true }) { nested = it }
                     }
                 }
@@ -241,7 +244,14 @@ import androidx.compose.ui.semantics.contentDescription
             if (value.startsWith("KC-")) { vm.clearPendingAgentConnectCode(); vm.receive(value) } else vm.reviewConnectCode(value)
         }
         if (passwordLogin) PasswordLogin(vm) { passwordLogin = false }
-        if (detail != null && session != null) key(vm.requestRevision) { RequestDialog(vm, detail!!, vm.requestRevision, verify) }
+        val reviewState = androidx.compose.runtime.saveable.rememberSaveableStateHolder()
+        LaunchedEffect(detail?.text("id")) { if (detail != null) tab = 0 }
+        if (detail != null && session != null) {
+            val item = detail!!
+            reviewState.SaveableStateProvider(item.text("id")) {
+                RequestDialog(vm, item, vm.requestRevision, if (item["coupon"] is JsonObject) ({ identity.verifyDevice() }) else verify)
+            }
+        }
         if (preview != null && link != null && session != null && !(tab == 2 && deferLinkForKey)) key(vm.linkRevision) { LinkDialog(vm, link!!, preview!!, vm.linkRevision, verify) { deferLinkForKey = true; tab = 2 } }
         var report by remember(session, server) { mutableStateOf<ReportContext?>(null) }
         report?.let { SupportReport(it, server) { report = null } }
@@ -323,13 +333,46 @@ import androidx.compose.ui.semantics.contentDescription
         keys.isEmpty() -> EmptyHome(R.string.first_key, R.drawable.spot_key, keysTab)
         else -> EmptyHome(R.string.caught_up, R.drawable.spot_check)
     }
-    list.forEach { item ->
-        if (item.isAgentRequest()) AgentRequestRow(item) { vm.showRequest(item.text("id")) }
-        else Receipt {
-            androidx.compose.material3.Text(item.obj("app").text("name"), style = MaterialTheme.typography.titleMedium)
-            androidx.compose.material3.Text(item.text("model")); Field(Text.Status, statusText(item.text("status"))); Field(Text.Estimate, money(item["estimated_usd"])); Hint(item.text("created_at"))
-            TextButton(onClick = { vm.showRequest(item.text("id")) }) { androidx.compose.material3.Text(t(Text.Review)) }
+    list.groupBy { if (past) it.text("created_at").take(10) else "" }.forEach { (date, rows) ->
+        if (date.isNotBlank()) Text("$date UTC", style = MaterialTheme.typography.labelLarge)
+        Panel {
+            rows.forEach { item ->
+                val id = item.text("id")
+                val status = item.text("status")
+                val estimate = !past || status == "uncertain"
+                val agent = item.isAgentRequest()
+                val name = if (agent) item.text("client_label").ifBlank { stringResource(R.string.agent_badge) } else item.obj("app").text("name")
+                Row(Modifier.fillMaxWidth().clickable { vm.showRequest(id) }.padding(14.dp),
+                    verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    BadgedBox(badge = {
+                        if (!past && vm.isUnread(id)) {
+                            val desc = stringResource(R.string.flow_unread)
+                            Badge(Modifier.semantics { contentDescription = desc }, containerColor = MaterialTheme.colorScheme.primary)
+                        }
+                    }) {
+                        if (agent) AgentTerminalTile(Modifier.size(38.dp)) else Surface(shape = RoundedCornerShape(12.dp),
+                            color = MaterialTheme.colorScheme.primary, contentColor = MaterialTheme.colorScheme.onPrimary) {
+                            Box(Modifier.sizeIn(minWidth = 38.dp, minHeight = 38.dp), contentAlignment = Alignment.Center) { Text(name.take(1)) }
+                        }
+                    }
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Text(name, style = MaterialTheme.typography.titleMedium)
+                        if (agent) AgentSelfReported()
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            ProviderLogo(item.text("vendor"), 16.dp)
+                            Text(if (past) item.text("created_at").drop(11).take(5) else item.text("model"), style = MaterialTheme.typography.bodySmall)
+                        }
+                        if (item["coupon"] is JsonObject) RequestChip(stringResource(R.string.flow_coupon), true)
+                    }
+                    Column(Modifier.widthIn(max = 110.dp), horizontalAlignment = Alignment.End) {
+                        Text(money(item[if (estimate) "estimated_usd" else "actual_usd"]), fontWeight = FontWeight.Bold)
+                        if (estimate) Text(stringResource(R.string.flow_estimate), style = MaterialTheme.typography.labelSmall)
+                        if (past) RequestChip(if (status == "completed") stringResource(R.string.flow_done) else statusText(status), status == "completed", status == "uncertain")
+                    }
+                }
+            }
         }
+        if (rows.any { it.text("status") == "uncertain" }) Text(stringResource(R.string.flow_uncertain), color = MaterialTheme.colorScheme.error)
     }
     if (past && history.isNotEmpty()) Action(Text.More) { vm.moreHistory() }
     if (!connected) Hint(t(Text.Offline))
@@ -551,122 +594,91 @@ private fun Modifier.observeReview(seconds: Int, stay: () -> Unit): Modifier =
     }
 }
 
+@Composable private fun RequestChip(label: String, positive: Boolean, warning: Boolean = false) {
+    Surface(shape = RoundedCornerShape(8.dp), color = when {
+        warning -> MaterialTheme.colorScheme.errorContainer
+        positive -> MaterialTheme.colorScheme.secondaryContainer
+        else -> MaterialTheme.colorScheme.surfaceVariant
+    }) { Text(label, Modifier.padding(horizontal = 7.dp, vertical = 3.dp), style = MaterialTheme.typography.labelSmall) }
+}
+
 @Composable private fun RequestDialog(vm: KeyalaViewModel, request: JsonObject, revision: Int, verify: suspend () -> Boolean) {
     val ready by vm.connected.collectAsStateWithLifecycle()
     val busy by vm.busy.collectAsStateWithLifecycle()
     val seconds = reviewCountdown(vm, request, revision)
     val stay = { vm.approvedHere.value = false }
-    if (request.isAgentRequest()) {
-        AgentRequestReview(vm, request, revision, verify, ready, busy, seconds, stay)
-        return
-    }
-    var approve by remember { mutableStateOf(false) }
-    ReviewDialog(request.obj("app").text("name"), vm::closeRequest, seconds, stay) {
-        Field(Text.Status, statusText(request.text("status"))); Field(Text.Vendor, providerTitle(request.text("vendor"))); Field(Text.Billing, providerTitle(request.text("billing_vendor").ifBlank { request.text("vendor") })); Field(Text.Model, request.text("model"))
-        request.obj("key").takeIf { it.isNotEmpty() }?.let { key ->
-            Field(Text.ApiKey, keyLabel(key) + if (key.flag("removed")) " • ${t(Text.KeyRemoved)}" else "")
-        }
-        request.text("key_version").takeIf(String::isNotBlank)?.let { Field(Text.KeyVersion, it) }
-        request.text("input_tokens").takeIf(String::isNotBlank)?.let { Field(Text.InputTokens, it) }
-        request.text("output_tokens").takeIf(String::isNotBlank)?.let { Field(Text.OutputTokens, it) }
-        request.text("upstream_model").takeIf { it.isNotEmpty() }?.let { Field(Text.RouteSummary, it) }
-        Field(Text.Estimate, money(request["estimated_usd"])); Field(Text.Actual, money(request["actual_usd"]))
-        (request["coupon"] as? JsonObject)?.let { CouponCreditCard(it) }
-        RecordNotes(request)
-        if (request.text("status") != "pending") ReportButton(vm, request, stay)
-        if (request.flag("purged")) Hint(t(Text.Purged)) else {
-            Headline(t(Text.Payload)); JsonContent(request["payload"])
-            Headline(t(Text.Response)); JsonContent(request["response"])
-        }
-        if (request.text("status") == "pending") { Action(Text.Allow, ready && !busy && (request["coupon"] !is JsonObject || request.obj("coupon").text("status") == "active")) { approve = true }; Action(Text.Deny, ready && !busy) { vm.requestDecision(request.text("id"), revision, false, null, verify) } }
-    }
-    if (approve) PolicyDialog(Text.Allow, request["coupon"] !is JsonObject, true, { approve = false }, allowsTrust = request.requestAllowsTrust()) { policy -> vm.requestDecision(request.text("id"), revision, true, policy, verify); approve = false }
-}
-@Composable private fun AgentRequestReview(vm: KeyalaViewModel, request: JsonObject, revision: Int, verify: suspend () -> Boolean, ready: Boolean, busy: Boolean, seconds: Int, stay: () -> Unit) {
-    var access by remember { mutableStateOf(false) }
-    var expanded by remember(request) { mutableStateOf(true) }
-    var selectedPolicy by remember(request) { mutableStateOf<JsonObject?>(null) }
     val grants by vm.grants.collectAsStateWithLifecycle()
     val status = request.text("status")
     val pending = status == "pending"
-    val agentGrant = if (request.isAgentRequest()) grants.firstOrNull { it.text("id") == request.text("grant_id") } else null
-    val now by produceState(java.time.Instant.now(), agentGrant) { while (true) { value = java.time.Instant.now(); kotlinx.coroutines.delay(1_000) } }
-    val agentGrantExpiresAt = agentGrant?.obj("policy")?.text("expires_at")
-    val agentGrantActiveNow = !request.isAgentRequest() || agentGrant?.let { agentGrantActive(it, now) } == true
-    val hasActualCost = request["actual_usd"] != null && request["actual_usd"] != JsonNull
-    val hasPayload = request.agentRequestHasPayload()
-    val costLabel = androidx.compose.ui.res.stringResource(if (hasActualCost && status != "uncertain") R.string.agent_reported_cost else R.string.agent_estimated_cost)
-    val amount = if (status == "uncertain") androidx.compose.ui.res.stringResource(R.string.agent_uncertain_cost, money(request["estimated_usd"])) else money(actualOrEstimatedCost(request["actual_usd"], request["estimated_usd"]))
-    val selectedScope = when (selectedPolicy?.text("mode")) {
-        "count" -> androidx.compose.ui.res.stringResource(R.string.agent_next_calls_value, selectedPolicy?.text("remaining_count")?.toIntOrNull() ?: 1)
-        "budget" -> "$" + (selectedPolicy?.text("remaining_usd") ?: "0")
-        else -> androidx.compose.ui.res.stringResource(R.string.agent_scope_this_call)
+    val agent = request.isAgentRequest()
+    val coupon = request["coupon"] as? JsonObject
+    val grant = grants.find { it.text("id") == request.text("grant_id") }
+    val active by produceState(!agent, grant, agent) {
+        if (agent) while (true) {
+            value = grant != null && agentGrantActive(grant, java.time.Instant.now())
+            kotlinx.coroutines.delay(1000)
+        } else value = true
     }
-    val scopeDescription = androidx.compose.ui.res.stringResource(R.string.agent_access_scope_description, androidx.compose.ui.res.stringResource(R.string.agent_allow_scope_label), selectedScope)
-    androidx.compose.ui.window.Dialog(onDismissRequest = vm::closeRequest, properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false)) {
-        Surface(Modifier.fillMaxWidth().fillMaxHeight(0.94f).padding(12.dp), shape = RoundedCornerShape(20.dp), color = MaterialTheme.colorScheme.background) {
-            Column(Modifier.fillMaxSize().observeReview(seconds, stay)) {
-                Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                    androidx.compose.material3.Text(androidx.compose.ui.res.stringResource(R.string.agent_review_request), Modifier.weight(1f), style = MaterialTheme.typography.titleLarge)
-                    TextButton(onClick = vm::closeRequest, modifier = Modifier.heightIn(min = 48.dp)) { androidx.compose.material3.Text(t(Text.Close)) }
+    val draft = rememberReviewDraft()
+    val payload = request["payload"]
+    val actual = request["actual_usd"]?.takeUnless { it == JsonNull || status == "uncertain" }
+    val modes = request.reviewModes()
+    ModalBottomSheet(onDismissRequest = vm::closeRequest, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        containerColor = MaterialTheme.colorScheme.background) {
+        BoxWithConstraints(Modifier.fillMaxWidth().fillMaxHeight(.87f)) {
+            Column(Modifier.fillMaxWidth().observeReview(seconds, stay)
+                .verticalScroll(rememberScrollState()).heightIn(min = maxHeight).padding(horizontal = 18.dp, vertical = 8.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                if (agent) AgentIdentityHeader(request)
+                else Text(request.obj("app").text("name"), style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    ProviderLogo(request.text("vendor"), 24.dp)
+                    Text(providerTitle(request.text("vendor")) + "  /  " + request.text("model"), style = MaterialTheme.typography.bodyMedium)
                 }
-                Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    AgentIdentityHeader(request)
-                    if (status != "pending") ReportButton(vm, request, stay)
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
-                        AgentProviderMark(request.text("vendor"), 24.dp)
-                        Spacer(Modifier.width(8.dp))
-                        androidx.compose.material3.Text(providerTitle(request.text("vendor")) + "   " + request.text("model"), Modifier.weight(1f), style = MaterialTheme.typography.titleMedium, maxLines = 2)
-                    }
-                    Surface(shape = RoundedCornerShape(999.dp), color = MaterialTheme.colorScheme.secondaryContainer, contentColor = MaterialTheme.colorScheme.onSecondaryContainer) {
-                        androidx.compose.material3.Text(androidx.compose.ui.res.stringResource(agentTerminalStatus(status)), Modifier.padding(horizontal = 14.dp, vertical = 6.dp), style = MaterialTheme.typography.labelLarge)
-                    }
-                    androidx.compose.material3.Text(amount, style = MaterialTheme.typography.headlineLarge, fontFamily = FontFamily.SansSerif, fontWeight = FontWeight.SemiBold)
-                    androidx.compose.material3.Text(costLabel, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                if (request.billingVendor() != request.text("vendor")) Field(Text.Billing, providerTitle(request.billingVendor()))
+                Text(money(actual ?: request["estimated_usd"]), style = MaterialTheme.typography.displaySmall, fontWeight = FontWeight.Bold)
+                Text(t(if (actual != null) Text.Actual else Text.Estimate), style = MaterialTheme.typography.labelMedium)
+                if (coupon != null) CouponCreditCard(coupon, compact = true)
+                if (!pending) {
+                    RequestChip(statusText(status), status == "completed", status == "uncertain")
+                    if (status == "uncertain") Text(stringResource(R.string.flow_uncertain), color = MaterialTheme.colorScheme.error)
                     RecordNotes(request)
-                    if (status == "uncertain") androidx.compose.material3.Text(androidx.compose.ui.res.stringResource(R.string.agent_uncertain_copy), color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
-                    request.obj("key").takeIf { status != "pending" && it.isNotEmpty() }?.let { key ->
-                        AgentKeyValue(
-                            t(Text.ApiKey),
-                            keyLabel(key) + if (key.flag("removed")) " • ${t(Text.KeyRemoved)}" else "",
-                            lock = true,
-                        )
-                    }
-                    AgentKeyValue(androidx.compose.ui.res.stringResource(R.string.agent_payload_characters), requestCharacterCount(request["payload"]).toString())
-                    if (!hasPayload) androidx.compose.material3.Text(androidx.compose.ui.res.stringResource(R.string.agent_payload_unavailable))
-                    else {
-                        TextButton(onClick = { expanded = !expanded }, modifier = Modifier.heightIn(min = 48.dp)) { androidx.compose.material3.Text(androidx.compose.ui.res.stringResource(if (expanded) R.string.agent_hide_payload else R.string.agent_show_payload)) }
-                        if (expanded) JsonContent(request["payload"])
-                    }
-                    if (!pending && !request.flag("purged") && request["response"] != null && request["response"] != JsonNull) {
-                        Headline(t(Text.Response))
-                        JsonContent(request["response"])
-                    }
-                    if (pending) Row(
-                        Modifier.fillMaxWidth().heightIn(min = 56.dp).clickable(enabled = hasPayload && agentGrantActiveNow && !busy, role = Role.Button, onClick = { access = true }).semantics(mergeDescendants = true) {
-                            contentDescription = scopeDescription
-                        }, horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        androidx.compose.material3.Text(androidx.compose.ui.res.stringResource(R.string.agent_allow_scope_label), style = MaterialTheme.typography.titleSmall)
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                            androidx.compose.material3.Text(selectedScope)
-                            androidx.compose.material3.Text("⌄", color = MaterialTheme.colorScheme.primary)
-                        }
+                    ReportButton(vm, request, stay)
+                }
+                request.obj("key").takeIf { it.isNotEmpty() }?.let { saved ->
+                    Field(Text.ApiKey, keyLabel(saved) + if (saved.flag("removed")) " • ${t(Text.KeyRemoved)}" else "")
+                }
+                listOf("key_version" to Text.KeyVersion, "input_tokens" to Text.InputTokens,
+                    "output_tokens" to Text.OutputTokens, "upstream_model" to Text.RouteSummary).forEach { (field, label) ->
+                    request.text(field).takeIf(String::isNotBlank)?.let { Field(label, it) }
+                }
+                if (!request.agentRequestHasPayload()) Hint(t(Text.Purged))
+                else Receipt {
+                    Text(stringResource(R.string.flow_what), style = MaterialTheme.typography.titleMedium)
+                    if (!draft.expanded) Text(requestPreview(payload), maxLines = 5, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                    else JsonContent(payload)
+                    TextButton(onClick = { draft.expanded = !draft.expanded }) {
+                        Text(if (draft.expanded) stringResource(R.string.agent_hide_payload) else stringResource(R.string.flow_full, requestCharacterCount(payload)))
                     }
                 }
+                if (!pending && !request.flag("purged") && request["response"]?.let { it != JsonNull } == true) {
+                    Headline(t(Text.Response))
+                    JsonContent(request["response"])
+                }
+                Spacer(Modifier.weight(1f))
                 ReturnBar(seconds, stay)
-                if (pending) Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    OutlinedButton(onClick = { vm.requestDecision(request.text("id"), revision, false, null, verify) }, enabled = ready && !busy, modifier = Modifier.weight(1f).heightIn(min = 48.dp)) { androidx.compose.material3.Text(androidx.compose.ui.res.stringResource(R.string.agent_deny_action)) }
-                    Button(onClick = { vm.requestDecision(request.text("id"), revision, true, selectedPolicy, verify) }, enabled = ready && !busy && hasPayload && agentGrantActiveNow, modifier = Modifier.weight(1f).heightIn(min = 48.dp)) { androidx.compose.material3.Text(androidx.compose.ui.res.stringResource(R.string.agent_allow_action)) }
+                if (pending) {
+                    if (!active) Hint(t(Text.Expired))
+                    ReviewControls(modes, request, ready && !busy, active && request.agentRequestHasPayload() &&
+                        (coupon == null || coupon.text("status") == "active"), draft) { approve, choice ->
+                        vm.requestDecision(request.text("id"), revision, approve, choice, verify)
+                    }
                 }
             }
         }
     }
-    if (access && pending) AgentAccessSheet(initial = selectedPolicy ?: buildJsonObject { put("mode", "ask") }, isRequest = true, busy = busy,
-        title = androidx.compose.ui.res.stringResource(R.string.agent_access_title),
-        submitLabel = androidx.compose.ui.res.stringResource(R.string.agent_use_access), expiresAt = agentGrantExpiresAt, minimumBudget = request["estimated_usd"]?.let { runCatching { it.jsonPrimitive.content }.getOrNull() } ?: "0", onDismiss = { access = false },
-        onConfirm = { policy -> selectedPolicy = policy; access = false })
 }
+
 @Composable private fun LinkDialog(vm: KeyalaViewModel, link: ReviewLink, preview: JsonObject, revision: Int, verify: suspend () -> Boolean, onAddKey: () -> Unit) {
     if (preview.isAgent() && link.kind == "connect") {
         AgentLinkReview(vm, link, preview, revision, verify, onAddKey)
@@ -720,9 +732,17 @@ private fun Modifier.observeReview(seconds: Int, stay: () -> Unit): Modifier =
             }
             "enroll" -> {
                 Field(Text.Vendor, providerTitle(preview.text("vendor"))); Field(Text.Status, statusText(preview.text("status"))); Field(Text.CandidateKey, preview.text("last4").ifBlank { "—" }); Hint(t(Text.EnrollmentHint))
+                val expiry = remember(preview) { runCatching { java.time.Instant.parse(preview.text("expires_at")) }.getOrNull() }
+                val remaining by produceState(0L, expiry) {
+                    if (expiry != null) do {
+                        value = java.time.Duration.between(java.time.Instant.now(), expiry).seconds.coerceAtLeast(0)
+                        kotlinx.coroutines.delay(1000)
+                    } while (value > 0)
+                }
+                if (expiry != null) Text("%d:%02d".format(remaining / 60, remaining % 60), style = MaterialTheme.typography.headlineSmall)
                 when(preview.text("status")) {
-                    "pending" -> Action(Text.Claim, ready && !busy) { vm.decideLink(link, revision, "claim", policy("ask", ""), verify) }
-                    "submitted" -> Action(Text.ConfirmKey, ready && !busy) { vm.decideLink(link, revision, "confirm", policy("ask", ""), verify) }
+                    "pending" -> Action(Text.Claim, ready && !busy && remaining > 0) { vm.decideLink(link, revision, "claim", policy("ask", ""), verify) }
+                    "submitted" -> Action(Text.ConfirmKey, ready && !busy && remaining > 0) { vm.decideLink(link, revision, "confirm", policy("ask", ""), verify) }
                 }
                 if (preview.text("status") in listOf("claimed", "submitted")) Action(Text.Cancel) { vm.decideLink(link, revision, "cancel", policy("ask", ""), verify) }
             }
