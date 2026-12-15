@@ -19,6 +19,25 @@ class ReviewControlsTest {
     @get:Rule val ui = createComposeRule()
     private val context get() = InstrumentationRegistry.getInstrumentation().targetContext
 
+    @Test fun cancelStopAllWithEmptyAppsDoesNotRevoke() {
+        var sent = 0
+        ui.setContent {
+            MaterialTheme {
+                Column {
+                    StopAccessButton(true) { sent++ }
+                    EmptyHome(R.string.shell_empty_apps, R.drawable.spot_apps)
+                }
+            }
+        }
+        repeat(2) {
+            ui.onNodeWithContentDescription(context.getString(R.string.stop_all)).performClick()
+            ui.onNodeWithText(context.getString(R.string.cancel)).performTouchInput { click() }
+            ui.onNodeWithText(context.getString(R.string.stop_all_hint)).assertDoesNotExist()
+            ui.onNodeWithText(context.getString(R.string.shell_empty_apps)).assertIsDisplayed()
+        }
+        ui.runOnIdle { org.junit.Assert.assertEquals(0, sent) }
+    }
+
     @Test fun nextCallsSurvivesRestorationAndLargeText() {
         val restore = StateRestorationTester(ui)
         val item = json("grant_kind" to "app")

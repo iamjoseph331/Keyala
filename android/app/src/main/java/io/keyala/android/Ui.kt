@@ -95,7 +95,6 @@ import androidx.compose.ui.semantics.contentDescription
         var past by rememberSaveable { mutableStateOf(false) }
         var navHeight by remember { mutableIntStateOf(0) }
         var walletAction by remember { mutableStateOf<WalletAction?>(null) }
-        var stopAll by remember { mutableStateOf(false) }
         val scroll = rememberScrollState()
         var nested by remember { mutableStateOf(false) }
         var tab by rememberSaveable { mutableIntStateOf(0) }
@@ -161,10 +160,8 @@ import androidx.compose.ui.semantics.contentDescription
                     if (tab == 2) IconButton(onClick = { walletAction = WalletAction.Manage }) {
                         HomeIcon(R.drawable.ic_tune, stringResource(R.string.flow_sort))
                     } else IconButton(onClick = vm::refreshFromToolbar) { HomeIcon(R.drawable.ic_refresh, t(Text.Refresh)) }
-                    if (tab == 1) IconButton(onClick = { stopAll = true }, enabled = !busy) {
-                        CompositionLocalProvider(LocalContentColor provides Color(0xFFCE3835)) {
-                            HomeIcon(R.drawable.ic_stop, t(Text.StopAll))
-                        }
+                    if (tab == 1) StopAccessButton(!busy) {
+                        vm.mutate("POST", "/v1/me/stop-all", verify = verify)
                     }
                 }
             },
@@ -225,10 +222,6 @@ import androidx.compose.ui.semantics.contentDescription
                     }
                 }
             }
-        }
-        if (stopAll) ConfirmDialog(Text.StopAll, Text.StopAllHint, { stopAll = false }) {
-            stopAll = false
-            vm.mutate("POST", "/v1/me/stop-all", verify = verify)
         }
         ScannerHost(scanning, { scanning = false }, { scanning = false; codeDialog = true }, vm::receive)
         if (couponState.visible) CouponScreens(vm.coupons)

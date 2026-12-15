@@ -154,3 +154,27 @@ internal fun ProviderLogo(vendor: String, size: androidx.compose.ui.unit.Dp = 30
     Image(androidx.compose.ui.res.painterResource(logo), null, Modifier.size(size).clip(RoundedCornerShape(6.dp))
         .background(if (dark && vendor in listOf("anthropic","elevenlabs")) Color.White else Color.Transparent))
 }
+
+@Composable
+internal fun StopAccessButton(enabled: Boolean, stop: () -> Unit) {
+    var confirming by remember { mutableStateOf(false) }
+    IconButton(onClick = { confirming = true }, enabled = enabled) {
+        CompositionLocalProvider(LocalContentColor provides MaterialTheme.colorScheme.error) {
+            HomeIcon(R.drawable.ic_stop, t(Text.StopAll))
+        }
+    }
+    if (confirming) {
+        val close = { confirming = false }
+        AlertDialog(
+            onDismissRequest = close,
+            title = { Text(t(Text.StopAll)) },
+            text = { Text(t(Text.StopAllHint)) },
+            dismissButton = { OutlinedButton(onClick = close, modifier = Modifier.heightIn(min = 48.dp)) { Text(t(Text.Cancel)) } },
+            confirmButton = {
+                Button(onClick = { close(); stop() }, enabled = enabled,
+                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error),
+                    modifier = Modifier.heightIn(min = 48.dp)) { Text(t(Text.Confirm)) }
+            }
+        )
+    }
+}
