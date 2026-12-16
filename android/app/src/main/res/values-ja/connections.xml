@@ -1,0 +1,36 @@
+<resources>
+    <string name="hub_agents">エージェント</string>
+    <string name="hub_missing">キーが必要</string>
+    <string name="hub_pay">支払い方法</string>
+    <string name="hub_mykey">自分のキー</string>
+    <string name="hub_end">今すぐ終了</string>
+    <string name="hub_ask">毎回確認</string>
+    <string name="hub_flash">ライト</string>
+    <string name="hub_flip">タップで裏返す</string>
+    <string name="hub_sponsor">スポンサー</string>
+    <string name="hub_paid">支払い元</string>
+    <string name="hub_used">利用履歴</string>
+    <string name="hub_exhausted">使い切りました</string>
+    <string name="hub_days">有効期間 %1$s 日</string>
+    <string name="hub_never">自分のキーは使いません</string>
+    <string name="hub_alerts">通知</string>
+    <string name="hub_daily">1 日の利用額</string>
+    <string name="hub_daily_body">Keyala で本日の利用額を確認してください。</string>
+    <string name="hub_system">システム設定</string>
+    <string name="hub_verify">承認時に本人確認</string>
+    <string name="hub_route">OpenRouter 経由</string>
+    <string name="hub_help">ヘルプと情報</string>
+    <string name="hub_support">ヘルプ</string>
+    <string name="hub_contact">お問い合わせ</string>
+    <string name="hub_licenses">ライセンス</string>
+    <string name="hub_verify_delete">本人確認して削除</string>
+    <string name="hub_on">オン</string>
+    <string name="hub_off">オフ</string>
+    <string name="hub_approved">承認しました</string>
+    <string name="hub_access">アプリのアクセス権</string>
+    <string name="hub_activity">最近の履歴</string>
+    <string name="hub_left">残高</string>
+    <string name="hub_refresh">更新</string>
+    <string name="request_changed">リクエストの内容またはクーポンの残高が変わりました。最新の情報をご確認ください。</string>
+    <string name="connection_ended">この接続はすでに終了しています。</string>
+</resources>

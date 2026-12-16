@@ -1,0 +1,36 @@
+<resources>
+    <string name="hub_agents">代理程式</string>
+    <string name="hub_missing">需要金鑰</string>
+    <string name="hub_pay">付款方式</string>
+    <string name="hub_mykey">我的金鑰</string>
+    <string name="hub_end">立即結束</string>
+    <string name="hub_ask">每次詢問</string>
+    <string name="hub_flash">手電筒</string>
+    <string name="hub_flip">輕觸翻面</string>
+    <string name="hub_sponsor">贊助者</string>
+    <string name="hub_paid">付款方</string>
+    <string name="hub_used">使用紀錄</string>
+    <string name="hub_exhausted">已用完</string>
+    <string name="hub_days">有效期 %1$s 天</string>
+    <string name="hub_never">不會使用你的金鑰</string>
+    <string name="hub_alerts">通知</string>
+    <string name="hub_daily">每日消費提醒</string>
+    <string name="hub_daily_body">開啟 Keyala 查看每日消費。</string>
+    <string name="hub_system">系統設定</string>
+    <string name="hub_verify">核准前驗證</string>
+    <string name="hub_route">OpenRouter 路由</string>
+    <string name="hub_help">說明與關於</string>
+    <string name="hub_support">使用說明</string>
+    <string name="hub_contact">聯絡我們</string>
+    <string name="hub_licenses">授權條款</string>
+    <string name="hub_verify_delete">驗證並刪除</string>
+    <string name="hub_on">開啟</string>
+    <string name="hub_off">關閉</string>
+    <string name="hub_approved">已核准</string>
+    <string name="hub_access">應用程式存取權</string>
+    <string name="hub_activity">近期活動</string>
+    <string name="hub_left">剩餘</string>
+    <string name="hub_refresh">重新整理</string>
+    <string name="request_changed">請求內容或優惠券餘額已變動，請重新確認最新資料。</string>
+    <string name="connection_ended">這個應用程式的連線已失效。</string>
+</resources>

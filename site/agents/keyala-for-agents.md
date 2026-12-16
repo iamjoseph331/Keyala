@@ -4,6 +4,8 @@
 
 Keyala For Agents lets an AI agent request a provider API call without receiving the human's provider API key. Keyala holds that key, checks permission, asks for phone approval when needed, executes the call and returns its result. Use it for a bounded text task, a second model's opinion or a text transformation within a larger workflow.
 
+Building BYOK into an app for end users? Follow the [app integration guide](https://keyala.io/docs/keyala.md) instead. App grants and agent grants have different approval rules.
+
 Landing page: https://keyala.io/agents/
 Source and current contract: https://github.com/iamjoseph331/Keyala/blob/dev/docs/PLAN.md
 

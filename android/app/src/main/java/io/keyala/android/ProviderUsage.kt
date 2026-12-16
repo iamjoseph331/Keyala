@@ -39,20 +39,19 @@ internal fun staleSnapshot(syncedAt: String, now: Instant = Instant.now()): Bool
     var keyId by remember { mutableStateOf<String?>(null) }
     var disconnect by remember { mutableStateOf<JsonObject?>(null) }
     LaunchedEffect(vm, refresh) { vm.loadProviders(); vm.loadUsageConnections() }
-    BackHandler(onBack = close)
-    TextButton(onClick = close) { Text(t(Text.Close)) }
-    Headline(t(Text.ProviderConnections))
+    FlowTitle(t(Text.ProviderConnections), close)
     Hint(t(Text.ProviderObservations))
     val supported = providers.filter { it.hasCapability("usage_connection") }.map { it.text("id") }.toSet()
     val activeConnections = connections.filter { connection -> keys.any { it.text("id") == connection.text("key_id") } }
     val connected = activeConnections.map { it.text("key_id") }.toSet()
     val choices = keys.filter { it.text("status") == "active" && it.text("vendor") in supported && it.text("id") !in connected }
-    if (choices.isEmpty()) Hint(t(Text.NoProviderKeys)) else {
-        choices.forEach { key ->
+    if (choices.isEmpty() && activeConnections.isEmpty()) Hint(t(Text.NoProviderKeys))
+    if (choices.isNotEmpty()) {
+        Panel { choices.forEach { key ->
             val provider = providers.find { it.text("id") == key.text("vendor") }?.text("name").orEmpty()
-            Choice("$provider • ${keyLabel(key)}", key.text("id") == keyId) { keyId = key.text("id") }
+            PanelRow(provider, keyLabel(key), if (key.text("id") == keyId) "✓" else "", key.text("vendor")) { keyId = key.text("id") }
             if (key.text("vendor") == "elevenlabs") Hint(stringResource(R.string.elevenlabs_speech))
-        }
+        } }
         Hint(t(Text.ProviderConsent))
         Action(Text.EnableConnection, !busy && choices.any { it.text("id") == keyId }) {
             val selected = keyId ?: return@Action

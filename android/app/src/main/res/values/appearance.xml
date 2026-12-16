@@ -1,0 +1,20 @@
+<resources>
+    <string name="display_options">Language and appearance</string>
+    <string name="app_language">Language</string>
+    <string name="app_theme">Appearance</string>
+    <string name="follow_device">System</string>
+    <string name="mode_light">Light</string>
+    <string name="mode_dark">Dark</string>
+    <string name="app_accent">Theme color</string>
+    <string name="leaf_color">Eucalyptus</string>
+    <string name="ocean_color">Ocean</string>
+    <string name="plum_color">Plum</string>
+    <string name="no_passkeys_here">This server does not support passkeys. You can still use your screen lock to confirm actions on this device.</string>
+    <string name="login_password">Keyala sign-in password</string>
+    <string name="proof_password">Enter the password you used to sign in to Keyala. Only use your screen lock pattern in the Android system prompt.</string>
+    <string name="passkey_steps">First confirm your Keyala account. Then follow the Android prompt to save your passkey.</string>
+    <string name="device_hint">Use your fingerprint, face or screen lock to confirm sensitive actions.</string>
+    <string name="no_account_proof">Sign in with an account verification method available on this device to continue.</string>
+    <string name="google_independent">Google creates a separate account from Apple.</string>
+    <string name="passkey_association">This server has not linked passkeys to this Android app. Use another sign-in method. Your screen lock does not need to change.</string>
+</resources>

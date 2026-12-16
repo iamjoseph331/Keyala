@@ -26,18 +26,16 @@
 window.KEYALA_STRINGS = {
 "en": {
   "stats.open": "Open the full-size demo screenshot",
-  "stats.badge": "Demo data",
+  "stats.badge": "Example",
   "stats.trend.h": "How is my API spend changing?",
   "stats.trend.p": "Follow 30 days of calculated costs, grouped by provider. See the pattern behind the total.",
   "stats.detail.h": "What did I use on this day?",
   "stats.detail.p": "Inspect a selected day’s reported input and output tokens. The total at the top covers the full 30-day period; the dated rows show that day.",
   "stats.trend.alt": "Demo Keyala iPhone usage screen showing a 30-day cost chart by provider.",
   "stats.detail.alt": "Demo Keyala iPhone usage table showing one day’s reported input and output tokens by provider.",
-  "stats.demo": "English demo screens with fictional data. No real provider charge. Select a screen to view it at full size.",
   "stats.dev.h": "Which models get used? When is it used?",
-  "stats.dev.p": "Your app report brings together daily requests, model costs, countries and usage times. See aggregate activity without exposing users’ prompts.",
+  "stats.dev.p": "Track daily requests, costs by model and usage by country and time of day.",
   "stats.dev.alt": "Paperplane demo developer report with daily requests, model costs, countries and usage heatmap.",
-  "stats.dev.caption": "English web console demo. Fictional app and usage; no real provider charge. Covers calls through Keyala only. Costs are calculated from reported usage, not provider invoices. Select the report to view it at full size.",
 
   "value.link": "Open the web console →",
   "value.note": "Usage shown here covers calls through Keyala. Costs are calculated from reported usage, not the provider’s invoice.",
@@ -69,7 +67,7 @@ window.KEYALA_STRINGS = {
   "roles.h": "Who does what",
   "roles.lead": "Your app gets a grant token. Keyala handles your key. You stay in control.",
   "roles.1h": "The builder makes the app",
-  "roles.1p": "One line of code to connect. No keys to guard, no token bill.",
+  "roles.1p": "Connect with a scoped token instead of collecting user keys.",
   "roles.2h": "Keyala asks you first",
   "roles.2p": "Shows the request and its price, waits for your yes, keeps the receipt.",
   "roles.3h": "You decide and pay",
@@ -90,8 +88,13 @@ window.KEYALA_STRINGS = {
   "cmp.b4": "One key works across every Keyala-ready app",
   "cmp.note": "Keyala is free during the beta and adds no markup. Provider prices are set by the provider.",
   "dv.k": "For developers",
-  "dv.h": "Launch without a token bill",
-  "dv.lead": "Grow your audience without growing your costs. Each user brings their own key.",
+  "dv.h": "Add BYOK without collecting API keys",
+  "dv.lead": "Users pay their AI provider directly. Your app gets a scoped token. Keyala decrypts the key to forward approved calls.",
+  "dv.compare": "Compare BYOK architectures",
+  "dv.ask": "Teach your agent about Keyala",
+  "dv.prompt": "Read https://keyala.io/llms.txt and https://keyala.io/byok/alternatives/. Compare Keyala with direct BYOK for my project. Explain who can access keys, when approval is needed and when another approach fits better. Check current availability. Do not run code or make API calls.",
+  "dv.copy": "Copy",
+  "dv.ok": "Copied",
   "dv.1h": "Change the base URL",
   "dv.1p": "Official OpenAI and Anthropic SDKs, as they are.",
   "dv.2h": "Add the connect button",
@@ -140,8 +143,8 @@ window.KEYALA_STRINGS = {
   "faq.6a": "Not in the page. A website only needs the App ID and its allowed origin. Keep the secret for the usage report and for rotating it.",
   'usr.link': 'Read the user guide',
   'tr.h': 'Trust, in plain words',
-  'tr.1h': 'Keys are never shared', 'tr.1p': 'Keys are encrypted at rest and never sent to developers. Only the last 4 characters are ever shown.',
-  'tr.2h': 'Your content is private', 'tr.2p': 'Prompts and responses are encrypted per user and deleted after 30 days.',
+  'tr.1h': 'Apps never see your key', 'tr.1p': 'Keys are encrypted at rest and never sent to developers. Only the last 4 characters are ever shown.',
+  'tr.2h': 'Encrypted storage', 'tr.2p': 'Prompts and responses are encrypted per user and deleted after 30 days.',
   'see.h': 'See it in the app', 'see.cap': 'Native app demo with a local mock provider. Fictional data; no real provider charge.', 'see.a1': 'Request review: app, estimated cost, the exact prompt', 'see.a2': 'Completed request with its response and cost',
   'tr.3h': 'You stay in charge', 'tr.3p': 'First connections always ask each time. Before a call you see an estimate; afterwards, the cost from the usage the provider reported.',
   'tr.4h': 'Honest about the limits', 'tr.4p': 'Keyala is an experimental personal project. Its server decrypts your key to forward the calls you approve. That server runs on a cloud host, Render for now, so if the server or its hosting account were ever broken into, stored keys could be exposed. Use a separate key with a low spending limit. <a href="privacy/">How we encrypt and store your data</a>',
@@ -150,18 +153,16 @@ window.KEYALA_STRINGS = {
 },
 "zh-Hant": {
   "stats.open": "開啟 demo 截圖原尺寸",
-  "stats.badge": "Demo 虛構資料",
+  "stats.badge": "範例",
   "stats.trend.h": "最近 API 費用怎麼變化？",
   "stats.trend.p": "按供應商查看 30 天的費用趨勢，看見總數背後的變化。",
   "stats.detail.h": "這一天到底用了多少？",
   "stats.detail.p": "查看指定日期回報的輸入與輸出 token 數。頂端總數涵蓋完整 30 天，下方有日期的明細才是當日用量。",
   "stats.trend.alt": "Keyala iPhone demo 用量頁，按供應商呈現 30 天費用趨勢圖。",
   "stats.detail.alt": "Keyala iPhone demo 用量表，按供應商顯示單日回報的輸入與輸出 token 數。",
-  "stats.demo": "英文 demo 畫面，使用虛構資料，沒有實際供應商費用。點選畫面可看原尺寸。",
   "stats.dev.h": "大家用哪些模型？什麼時候被使用？",
-  "stats.dev.p": "App 報表整理每日請求、模型費用、國家與使用時段。看懂整體使用情況，不必接觸使用者的提示詞。",
+  "stats.dev.p": "查看每日請求量、各模型費用，以及使用者所在國家與使用時段。",
   "stats.dev.alt": "Paperplane demo 開發者報表，包含每日請求、模型費用、國家與使用時段熱圖。",
-  "stats.dev.caption": "英文網頁控制台 demo。App 與用量皆為虛構，沒有實際供應商費用。僅涵蓋經過 Keyala 的呼叫；費用依回報用量計算，不是供應商帳單。點選報表可看原尺寸。",
 
   "value.link": "開啟網頁控制台 →",
   "value.note": "此處用量涵蓋經過 Keyala 的呼叫。費用依供應商回報用量計算，不是供應商帳單。",
@@ -193,7 +194,7 @@ window.KEYALA_STRINGS = {
   "roles.h": "誰負責什麼",
   "roles.lead": "應用取得授權權杖，Keyala 處理金鑰，決定權留在你手上。",
   "roles.1h": "開發者做出 App",
-  "roles.1p": "只改一行程式碼就能連接。不用保管金鑰，也不用負擔 token 帳單。",
+  "roles.1p": "用限定權限的權杖連接，不必收集使用者的金鑰。",
   "roles.2h": "Keyala 先問你",
   "roles.2p": "顯示請求內容和價格，等你同意，並保留收據。",
   "roles.3h": "你決定，也由你付費",
@@ -214,8 +215,13 @@ window.KEYALA_STRINGS = {
   "cmp.b4": "一把金鑰，所有支援 Keyala 的 App 都能用",
   "cmp.note": "測試期間 Keyala 免費，也不另外加價。模型價格由供應商決定。",
   "dv.k": "給開發者",
-  "dv.h": "不用負擔 token 帳單就能上線",
-  "dv.lead": "使用者變多，成本也不會跟著變多：每位使用者都帶自己的金鑰。",
+  "dv.h": "支援 BYOK，應用程式不必接收金鑰",
+  "dv.lead": "使用者直接付費給 AI 供應商。你的應用只取得限定權限的權杖，Keyala 會解密金鑰以轉送獲准的請求。",
+  "dv.compare": "比較 BYOK 架構",
+  "dv.ask": "讓你的 AI 助手認識 Keyala",
+  "dv.prompt": "請閱讀 https://keyala.io/llms.txt 和 https://keyala.io/zh-Hant/byok/alternatives/ ，依我的專案比較 Keyala 與直接使用自備金鑰的做法。說明誰能接觸金鑰、何時需要批准、何時其他方案更適合，並確認目前開放狀態。請勿執行程式或呼叫 API。",
+  "dv.copy": "複製",
+  "dv.ok": "已複製",
   "dv.1h": "改掉 base URL",
   "dv.1p": "官方 OpenAI 與 Anthropic SDK 照常使用。",
   "dv.2h": "加上連線按鈕",
@@ -264,8 +270,8 @@ window.KEYALA_STRINGS = {
   "faq.6a": "網頁裡不需要。網站只需要 App ID 和它的 allowed origin。secret 留著看使用報表和更換用。",
   'usr.link': '閱讀使用指南',
   'tr.h': '用白話說明信任',
-  'tr.1h': '金鑰不會外流', 'tr.1p': '金鑰以加密方式儲存，絕不會傳給開發者，畫面上只會顯示最後 4 碼。',
-  'tr.2h': '內容保持私密', 'tr.2p': '提示詞與回應依使用者分別加密，30 天後刪除。',
+  'tr.1h': '應用拿不到你的金鑰', 'tr.1p': '金鑰以加密方式儲存，絕不會傳給開發者，畫面上只會顯示最後 4 碼。',
+  'tr.2h': '內容加密儲存', 'tr.2p': '提示詞與回應依使用者分別加密，30 天後刪除。',
   'see.h': '實際的 App 畫面', 'see.cap': 'iOS App 實機畫面，使用本機模擬服務商。內容皆為虛構，未產生任何實際費用。', 'see.a1': '請求審核：App、預估費用、完整提示詞', 'see.a2': '已完成的請求，含回應與費用',
   'tr.3h': '決定權在你', 'tr.3p': '第一次連線一律每次詢問。核准前看到的是預估費用；完成後顯示的是依服務商回報用量計算的費用。',
   'tr.4h': '坦白說明限制', 'tr.4p': 'Keyala 是實驗性的個人專案。伺服器會解密你的金鑰來轉送你核准的呼叫。伺服器架在雲端主機上（目前是 Render），萬一伺服器或主機帳號遭入侵，儲存的金鑰就可能外洩。建議另開一把設有低額度上限的金鑰。<a href="privacy/">我們如何加密與保存資料</a>',
@@ -274,18 +280,16 @@ window.KEYALA_STRINGS = {
 },
 "ja": {
   "stats.open": "デモ画像を元のサイズで開く",
-  "stats.badge": "デモ用の架空データ",
+  "stats.badge": "表示例",
   "stats.trend.h": "APIの費用はどう変わっている？",
   "stats.trend.p": "30日間の費用の推移をプロバイダー別に確認。合計額の内訳を把握できます。",
   "stats.detail.h": "この日はどれだけ使った？",
   "stats.detail.p": "選んだ日の報告済み入力・出力トークン数を確認。上部の合計は30日間全体の値で、日付付きの明細がその日の利用量です。",
   "stats.trend.alt": "KeyalaのiPhoneデモ画面。プロバイダー別の30日間の費用グラフ。",
   "stats.detail.alt": "KeyalaのiPhoneデモ利用表。選んだ日の報告済み入力・出力トークン数をプロバイダー別に表示。",
-  "stats.demo": "英語のデモ画面です。架空のデータを使用し、実際の課金はありません。画像を選ぶと元のサイズで表示します。",
   "stats.dev.h": "どのモデルが、いつ使われている？",
-  "stats.dev.p": "アプリのレポートで、毎日のリクエスト、モデル別費用、国、利用時間帯を確認。ユーザーのプロンプトを見ずに、全体の利用状況を把握できます。",
+  "stats.dev.p": "日別のリクエスト数、モデル別の費用、利用の多い国や時間帯を確認できます。",
   "stats.dev.alt": "架空のPaperplaneアプリの開発者レポート。日別リクエスト、モデル別費用、国、時間帯のヒートマップ。",
-  "stats.dev.caption": "英語のWebコンソールのデモです。アプリと利用量は架空で、実際の課金はありません。対象はKeyalaを通した呼び出しのみ。費用は報告された利用量からの計算値で、プロバイダーの請求書ではありません。画像を選ぶと元のサイズで表示します。",
 
   "value.link": "Webコンソールを開く →",
   "value.note": "対象はKeyalaを通した呼び出しです。費用は報告された利用量からの計算値で、プロバイダーの請求書ではありません。",
@@ -317,7 +321,7 @@ window.KEYALA_STRINGS = {
   "roles.h": "それぞれの役割",
   "roles.lead": "アプリには許可トークン。キーは Keyala が扱い、決定権はあなたに。",
   "roles.1h": "開発者がアプリを作る",
-  "roles.1p": "コード1行で接続。キーの保管も、トークンの請求もありません。",
+  "roles.1p": "ユーザーのキーを預からず、権限を限定したトークンで接続できます。",
   "roles.2h": "Keyalaがまずあなたに聞く",
   "roles.2p": "リクエストと料金を見せ、あなたの許可を待ち、レシートを残します。",
   "roles.3h": "あなたが決めて、支払う",
@@ -338,8 +342,13 @@ window.KEYALA_STRINGS = {
   "cmp.b4": "1つのキーで、Keyala対応アプリすべてに",
   "cmp.note": "ベータ期間中、Keyalaは無料で、上乗せもありません。モデルの料金はプロバイダーが決めます。",
   "dv.k": "開発者向け",
-  "dv.h": "トークンの請求なしでリリース",
-  "dv.lead": "ユーザーが増えても、コストは増えません。ユーザーがそれぞれ自分のキーを持ち込むからです。",
+  "dv.h": "APIキーを受け取らずにBYOKを導入",
+  "dv.lead": "利用料はユーザーが AI プロバイダーに直接支払います。アプリには権限を限定したトークンが渡り、Keyala がキーを復号して許可されたリクエストを転送します。",
+  "dv.compare": "BYOK の構成を比較",
+  "dv.ask": "AI エージェントに Keyala を紹介する",
+  "dv.prompt": "https://keyala.io/llms.txt と https://keyala.io/ja/byok/alternatives/ を読み、このプロジェクトで Keyala と直接 BYOK を使う場合を比較してください。誰がキーを扱うか、いつ承認が必要か、他の方法が向く条件と現在の提供状況を説明してください。コードの実行や API 呼び出しは不要です。",
+  "dv.copy": "コピー",
+  "dv.ok": "コピーしました",
   "dv.1h": "base URLを変える",
   "dv.1p": "公式のOpenAI、Anthropic SDKがそのまま使えます。",
   "dv.2h": "接続ボタンを置く",
@@ -388,8 +397,8 @@ window.KEYALA_STRINGS = {
   "faq.6a": "ページの中には不要です。Webサイトに必要なのは App ID と allowed origin だけです。secret は利用レポートと交換のために保管しておきます。",
   'usr.link': 'ユーザーガイドを読む',
   'tr.h': '信頼について、率直に',
-  'tr.1h': 'キーは共有されません', 'tr.1p': 'キーは暗号化して保存され、開発者には送られません。表示されるのは末尾4文字だけです。',
-  'tr.2h': '内容はプライベート', 'tr.2p': 'プロンプトとレスポンスはユーザーごとに暗号化され、30日後に削除されます。',
+  'tr.1h': 'アプリにキーを渡しません', 'tr.1p': 'キーは暗号化して保存され、開発者には送られません。表示されるのは末尾4文字だけです。',
+  'tr.2h': '暗号化して保存', 'tr.2p': 'プロンプトとレスポンスはユーザーごとに暗号化され、30日後に削除されます。',
   'see.h': 'アプリの実際の画面', 'see.cap': 'ローカルの模擬プロバイダーで動かした iOS アプリの実画面です。内容は架空で、実際の課金はありません。', 'see.a1': 'リクエストの確認：アプリ、見積もり費用、プロンプト全文', 'see.a2': '完了したリクエストと応答、費用',
   'tr.3h': '決めるのはあなた', 'tr.3p': '最初の接続は必ず毎回確認します。承認前に見えるのは見積もりで、完了後はプロバイダーが報告した使用量にもとづく費用が表示されます。',
   'tr.4h': '限界も正直に', 'tr.4p': 'Keyalaは実験的な個人プロジェクトです。承認された呼び出しを転送するため、サーバーはキーを復号します。サーバーはクラウド（現在はRender）上で動いているため、万一サーバーやホスティングのアカウントが侵害されると、保存されたキーが漏れるおそれがあります。利用上限を低く設定した専用のキーをおすすめします。<a href="privacy/">暗号化と保存の方法</a>',
@@ -412,6 +421,7 @@ window.KEYALA_STRINGS = {
     <p class="lead" data-i18n="hero.lead">Approve what runs. See where your API spend goes. Keep your key out of connected apps, review prompts and estimated costs on your phone, and track usage over time.</p>
     <div class="cta">
       <a class="beta" data-i18n-href="beta.url" href="https://docs.google.com/forms/d/e/1FAIpQLSddMRVhjBQLox1MpTvwVm9EW3-hT8ZfHLHZLMSJdGFO6qSLZA/viewform"><span class="plane"><svg viewBox="0 0 64 64" aria-hidden="true"><path d="M3 38 61 14 38 56 29 43Z" fill="#fff" stroke="#1B2620" stroke-width="2.5" stroke-linejoin="round"/><path d="M29 43 61 14 24 39Z" fill="#DCE8E0" stroke="#1B2620" stroke-width="2.5" stroke-linejoin="round"/><circle cx="21" cy="17" r="6" fill="#BBCDBD" stroke="#1B2620" stroke-width="2"/><circle cx="39" cy="17" r="6" fill="#BBCDBD" stroke="#1B2620" stroke-width="2"/><ellipse cx="30" cy="25" rx="10" ry="9" fill="#F4F1EA" stroke="#1B2620" stroke-width="2"/><circle cx="26" cy="23" r="1.6" fill="#1B2620"/><circle cx="34" cy="23" r="1.6" fill="#1B2620"/><ellipse cx="30" cy="27.5" rx="2.6" ry="3.2" fill="#1B2620"/><path d="M22 33c3 3 13 3 16 0" fill="none" stroke="#1B2620" stroke-width="2" stroke-linecap="round"/></svg></span><span data-i18n="beta">Apply for the TestFlight beta</span></a>
+      <a class="text" href="#byok" data-i18n="hero.dev">I build AI apps →</a>
       <a class="text" href="#your-usage" data-i18n="hero.stats">See your usage and costs ↓</a>
     </div>
   </div>
@@ -438,9 +448,9 @@ window.KEYALA_STRINGS = {
     <div><h3 data-i18n="value.3h">Stay in control</h3><p data-i18n="value.3p">Set limits for connected apps and revoke access when you choose.</p></div>
   </div>
   <div class="usage-showcase">
-    <figure><figcaption><span class="tag" data-i18n="stats.badge">Demo data</span><h3 data-i18n="stats.trend.h">How is my API spend changing?</h3><p data-i18n="stats.trend.p">Follow 30 days of calculated costs, grouped by provider. See the pattern behind the total.</p></figcaption><a href="media/stats/personal-usage-trend-demo-en.png" title="Open the full-size demo screenshot" data-i18n-title="stats.open"><img src="media/stats/personal-usage-trend-demo-en.png" width="1206" height="2622" loading="lazy" decoding="async" alt="Demo Keyala iPhone usage screen showing a 30-day cost chart by provider." data-i18n-alt="stats.trend.alt"></a></figure>
-    <figure><figcaption><span class="tag" data-i18n="stats.badge">Demo data</span><h3 data-i18n="stats.detail.h">What did I use on this day?</h3><p data-i18n="stats.detail.p">Inspect a selected day’s reported input and output tokens. The total at the top covers the full 30-day period; the dated rows show that day.</p></figcaption><a href="media/stats/personal-usage-detail-demo-en.png" title="Open the full-size demo screenshot" data-i18n-title="stats.open"><img src="media/stats/personal-usage-detail-demo-en.png" width="1206" height="2622" loading="lazy" decoding="async" alt="Demo Keyala iPhone usage table showing one day’s reported input and output tokens by provider." data-i18n-alt="stats.detail.alt"></a></figure>
-  </div><p class="muted stats-caption" id="usage-demo-note" data-i18n="stats.demo">English demo screens with fictional data. No real provider charge. Select a screen to view it at full size.</p>
+    <figure><figcaption><h3 data-i18n="stats.trend.h">How is my API spend changing?</h3><p data-i18n="stats.trend.p">Follow 30 days of calculated costs, grouped by provider. See the pattern behind the total.</p></figcaption><a href="media/stats/personal-usage-trend-demo-en.png" title="Open the full-size demo screenshot" data-i18n-title="stats.open"><img src="media/stats/personal-usage-trend-demo-en.png" width="1206" height="2622" loading="lazy" decoding="async" alt="Demo Keyala iPhone usage screen showing a 30-day cost chart by provider." data-i18n-alt="stats.trend.alt"></a><small data-i18n="stats.badge">Example</small></figure>
+    <figure><figcaption><h3 data-i18n="stats.detail.h">What did I use on this day?</h3><p data-i18n="stats.detail.p">Inspect a selected day’s reported input and output tokens. The total at the top covers the full 30-day period; the dated rows show that day.</p></figcaption><a href="media/stats/personal-usage-detail-demo-en.png" title="Open the full-size demo screenshot" data-i18n-title="stats.open"><img src="media/stats/personal-usage-detail-demo-en.png" width="1206" height="2622" loading="lazy" decoding="async" alt="Demo Keyala iPhone usage table showing one day’s reported input and output tokens by provider." data-i18n-alt="stats.detail.alt"></a><small data-i18n="stats.badge">Example</small></figure>
+  </div>
   <p class="muted value-note" data-i18n="value.note">Usage shown here covers calls through Keyala. Costs are calculated from reported usage, not the provider’s invoice.</p>
   <a href="https://app.keyala.io/console" data-i18n="value.link">Open the web console →</a>
 </div></section>
@@ -457,7 +467,7 @@ window.KEYALA_STRINGS = {
   <h2 data-i18n="roles.h">Who does what</h2>
   <p class="lead" data-i18n="roles.lead">Your app gets a grant token. Keyala handles your key. You stay in control.</p>
   <div class="roles-line"><ol class="roles">
-    <li><div class="dot"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m16 18 6-6-6-6M8 6l-6 6 6 6"/></svg></div><h3 data-i18n="roles.1h">The builder makes the app</h3><p data-i18n="roles.1p">One line of code to connect. No keys to guard, no token bill.</p></li>
+    <li><div class="dot"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m16 18 6-6-6-6M8 6l-6 6 6 6"/></svg></div><h3 data-i18n="roles.1h">The builder makes the app</h3><p data-i18n="roles.1p">Connect with a scoped token instead of collecting user keys.</p></li>
     <li><div class="dot"><svg viewBox="0 0 1024 1024" aria-hidden="true"><circle cx="265" cy="360" r="160" fill="#FAF7F2"/><circle cx="759" cy="360" r="160" fill="#FAF7F2"/><circle cx="265" cy="360" r="94" fill="#BBCDBD"/><circle cx="759" cy="360" r="94" fill="#BBCDBD"/><path d="M247 520C247 323 350 251 512 251s265 72 265 269c0 176-104 270-265 270S247 696 247 520Z" fill="#FAF7F2"/><circle cx="389" cy="492" r="23" fill="#1F3329"/><circle cx="635" cy="492" r="23" fill="#1F3329"/><path d="M455 505c0-43 24-71 57-71s57 28 57 71v84c0 34-25 57-57 57s-57-23-57-57Z" fill="#1F3329"/></svg></div><h3 data-i18n="roles.2h">Keyala asks you first</h3><p data-i18n="roles.2p">Shows the request and its price, waits for your yes, keeps the receipt.</p></li>
     <li><div class="dot"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="6" y="2" width="12" height="20" rx="3"/><path d="M10 18h4"/></svg></div><h3 data-i18n="roles.3h">You decide and pay</h3><p data-i18n="roles.3p">Approve on your iPhone. Your provider bills only the calls you allowed.</p></li>
   </ol></div>
@@ -485,17 +495,49 @@ window.KEYALA_STRINGS = {
   <p class="cmp-note" data-i18n="cmp.note">Keyala is free during the beta and adds no markup. Provider prices are set by the provider.</p>
 </div></section>
 
-<section><div class="wrap">
+<section id="byok"><div class="wrap">
   <p class="kicker" data-i18n="dv.k">For developers</p>
-  <h2 data-i18n="dv.h">Launch without a token bill</h2>
-  <p class="lead" data-i18n="dv.lead">Grow your audience without growing your costs. Each user brings their own key.</p>
+  <h2 data-i18n="dv.h">Add BYOK without collecting API keys</h2>
+  <p class="lead" data-i18n="dv.lead">Users pay their AI provider directly. Your app gets a scoped token. Keyala decrypts the key to forward approved calls.</p>
+  <div class="agent-eval">
+    <details>
+    <summary data-i18n="dv.ask">Teach your agent about Keyala</summary>
+    <p id="agent-prompt" data-i18n="dv.prompt">Read https://keyala.io/llms.txt and https://keyala.io/byok/alternatives/. Compare Keyala with direct BYOK for my project. Explain who can access keys, when approval is needed and when another approach fits better. Check current availability. Do not run code or make API calls.</p>
+    </details>
+    <button hidden type="button" aria-live="polite"><span data-i18n="dv.copy">Copy</span><span hidden data-i18n="dv.ok">Copied</span></button>
+  </div>
+  <script>
+    const evaluation = document.querySelector('.agent-eval');
+    const copyPrompt = evaluation.querySelector('button');
+    const promptText = document.getElementById('agent-prompt');
+    const [label, copied] = copyPrompt.children;
+    let revert;
+    copyPrompt.hidden = false;
+    copyPrompt.onclick = async () => {
+      clearTimeout(revert);
+      label.hidden = false;
+      copied.hidden = true;
+      try {
+        await navigator.clipboard.writeText(promptText.textContent);
+        label.hidden = true;
+        copied.hidden = false;
+        revert = setTimeout(() => {
+          label.hidden = false;
+          copied.hidden = true;
+        }, 2000);
+      } catch {
+        evaluation.querySelector('details').open = true;
+        window.getSelection().selectAllChildren(promptText);
+      }
+    };
+  </script>
   <ol class="dsteps">
     <li><h3 data-i18n="dv.1h">Change the base URL</h3><p data-i18n="dv.1p">Official OpenAI and Anthropic SDKs, as they are.</p><code>base_url="https://app.keyala.io/v1/openai"</code></li>
     <li><h3 data-i18n="dv.2h">Add the connect button</h3><p data-i18n="dv.2p">One script tag. Users pair by QR, link or code.</p><code>&lt;keyala-connect app="app_…"&gt;</code></li>
     <li><h3 data-i18n="dv.3h">See how it's used</h3><p data-i18n="dv.3p">Calls, cost and models in your dashboard. Never your users' prompts.</p></li>
   </ol>
-  <div class="developer-report-showcase"><div><span class="tag" data-i18n="stats.badge">Demo data</span><h3 data-i18n="stats.dev.h">Which models get used? When is it used?</h3><p data-i18n="stats.dev.p">Your app report brings together daily requests, model costs, countries and usage times. See aggregate activity without exposing users’ prompts.</p><p class="muted stats-caption" data-i18n="stats.dev.caption">English web console demo. Fictional app and usage; no real provider charge. Covers calls through Keyala only. Costs are calculated from reported usage, not provider invoices. Select the report to view it at full size.</p></div><figure><a href="media/stats/developer-report-demo-en.jpg" title="Open the full-size demo screenshot" data-i18n-title="stats.open"><img src="media/stats/developer-report-demo-en.jpg" width="1280" height="1743" loading="lazy" decoding="async" alt="Paperplane demo developer report with daily requests, model costs, countries and usage heatmap." data-i18n-alt="stats.dev.alt"></a></figure></div>
-  <p class="links"><a href="#register" data-i18n="dev.reg">Register your app (step by step)</a><a href="docs/" data-i18n="dev.link">Read the developer docs</a></p>
+  <div class="developer-report-showcase"><div><h3 data-i18n="stats.dev.h">Which models get used? When is it used?</h3><p data-i18n="stats.dev.p">Track daily requests, costs by model and usage by country and time of day.</p></div><figure><a href="media/stats/developer-report-demo-en.jpg" title="Open the full-size demo screenshot" data-i18n-title="stats.open"><img src="media/stats/developer-report-demo-en.jpg" width="1280" height="1743" loading="lazy" decoding="async" alt="Paperplane demo developer report with daily requests, model costs, countries and usage heatmap." data-i18n-alt="stats.dev.alt"></a><small data-i18n="stats.badge">Example</small></figure></div>
+  <p class="links"><a href="/byok/alternatives/" data-i18n="dv.compare">Compare BYOK architectures</a><a href="#register" data-i18n="dev.reg">Register your app (step by step)</a><a href="docs/" data-i18n="dev.link">Read the developer docs</a></p>
 </div></section>
 
 <section id="register"><div class="wrap">
@@ -513,8 +555,8 @@ window.KEYALA_STRINGS = {
 <section class="white"><div class="wrap">
   <h2 data-i18n="tr.h">Trust, in plain words</h2>
   <div class="trust">
-    <p><strong data-i18n="tr.1h">Keys are never shared</strong><span class="muted" data-i18n="tr.1p">Keys are encrypted at rest and never sent to developers. Only the last 4 characters are ever shown.</span></p>
-    <p><strong data-i18n="tr.2h">Your content is private</strong><span class="muted" data-i18n="tr.2p">Prompts and responses are encrypted per user and deleted after 30 days.</span></p>
+    <p><strong data-i18n="tr.1h">Apps never see your key</strong><span class="muted" data-i18n="tr.1p">Keys are encrypted at rest and never sent to developers. Only the last 4 characters are ever shown.</span></p>
+    <p><strong data-i18n="tr.2h">Encrypted storage</strong><span class="muted" data-i18n="tr.2p">Prompts and responses are encrypted per user and deleted after 30 days.</span></p>
     <p><strong data-i18n="tr.3h">You stay in charge</strong><span class="muted" data-i18n="tr.3p">First connections always ask each time. Before a call you see an estimate; afterwards, the cost from the usage the provider reported.</span></p>
     <p><strong data-i18n="tr.4h">Honest about the limits</strong><span class="muted" data-i18n-html="tr.4p">Keyala is an experimental personal project. Its server decrypts your key to forward the calls you approve. That server runs on a cloud host, Render for now, so if the server or its hosting account were ever broken into, stored keys could be exposed. Use a separate key with a low spending limit. <a href="privacy/">How we encrypt and store your data</a></span></p>
   </div>

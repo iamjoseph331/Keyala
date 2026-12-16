@@ -1,6 +1,17 @@
 package io.keyala.android
 
-import android.content.Intent
+import androidx.compose.foundation.*
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.material3.Text
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.activity.compose.BackHandler
@@ -41,7 +52,8 @@ internal fun eligibleKeys(keys: List<JsonObject>, vendor: String) =
 
 internal data class WalletScope(val type: String, val id: String? = null, val vendor: String? = null)
 
-@Composable internal fun WalletScreen(vm: KeyalaViewModel, verify: suspend () -> Boolean, open: (String) -> Unit, scan: () -> Unit, onNested: (Boolean) -> Unit) {
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable internal fun WalletScreen(vm: KeyalaViewModel, verify: suspend () -> Boolean, open: (String) -> Unit, scan: () -> Unit, scroll: ScrollState, snackbar: SnackbarHostState, action: WalletAction?, consumed: () -> Unit, onNested: (Boolean) -> Unit) {
     val keys by vm.keys.collectAsStateWithLifecycle()
     val refresh by vm.walletRefresh.collectAsStateWithLifecycle()
     val providers by vm.providers.collectAsStateWithLifecycle()
@@ -49,22 +61,23 @@ internal data class WalletScope(val type: String, val id: String? = null, val ve
     val oauth by vm.oauth.collectAsStateWithLifecycle()
     val busy by vm.busy.collectAsStateWithLifecycle()
     val metric by vm.walletMetric.collectAsStateWithLifecycle()
-    var vendor by remember { mutableStateOf<String?>(null) }
-    var project by remember { mutableStateOf<String?>(null) }
-    var keyId by remember { mutableStateOf<String?>(null) }
-    var editor by remember { mutableStateOf<String?>(null) }
+    var vendor by rememberSaveable { mutableStateOf<String?>(null) }
+    var project by rememberSaveable { mutableStateOf<String?>(null) }
+    var keyId by rememberSaveable { mutableStateOf<String?>(null) }
+    var editor by rememberSaveable { mutableStateOf<String?>(null) }
     var rotate by remember { mutableStateOf(false) }
     var remove by remember { mutableStateOf(false) }
-    var statements by remember { mutableStateOf(false) }
+    var statements by rememberSaveable { mutableStateOf(false) }
     var reload by remember { mutableIntStateOf(0) }
     val selected = keys.find { it.text("id") == keyId }
     val providerKeys = keys.filter { it.text("vendor") == vendor }
     val list by vm.providerList.collectAsStateWithLifecycle()
     val keyed = keys.vendors()
-    val rows = list.visible(keyed)
-    var editing by remember { mutableStateOf(false) }
-    var removal by remember(vm.sessionRevision) { mutableStateOf<ProviderRemoval?>(null) }
-    var computer by remember { mutableStateOf(false) }
+    var editing by rememberSaveable { mutableStateOf(false) }
+    var computer by rememberSaveable { mutableStateOf(false) }
+    var usage by rememberSaveable { mutableStateOf(false) }
+    var method by rememberSaveable { mutableStateOf<String?>(null) }
+    var paste by rememberSaveable { mutableStateOf(false) }
     val providerLabel: (String) -> String = { id -> providers.find { it.text("id") == id }?.text("name").orEmpty().ifBlank { providerTitle(id) } }
     val scope = when {
         selected != null -> WalletScope("key", keyId, vendor)
@@ -72,182 +85,241 @@ internal data class WalletScope(val type: String, val id: String? = null, val ve
         vendor != null -> WalletScope("vendor", vendor, vendor)
         else -> WalletScope("all")
     }
-    var usageSummary by remember(scope) { mutableStateOf<JsonObject?>(null) }
-    val back = {
+    val nested = statements || vendor != null || editing || computer || paste || usage || editor == "metadata"
+    val back: () -> Unit = {
         when {
+            paste -> paste = false
+            computer -> computer = false
+            editor == "metadata" -> editor = null
+            editing -> editing = false
             statements -> statements = false
+            usage -> usage = false
             keyId != null -> keyId = null
             project != null -> project = null
             else -> vendor = null
         }
     }
+    fun add(id: String? = null) { method = id; editor = "new" }
     LaunchedEffect(vm, refresh) { vm.loadProviders(); vm.loadUsageConnections() }
-    DisposableEffect(statements, vendor, editing) {
-        onNested(statements || vendor != null || editing)
+    LaunchedEffect(action) {
+        when (action) {
+            WalletAction.Add -> add()
+            WalletAction.Statements -> statements = true
+            WalletAction.Manage -> editing = true
+            null -> return@LaunchedEffect
+        }
+        consumed()
+    }
+    DisposableEffect(nested) {
+        onNested(nested)
         onDispose { onNested(false) }
     }
-    BackHandler(editing) { editing = false }
-    BackHandler(statements || vendor != null, back)
-    if (statements || vendor != null) TextButton(onClick = back) { Text(t(Text.Close)) }
-    if (statements) {
-        StatementScreen(vm, scope)
+    LaunchedEffect(scope, usage, statements, editing, paste, computer, editor == "metadata") { scroll.scrollTo(0) }
+    if (nested && !statements) DepthMotion(listOf(scope, paste, computer, usage, editing, editor == "metadata"), back)
+    val addable = keyProviders(providers)
+    if (paste || editor == "metadata") {
+        FlowTitle(if (paste) stringResource(R.string.shell_add) else t(Text.Edit), back)
+        KeyEditor(vm, verify, addable, method, project, if (paste) null else selected ?: return) {
+            paste = false; editor = null; reload++
+        }
         return
     }
+    if (computer) {
+        FlowTitle(stringResource(R.string.from_computer), back)
+        val context = LocalContext.current
+        val address = vm.server.collectAsStateWithLifecycle().value + "/add-key"
+        Panel {
+            Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text(address, style = MaterialTheme.typography.titleLarge)
+                Hint(stringResource(R.string.computer_instructions))
+                OutlinedButton(onClick = {
+                    context.getSystemService(android.content.ClipboardManager::class.java)
+                        .setPrimaryClip(android.content.ClipData.newPlainText("Keyala", address))
+                }) { Text(stringResource(R.string.flow_copy)) }
+            }
+        }
+        Action(Text.Scan, !busy) { computer = false; editor = null; scan() }
+        return
+    }
+    if (statements) {
+        StatementScreen(vm, scope, back, snackbar, scroll)
+        return
+    }
+    if (usage) {
+        FlowTitle(t(Text.Usage), back) {
+            IconButton(onClick = { statements = true }) { HomeIcon(R.drawable.ic_receipt, t(Text.Statements)) }
+        }
+        UsagePanel(vm, scope, metric, reload, refresh)
+        return
+    }
+    val locale = LocalConfiguration.current.locales[0]
+    val period = remember(refresh) { walletPeriod(1) }
     val usageOnly = providers.find { it.text("id") == vendor }?.let {
         it.hasCapability("usage_connection") && !it.hasCapability("proxy")
     } == true
-    if (vendor == "elevenlabs") Hint(stringResource(R.string.elevenlabs_speech))
-    if (!usageOnly) Receipt {
-        Text(t(Text.WalletDisplay), style = MaterialTheme.typography.titleSmall)
-        Row(Modifier.selectableGroup(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Box(Modifier.weight(1f)) {
-                Choice(t(Text.WalletMoney), metric == WalletMetric.Money) { vm.setWalletMetric(WalletMetric.Money) }
-            }
-            Box(Modifier.weight(1f)) {
-                Choice(t(Text.WalletTokens), metric == WalletMetric.Usage) { vm.setWalletMetric(WalletMetric.Usage) }
+    val summary = if (!usageOnly && (keys.isNotEmpty() || vendor != null || editing)) usageData(vm, scope, period, reload, refresh) else null
+    val groups = summary?.get("groups")?.objects().orEmpty()
+    fun value(id: String) = groups.find { it.text("id") == id }?.let { metric.formatted(it.obj("totals"), locale) } ?: "—"
+    fun unverified(key: JsonObject) = key.obj("check").text("result") !in listOf("valid", "ok")
+    val visible = list.visible(keyed).filterNot { it in list.concealed }
+    val rows = when (list.sort) {
+        1 -> visible.sortedByDescending { id -> groups.find { it.text("id") == id }?.obj("totals")?.cost() }
+        2 -> visible.sortedBy(providerLabel)
+        else -> visible
+    }
+    if (editing) {
+        FlowTitle(stringResource(R.string.flow_sort), back) {
+            TextButton(onClick = back) { Text(stringResource(R.string.flow_done)) }
+        }
+        ShellSegments(listOf(stringResource(R.string.flow_custom), stringResource(R.string.flow_spend), stringResource(R.string.flow_name)), list.sort) {
+            vm.saveProviders(list.copy(sort = it))
+        }
+        Panel {
+            rows.forEachIndexed { index, id ->
+                Column(Modifier.padding(horizontal = 12.dp)) {
+                    PanelRow(providerLabel(id), vendor = id)
+                    Row(Modifier.horizontalScroll(rememberScrollState())) {
+                        if (list.sort == 0) {
+                            TextButton(enabled = index > 0, onClick = { vm.saveProviders(list.moveVisible(rows, index, -1)) }) { Text(stringResource(R.string.move_up)) }
+                            TextButton(enabled = index < rows.lastIndex, onClick = { vm.saveProviders(list.moveVisible(rows, index, 1)) }) { Text(stringResource(R.string.move_down)) }
+                        }
+                        TextButton(onClick = { vm.saveProviders(list.copy(concealed = list.concealed + id)) }) { Text(stringResource(R.string.flow_hide)) }
+                    }
+                }
             }
         }
+        val hidden = (providers.map { it.text("id") } + list.order + list.concealed + keyed + groups.map { it.text("id") }).distinct().filter { it.isNotBlank() && it !in rows }
+        if (hidden.isNotEmpty()) {
+            Text(stringResource(R.string.flow_hidden))
+            Panel { hidden.forEach { id ->
+                PanelRow(stringResource(R.string.show_provider, providerLabel(id)), vendor = id) {
+                    vm.saveProviders(list.add(id).copy(concealed = list.concealed - id))
+                }
+            } }
+        }
+        return
     }
+    if (vendor != null) FlowTitle(project ?: providerLabel(vendor!!), back) {
+        if (!usageOnly) IconButton(onClick = { usage = true }) { HomeIcon(R.drawable.ic_history, t(Text.Usage)) }
+        if (selected == null && addable.any { it.text("id") == vendor }) IconButton(onClick = { add(vendor) }) {
+            HomeIcon(R.drawable.ic_plus, stringResource(R.string.shell_add))
+        }
+    }
+    if (vendor == "elevenlabs") Hint(stringResource(R.string.elevenlabs_speech))
     when {
-        selected != null -> Receipt {
-            Headline(keyLabel(selected))
-            Field(Text.Vendor, providerLabel(selected.text("vendor")))
-            if (selected.text("project").isNotBlank()) Field(Text.Project, selected.text("project"))
-            if (selected.text("purpose").isNotBlank()) Field(Text.Purpose, selected.text("purpose"))
-            Field(Text.Status, statusText(selected.text("status")))
-            Field(Text.KeyVersion, selected.text("key_version"))
-            Field(Text.KeyGrants, selected.text("grant_count"))
-            Field(Text.LastUsed, selected.text("last_used_via_keyala_at").ifBlank { "—" })
+        selected != null -> {
             val check = selected.obj("check")
-            Field(Text.LastChecked, listOf(statusText(check.text("result")), check.text("checked_at"), check.text("endpoint")).filter(String::isNotBlank).joinToString(" • "))
-            Action(Text.CheckKey, !busy) { vm.mutate("POST", "/v1/me/keys/${selected.text("id")}/check", verify = verify) { reload++ } }
-            Action(Text.Edit, !busy) { editor = "metadata" }
-            Action(Text.RotateSecret, !busy) { rotate = true }
-            Action(Text.Delete, !busy) { remove = true }
+            Panel {
+                PanelRow(keyLabel(selected), selected.text("project"), vendor = selected.text("vendor")) { editor = "metadata" }
+                if (selected.text("purpose").isNotBlank()) PanelRow(t(Text.Purpose), selected.text("purpose"))
+                PanelRow(statusText(check.text("result")), check.text("checked_at").take(10), t(Text.CheckKey), warning = unverified(selected)) {
+                    if (!busy) vm.mutate("POST", "/v1/me/keys/${selected.text("id")}/check", verify = verify) { reload++ }
+                }
+                PanelRow(t(Text.Status), statusText(selected.text("status")), t(Text.KeyVersion) + " " + selected.text("key_version"))
+                PanelRow(t(Text.LastUsed), selected.text("last_used_via_keyala_at").ifBlank { "—" })
+            }
+            TextButton(onClick = { editor = "metadata" }) { Text(t(Text.Edit)) }
         }
         vendor != null -> {
-            Headline(project ?: providerLabel(vendor!!))
-            val direct = if (project == null) providerKeys.filter { it.text("project").isBlank() }
-                         else providerKeys.filter { it.text("project") == project }
-            if (project == null) providerKeys.map { it.text("project") }.filter(String::isNotBlank).distinct().sorted().forEach { label ->
-                Receipt {
-                    Text(label, style = MaterialTheme.typography.titleMedium)
-                    Field(Text.Keys, providerKeys.count { it.text("project") == label }.toString())
-                    TextButton(onClick = { project = label }) { Text(t(Text.Review)) }
+            Panel {
+                PanelRow(project ?: providerLabel(vendor!!), t(Text.Last30), summary?.let { metric.formatted(it.obj("totals"), locale) } ?: "—", vendor!!)
+            }
+            if (providerKeys.isEmpty()) Hint(t(Text.Empty))
+            Panel {
+                if (project == null) providerKeys.map { it.text("project") }.filter(String::isNotBlank).distinct().sorted().forEach { label ->
+                    PanelRow(label, t(Text.Project)) { project = label }
+                }
+                providerKeys.filter { it.text("project") == project.orEmpty() }.forEach { stored ->
+                    val id = stored.text("id")
+                    PanelRow(keyLabel(stored), t(Text.Apps) + "  " + stored.text("grant_count"), value(id), warning = unverified(stored)) { keyId = id }
                 }
             }
-            direct.forEach { stored -> Receipt {
-                Text(keyLabel(stored), style = MaterialTheme.typography.titleMedium)
-                Field(Text.Status, statusText(stored.text("status")))
-                TextButton(onClick = { keyId = stored.text("id") }) { Text(t(Text.Review)) }
-            } }
-            if (providerKeys.isEmpty()) Hint(t(Text.Empty))
         }
         else -> {
-            Hint(t(Text.KeyPrivacy))
-            usageSummary?.let { summary -> Receipt {
-                WalletMetricFields(metric, summary.obj("totals"))
-                Hint(t(Text.UsageSource))
-            } }
-            val attention = keys.filter {
-                it.text("status") !in listOf("", "active") || it.obj("check").text("result") !in listOf("", "valid", "ok")
+            Segments(t(Text.WalletMoney), t(Text.WalletTokens), metric == WalletMetric.Usage) {
+                vm.setWalletMetric(if (it) WalletMetric.Usage else WalletMetric.Money)
             }
-            if (attention.isNotEmpty()) Receipt {
-                Headline(t(Text.Attention))
-                attention.forEach { saved ->
-                    TextButton(onClick = { vendor = saved.text("vendor"); project = saved.text("project").ifBlank { null }; keyId = saved.text("id") }) {
-                        Text(keyLabel(saved))
-                    }
-                }
+            if (keys.isEmpty()) {
+                EmptyHome(R.string.flow_empty, R.drawable.spot_key, { add() })
+                TextButton(onClick = { usage = true }, modifier = Modifier.fillMaxWidth()) { Text(t(Text.Usage)) }
             }
-            val historicVendors = usageSummary?.get("groups")?.objects().orEmpty().map { it.text("id") }
-            TextButton(onClick = { editing = !editing }) {
-                Text(if (editing) t(Text.Close) else stringResource(R.string.manage_providers))
-            }
-            rows.forEachIndexed { index, id ->
-                Receipt {
-                    Text(providerLabel(id), style = MaterialTheme.typography.titleMedium)
-                    if (id == "elevenlabs") Hint(stringResource(R.string.elevenlabs_speech))
-                    Field(Text.Keys, keys.count { it.text("vendor") == id }.toString())
-                    usageSummary?.let { summary ->
-                        val provider = summary["groups"]?.objects()?.find { it.text("id") == id }
-                        WalletMetricFields(metric, provider?.obj("totals") ?: buildJsonObject {})
-                    }
-                    if (!editing) TextButton(onClick = { vendor = id }) { Text(t(Text.Review)) }
-                    else {
-                        Row {
-                            TextButton(enabled = index > 0, onClick = { vm.saveProviders(list.move(id, -1, keyed)) }) {
-                                Text(stringResource(R.string.move_up))
-                            }
-                            TextButton(enabled = index < rows.lastIndex, onClick = { vm.saveProviders(list.move(id, 1, keyed)) }) {
-                                Text(stringResource(R.string.move_down))
-                            }
-                        }
-                        TextButton(enabled = !busy, onClick = {
-                            removal = ProviderRemoval(id, providerLabel(id), keys.filter { it.text("vendor") == id }, vm.sessionRevision)
-                        }) { Text(stringResource(R.string.remove_provider), color = MaterialTheme.colorScheme.error) }
-                    }
-                }
-            }
-            if (editing) {
-                val available = providers.map { it.text("id") } + ProviderList.defaults + list.order + historicVendors
-                available.distinct().filter { it.isNotBlank() && it !in rows }.forEach { id ->
-                    TextButton(onClick = { vm.saveProviders(list.add(id)) }) {
-                        Text(stringResource(R.string.show_provider, providerLabel(id)))
-                    }
-                }
-            }
-        }
-    }
-    removal?.let { selection ->
-        var input by remember(selection) { mutableStateOf("") }
-        ReviewDialog(stringResource(R.string.remove_provider), { if (!busy) removal = null }) {
-            if (selection.reviewed.isEmpty()) Hint(stringResource(R.string.hide_provider))
             else {
-                Text(stringResource(R.string.remove_warning, selection.reviewed.size), color = MaterialTheme.colorScheme.error)
-                selection.reviewed.forEach { Text(keyLabel(it)) }
-            }
-            Text(stringResource(R.string.type_provider, selection.title))
-            OutlinedTextField(input, { input = it }, enabled = !busy, singleLine = true,
-                label = { Text(t(Text.Vendor)) })
-            Button(enabled = !busy && selection.confirms(input),
-                colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error),
-                onClick = { vm.removeProvider(selection, input, verify) { removal = null } }) {
-                Text(stringResource(R.string.remove_provider))
+                Surface(onClick = { usage = true }, modifier = Modifier.fillMaxWidth(), color = LocalAccent.current.deep,
+                    contentColor = Color.White, shape = RoundedCornerShape(22.dp)) {
+                    Row(Modifier.padding(20.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Text("${period.from} – ${period.to.minusDays(1)}", style = MaterialTheme.typography.labelLarge)
+                            val total = summary?.let { metric.formatted(it.obj("totals"), locale) }
+                            androidx.compose.animation.Crossfade(total ?: "—", animationSpec = androidx.compose.animation.core.tween(150), label = "metric") {
+                                Text(it, style = MaterialTheme.typography.displaySmall, fontWeight = FontWeight.Bold)
+                            }
+                            if (metric == WalletMetric.Usage && total != null) Text(stringResource(R.string.flow_tokens))
+                        }
+                        HomeIcon(R.drawable.ic_next, t(Text.Usage))
+                    }
+                }
+                Panel {
+                    rows.forEach { id ->
+                        val saved = keys.filter { it.text("vendor") == id }
+                        PanelRow(providerLabel(id), t(Text.Keys) + "  " + saved.size, value(id), id, saved.any(::unverified)) { vendor = id }
+                    }
+                }
             }
         }
     }
-    if (selected == null) TextButton(onClick = { computer = true }) { Text(stringResource(R.string.from_computer)) }
-    if (computer) ReviewDialog(stringResource(R.string.from_computer), { computer = false }) {
-        Hint(stringResource(R.string.computer_instructions))
-        val context = LocalContext.current
-        val address = vm.server.collectAsStateWithLifecycle().value + "/add-key"
-        androidx.compose.foundation.text.selection.SelectionContainer { Text(address) }
-        TextButton(onClick = {
-            val share = Intent(Intent.ACTION_SEND).apply {
-                type = "text/plain"
-                putExtra(Intent.EXTRA_TEXT, address)
-            }
-            context.startActivity(Intent.createChooser(share, null))
-        }) { Text(stringResource(R.string.share_setup)) }
-        Action(Text.Scan, !busy) { computer = false; scan() }
-    }
-    val addable = remember(providers) { keyProviders(providers) }
-    if (selected == null) Action(Text.AddKey, !busy && addable.isNotEmpty()) { editor = "new" }
-    if ((vendor == null || vendor == "openrouter") && providers.any { item ->
-        item.text("id") == "openrouter" && (item["capabilities"] as? JsonArray)?.contains(JsonPrimitive("oauth")) == true
-    }) {
-        Action(Text.OpenRouter, !busy) { vm.startOAuth(project, open) }
-        Hint(t(Text.OAuthHint))
-        oauth?.let { flow -> Receipt {
-            Field(Text.Status, statusText(flow.text("status").ifBlank { "pending" }))
-            if (flow.text("status") in listOf("", "pending")) TextButton(onClick = vm::cancelOAuth) { Text(t(Text.Cancel)) }
+    if (selected != null && groups.isNotEmpty()) {
+        Text(t(Text.Apps), style = MaterialTheme.typography.titleMedium)
+        Panel { groups.forEach { item ->
+            PanelRow(item.text("label").ifBlank { item.text("id") }, amount = value(item.text("id")))
         } }
     }
-    if (!usageOnly) {
-        Action(Text.Statements) { statements = true }
-        UsagePanel(vm, scope, metric, reload, refresh) { usageSummary = it }
+    if (selected != null) {
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            FilledTonalButton(onClick = { rotate = true }, enabled = !busy, modifier = Modifier.weight(1f).heightIn(min = 48.dp)) { Text(t(Text.RotateSecret)) }
+            FilledTonalButton(onClick = { remove = true }, enabled = !busy, modifier = Modifier.weight(1f).heightIn(min = 48.dp),
+                colors = ButtonDefaults.filledTonalButtonColors(containerColor = MaterialTheme.colorScheme.errorContainer, contentColor = MaterialTheme.colorScheme.onErrorContainer)) { Text(t(Text.Delete)) }
+        }
     }
+    if (editor == "new") {
+        ModalBottomSheet(onDismissRequest = { editor = null }, containerColor = MaterialTheme.colorScheme.surfaceVariant, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
+            Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(16.dp),
+                horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                val id = method
+                if (id == null) {
+                    Text(stringResource(R.string.shell_add), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+                    val columns = if (LocalDensity.current.fontScale >= 1.4f) 2 else 3
+                    addable.chunked(columns).forEach { chunk ->
+                        Row(Modifier.fillMaxWidth().height(IntrinsicSize.Max), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            chunk.forEach { provider ->
+                                val code = provider.text("id")
+                                Surface(onClick = { method = code }, modifier = Modifier.weight(1f).fillMaxHeight(), shape = RoundedCornerShape(18.dp)) {
+                                    Column(Modifier.padding(8.dp).heightIn(min = 86.dp), verticalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterVertically),
+                                        horizontalAlignment = Alignment.CenterHorizontally) {
+                                        ProviderLogo(code, 38.dp)
+                                        Text(providerLabel(code), style = MaterialTheme.typography.labelMedium)
+                                    }
+                                }
+                            }
+                            repeat(columns - chunk.size) { Spacer(Modifier.weight(1f)) }
+                        }
+                    }
+                } else {
+                    FlowTitle(providerLabel(id), { method = null })
+                    if (id == "openrouter" && addable.any { it.text("id") == id && it.hasCapability("oauth") }) {
+                        Button(onClick = { editor = null; vm.startOAuth(project, open) }, enabled = !busy, modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)) {
+                            Text(stringResource(R.string.flow_oauth))
+                        }
+                    }
+                    Panel { PanelRow(stringResource(R.string.flow_paste), vendor = id) { paste = true } }
+                    Panel { PanelRow(stringResource(R.string.from_computer)) { computer = true } }
+                }
+            }
+        }
+    }
+    oauth?.let { flow -> Receipt {
+        Field(Text.Status, statusText(flow.text("status").ifBlank { "pending" }))
+        if (flow.text("status") in listOf("", "pending")) TextButton(onClick = vm::cancelOAuth) { Text(t(Text.Cancel)) }
+    } }
     val snapshots = connections.filter { connection -> keys.any { it.text("id") == connection.text("key_id") } }.filter {
         when (scope.type) {
             "vendor" -> it.text("vendor") == scope.id
@@ -256,14 +328,10 @@ internal data class WalletScope(val type: String, val id: String? = null, val ve
             else -> true
         }
     }
-    if (snapshots.isNotEmpty()) {
+    if (vendor != null && snapshots.isNotEmpty()) {
         Headline(t(Text.ProviderSnapshots))
         Hint(t(Text.ProviderObservations))
         snapshots.forEach { ProviderSnapshot(it, providers) }
-    }
-    editor?.let { mode ->
-        val editing = selected.takeIf { mode == "metadata" }
-        KeyEditor(vm, verify, addable, vendor, project, editing) { editor = null; reload++ }
     }
     if (rotate && selected != null) RotateKey(vm, verify, selected) { rotate = false; reload++ }
     if (remove && selected != null) ConfirmDialog(Text.Delete, Text.NoKeyFallback, { remove = false }) {
@@ -281,24 +349,25 @@ internal data class WalletScope(val type: String, val id: String? = null, val ve
     dismiss: () -> Unit,
 ) {
     val busy by vm.busy.collectAsStateWithLifecycle()
-    var vendor by remember { mutableStateOf(existing?.text("vendor") ?: preferredVendor?.takeIf { id -> providers.any { it.text("id") == id } } ?: providers.firstOrNull()?.text("id").orEmpty()) }
+    val vendor = existing?.text("vendor") ?: preferredVendor ?: return
     var name by remember { mutableStateOf(existing?.text("name").orEmpty()) }
     var purpose by remember { mutableStateOf(existing?.text("purpose").orEmpty()) }
     var project by remember { mutableStateOf(existing?.text("project") ?: preferredProject.orEmpty()) }
     var secret by remember { mutableStateOf("") }
-    ReviewDialog(t(if (existing == null) Text.AddKey else Text.Edit), dismiss) {
+    Column(Modifier.imePadding(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        val focus = remember { FocusRequester() }
+        Panel { PanelRow(providerTitle(vendor), vendor = vendor) }
+        OutlinedTextField(name, { name = it }, Modifier.fillMaxWidth().focusRequester(focus), label = { Text(t(Text.KeyName)) }, singleLine = true,
+            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next))
         if (existing == null) {
-            providers.forEach { item ->
-                Choice(item.text("name").ifBlank { item.text("id") }, vendor == item.text("id")) { vendor = item.text("id") }
-            }
+            LaunchedEffect(Unit) { focus.requestFocus() }
+            SecretField(secret, { secret = it })
             Hint(providers.find { it.text("id") == vendor }?.keyHint().orEmpty())
             if (vendor == "elevenlabs") Hint(stringResource(R.string.elevenlabs_speech))
-            SecretField(secret, { secret = it })
+        } else {
+            WalletInput(project, { project = it }, Text.Project)
+            WalletInput(purpose, { purpose = it }, Text.Purpose)
         }
-        WalletInput(name, { name = it }, Text.KeyName)
-        WalletInput(project, { project = it }, Text.Project)
-        WalletInput(purpose, { purpose = it }, Text.Purpose)
-        Hint(t(Text.KeyPrivacy))
         Action(Text.Save, !busy && name.trim().length in 1..60 && project.trim().length <= 60 && purpose.trim().length <= 200 && (existing != null || (secret.isNotBlank() && providers.any { it.text("id") == vendor }))) {
             val body = buildJsonObject {
                 put("name", name.trim())

@@ -1,0 +1,94 @@
+<!doctype html>
+<html lang="en"><head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="stylesheet" href="/base.css">
+<link rel="stylesheet" href="/byok/alternatives/compare.css">
+<title>BYOK architecture comparison | Keyala</title>
+</head><body>
+<header class="nav"><div class="wrap">
+  <a class="brand" href="/"><img src="/brand/koala.svg" alt="">Keyala</a>
+  <a href="/docs/">Docs</a>
+</div></header>
+<main class="wrap">
+<article data-language="en">
+  <p class="eyebrow">Developer guide &nbsp; / &nbsp; BYOK</p>
+  <h1>Who should hold the API key?</h1>
+  <p class="intro">Bring your own key (BYOK) lets users pay their AI provider directly. Choosing an architecture means deciding who can read the key and who can spend with it.</p>
+  <h2>Five ways to pay for AI calls</h2>
+  <table>
+    <thead><tr><th>Architecture</th><th>Who holds the key?</th><th>When to choose it</th></tr></thead>
+    <tbody>
+      <tr><th scope="row">App pays</th><td>Your backend holds your key.</td><td>Offer a trial or include usage in a subscription. You cover spikes in cost.</td></tr>
+      <tr><th scope="row">Browser BYOK</th><td>Page scripts can read the user’s key.</td><td>Only consider a trusted personal tool if the provider allows it. A single injected script can expose the key.</td></tr>
+      <tr><th scope="row">Backend BYOK</th><td>Your server receives the user’s key.</td><td>Run overnight jobs if users trust you to protect, rotate and delete credentials.</td></tr>
+      <tr><th scope="row">Independent proxy</th><td>The proxy holds the key. Your app gets a token.</td><td>Delegate access across apps. Check who operates the proxy and how they enforce limits and revocation.</td></tr>
+      <tr><th scope="row">Keyala</th><td>The Keyala server decrypts the key to forward calls.</td><td>Let users review prompts and estimated cost on their phone. The first grant requires per-call approval.</td></tr>
+    </tbody>
+  </table>
+  <p class="note">Keyala is one implementation of the proxy approach. The first row is the developer-funded baseline. The other four use the user’s provider account.</p>
+  <h2>Does the app need to run unattended?</h2>
+  <p>For a nightly report, use a backend credential if no one can approve the first call. For a writing tool, the author may want to check the exact text before it leaves for the model. Keyala supports that review. Users can later allow calls by count, budget or trust for ordinary app grants.</p>
+  <h2>Can you avoid handling a long-lived key?</h2>
+  <p>With <a href="https://openrouter.ai/docs/guides/overview/auth/oauth">OpenRouter OAuth with PKCE</a>, users can authorize your app without pasting an existing key. Your app still receives a new OpenRouter key to protect. With Keyala your app receives a revocable grant token. Protect that token too.</p>
+  <p>Self-hosting puts the proxy under your control. If you run both services, users still trust you. If no operator may read the key, consider a user-controlled local service. See <a href="https://help.openai.com/en/articles/5112595-best-practices-for-api-key-safety">OpenAI’s key safety guidance</a> before choosing a client design.</p>
+  <h2>Try the Keyala app flow locally</h2>
+  <p>A fake key and simulated phone exercise approval without provider charges. Keep the server running and follow the printed example in a second terminal. This tests the app flow only.</p>
+</article>
+<article data-language="zh-Hant" hidden>
+  <p class="eyebrow">開發者指南 &nbsp; / &nbsp; BYOK</p>
+  <h1>API 金鑰該交給誰保管？</h1>
+  <p class="intro">使用者自備金鑰（BYOK），直接向 AI 供應商付費。選架構時，先想清楚誰能讀取金鑰、誰能用它產生費用。</p>
+  <h2>五種 AI 呼叫付費架構</h2>
+  <table>
+    <thead><tr><th>架構</th><th>誰能讀取金鑰？</th><th>適用情境與代價</th></tr></thead>
+    <tbody>
+      <tr><th scope="row">開發者付費</th><td>你的後端保管自己的金鑰。</td><td>提供免費試用或把用量包進訂閱費。用量暴增時由你負擔。</td></tr>
+      <tr><th scope="row">瀏覽器 BYOK</th><td>網頁腳本能讀取使用者的金鑰。</td><td>只適合供應商允許且自己信任的個人工具。只要有惡意腳本混入，金鑰就可能外洩。</td></tr>
+      <tr><th scope="row">後端 BYOK</th><td>你的伺服器會收到使用者的金鑰。</td><td>適合夜間排程。使用者必須信任你能保護、輪替及刪除金鑰。</td></tr>
+      <tr><th scope="row">獨立代理服務</th><td>代理服務保管金鑰，應用取得權杖。</td><td>適合跨應用授權。先確認營運者是誰、如何執行用量限制和撤銷授權。</td></tr>
+      <tr><th scope="row">Keyala</th><td>Keyala 伺服器會解密金鑰以轉送請求。</td><td>使用者可在手機檢查提示詞和預估費用。首次授權須逐次批准。</td></tr>
+    </tbody>
+  </table>
+  <p class="note">Keyala 是代理架構的一種實作。第一列以開發者付費作為比較基準，其餘四種由使用者的供應商帳戶付費。</p>
+  <h2>任務需要無人值守嗎？</h2>
+  <p>如果每晚自動產生報表，連第一次呼叫都沒有人能批准，後端憑證會更合適。寫作工具則可能需要作者確認送往模型的原文，這時可用 Keyala。一般應用的使用者之後也能改用次數、預算或信任模式。</p>
+  <h2>應用一定得保管長期金鑰嗎？</h2>
+  <p>透過 <a href="https://openrouter.ai/docs/guides/overview/auth/oauth">OpenRouter OAuth 與 PKCE</a>，使用者不必貼上原有金鑰，但應用仍須保護新取得的 OpenRouter 金鑰。接入 Keyala 時，應用取得的是可撤銷的授權權杖，同樣需要保護。</p>
+  <p>自架代理服務可以自行掌控部署。若應用和代理都由你營運，使用者依然需要信任你。若不希望任何第三方讀取金鑰，可考慮由使用者掌控的本機服務。選用前端架構前，請參考 <a href="https://help.openai.com/en/articles/5112595-best-practices-for-api-key-safety">OpenAI 金鑰安全指南</a>。</p>
+  <h2>在本機試跑 Keyala 應用流程</h2>
+  <p>用假金鑰和模擬手機體驗批准流程，不會產生供應商費用。保留伺服器運作，在另一個終端機依照畫面指示啟動範例。這只會測試應用串接流程。</p>
+</article>
+<article data-language="ja" hidden>
+  <p class="eyebrow">開発者ガイド &nbsp; / &nbsp; BYOK</p>
+  <h1>API キーを誰に預けるか</h1>
+  <p class="intro">BYOK は、ユーザーが自分の API キーを使い、AI プロバイダーに直接料金を支払う仕組みです。構成を選ぶ際には、誰がキーを読めるか、誰が料金の発生する操作を行えるかを確認しましょう。</p>
+  <h2>AI の呼び出しにかかる費用とキー管理の比較</h2>
+  <table>
+    <thead><tr><th>構成</th><th>キーの管理者</th><th>用途と注意点</th></tr></thead>
+    <tbody>
+      <tr><th scope="row">開発者負担</th><td>開発者のキーを自社のサーバーで管理します。</td><td>無料体験や定額プランに向いています。利用が急増した際の費用も開発者が負担します。</td></tr>
+      <tr><th scope="row">ブラウザで BYOK</th><td>ページ内のスクリプトがユーザーのキーを読めます。</td><td>プロバイダーが許可し、信頼できる個人用ツールに限ります。不正なスクリプトが混入するとキーが漏れるおそれがあります。</td></tr>
+      <tr><th scope="row">サーバーで BYOK</th><td>アプリのサーバーがユーザーのキーを受け取ります。</td><td>夜間処理に向いています。ユーザーはキーの保護、更新、削除を開発者に任せることになります。</td></tr>
+      <tr><th scope="row">外部プロキシ</th><td>プロキシがキーを保管し、アプリはトークンを受け取ります。</td><td>複数のアプリに権限を付与できます。運営元、利用制限の仕組み、権限の取り消し方法を確認しましょう。</td></tr>
+      <tr><th scope="row">Keyala</th><td>Keyala サーバーが転送時にキーを復号します。</td><td>プロンプトと概算費用をスマートフォンで確認できます。初回の連携では呼び出しごとに承認が必要です。</td></tr>
+    </tbody>
+  </table>
+  <p class="note">Keyala はプロキシ方式の実装例です。比較のために挙げた開発者負担の方式を除き、料金はユーザーのプロバイダーアカウントに請求されます。</p>
+  <h2>無人で実行する必要がありますか？</h2>
+  <p>夜間にレポートを作成し、最初の呼び出しから承認できる人がいない場合は、サーバー側での認証が適しています。文章作成ツールで、モデルに送る原文を本人が確認したい場合には Keyala が役立ちます。通常のアプリ連携では、後から回数や予算による制限、信頼モードに変更できます。</p>
+  <h2>長期利用するキーの管理を避けるには？</h2>
+  <p><a href="https://openrouter.ai/docs/guides/overview/auth/oauth">OpenRouter の OAuth と PKCE</a> を使えば、既存のキーを貼り付けずに連携できます。ただしアプリは新しい OpenRouter キーを受け取り、保護する必要があります。Keyala の場合は取り消し可能なトークンを受け取ります。こちらも保護が必要です。</p>
+  <p>自分でプロキシを運用すれば環境を管理できます。アプリも同じ事業者が運営する場合、ユーザーは引き続きその事業者を信頼する必要があります。第三者にキーを見せられない場合はユーザー自身が管理するローカルサービスを検討してください。フロントエンドで扱う前に <a href="https://help.openai.com/en/articles/5112595-best-practices-for-api-key-safety">OpenAI のキー管理ガイド</a>もご確認ください。</p>
+  <h2>Keyala のアプリ連携をローカルで試す</h2>
+  <p>テスト用のキーとスマートフォンのシミュレーションで承認を試せます。API 料金は発生しません。サーバーを起動したまま、表示された手順に従って別のターミナルでサンプルを実行します。対象はアプリ連携のみです。</p>
+</article>
+<pre><code>git clone https://github.com/iamjoseph331/Keyala.git
+cd Keyala
+bash sdk/demo.sh --simulate-phone</code></pre>
+<p class="note">Rust, Node.js 20+, Bash, curl, jq, openssl, sqlite3</p>
+<a class="btn primary" href="/docs/" data-language="en">Developer docs →</a>
+<a class="btn primary" href="/docs/" data-language="zh-Hant" hidden>開發者文件 →</a>
+<a class="btn primary" href="/docs/" data-language="ja" hidden>開発者ドキュメント →</a>
+<a class="btn" href="https://github.com/iamjoseph331/Keyala/blob/main/sdk/demo.sh">demo.sh ↗</a>
+</main></body></html>

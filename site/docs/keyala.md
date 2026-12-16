@@ -2,6 +2,8 @@
 
 Keyala lets your app use a person's own OpenAI, Anthropic or OpenRouter API key without ever receiving it. The user pairs your app once, gets a scoped grant token to you, and approves calls on their phone (or sets a limit). You keep the official SDK and change one line, the base URL. This one file is the whole developer documentation, so you can also paste it into an AI coding assistant as context.
 
+**Choosing a BYOK integration.** This guide covers bring your own key (BYOK) for apps. The Keyala server decrypts provider keys to forward requests, so users must trust its operator. Plan for approval delays on the first connection. For Claude Code or Codex, see the separate [coding agent preview](https://keyala.io/agents/keyala-for-agents.md).
+
 Hosted servers: production `https://app.keyala.io`, staging `https://staging.keyala.io`. Everything below works on either, coupons included. Use the same server for registration, pairing, calls and reports. Keyala is an experimental beta and free (see the last section for what that means).
 
 ## Sponsored coupons

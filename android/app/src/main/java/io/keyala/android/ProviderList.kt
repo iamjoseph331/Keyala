@@ -9,6 +9,8 @@ import kotlinx.serialization.json.*
 internal data class ProviderList(
     val order: List<String> = defaults,
     val hidden: Set<String> = emptySet(),
+    val sort: Int = 0,
+    val concealed: Set<String> = emptySet(),
 ) {
     companion object { val defaults = listOf("openai", "anthropic", "openrouter") }
 
@@ -17,6 +19,11 @@ internal data class ProviderList(
 
     fun add(id: String) = copy(order = (order + id).distinct(), hidden = hidden - id)
     fun hide(id: String, keyed: Set<String>) = if (id in keyed) this else copy(hidden = hidden + id)
+    fun moveVisible(rows: List<String>, index: Int, offset: Int): ProviderList {
+        val reordered = rows.toMutableList()
+        java.util.Collections.swap(reordered, index, index + offset)
+        return copy(order = reordered + order.filterNot { it in rows })
+    }
     fun move(id: String, offset: Int, keyed: Set<String>): ProviderList {
         val rows = visible(keyed).toMutableList()
         val index = rows.indexOf(id)

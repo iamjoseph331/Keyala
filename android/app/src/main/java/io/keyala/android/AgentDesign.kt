@@ -11,6 +11,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
@@ -64,95 +65,6 @@ internal object AgentColors {
     val warningDark = Color(0xFFFFB866)
     val warningLight = Color(0xFF914D17)
     val buttonTextDark = Color(0xFF151C17)
-}
-
-@Composable
-internal fun AgentConnectEntry(initialCode: String, server: String, onDismiss: () -> Unit, onReview: (String) -> Unit) {
-    val focus = remember { androidx.compose.ui.focus.FocusRequester() }
-    var field by remember(initialCode) {
-        mutableStateOf(androidx.compose.ui.text.input.TextFieldValue(initialCode, androidx.compose.ui.text.TextRange(initialCode.length)))
-    }
-    val normalized = pairingCode(field.text) ?: couponCode(field.text, server)
-    Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
-        Surface(Modifier.fillMaxWidth().padding(horizontal = 20.dp).widthIn(max = 520.dp), shape = RoundedCornerShape(24.dp), color = MaterialTheme.colorScheme.surface) {
-            Column(Modifier.padding(22.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
-                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    TextButton(onClick = onDismiss, modifier = Modifier.heightIn(min = 48.dp)) { Text(stringResource(R.string.cancel)) }
-                    Text(stringResource(R.string.agent_connect_title), Modifier.weight(1f), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
-                }
-                OutlinedTextField(
-                    value = field,
-                    onValueChange = {
-                        val edited = editedPairingCode(it.text, server)
-                        field = if (edited == it.text) it else androidx.compose.ui.text.input.TextFieldValue(edited, androidx.compose.ui.text.TextRange(edited.length))
-                    },
-                    modifier = Modifier.fillMaxWidth().focusRequester(focus),
-                    label = { Text(stringResource(R.string.agent_connection_code)) },
-                    singleLine = true,
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Ascii, capitalization = androidx.compose.ui.text.input.KeyboardCapitalization.Characters),
-                )
-                LaunchedEffect(initialCode) { if (initialCode == "KY-") focus.requestFocus() }
-                Button(onClick = { normalized?.let(onReview) }, enabled = normalized != null, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
-                    Text(stringResource(R.string.agent_review))
-                }
-            }
-        }
-    }
-}
-
-@Composable
-internal fun AgentConnectReviewDialog(
-    preview: JsonObject,
-    selectedKey: JsonObject?,
-    keyCount: Int,
-    busy: Boolean,
-    ready: Boolean,
-    onChooseKey: () -> Unit,
-    onAddKey: () -> Unit,
-    onConnect: () -> Unit,
-    onDeny: () -> Unit,
-    onDismiss: () -> Unit,
-) {
-    val app = preview.obj("app")
-    Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
-        Surface(Modifier.fillMaxWidth().fillMaxHeight(0.94f).padding(12.dp), shape = RoundedCornerShape(20.dp), color = MaterialTheme.colorScheme.background) {
-            Column(Modifier.fillMaxSize()) {
-                Row(Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                    TextButton(onClick = onDismiss, modifier = Modifier.heightIn(min = 48.dp)) { Text(stringResource(R.string.cancel)) }
-                    Text(stringResource(R.string.agent_review_connection), Modifier.weight(1f), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
-                }
-                Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
-                    AgentIdentityHeader(preview)
-                    Column(Modifier.fillMaxWidth().padding(horizontal = 2.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        AgentKeyValue(stringResource(R.string.agent_data_goes_to), providerTitle(preview.text("vendor")))
-                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                        val selectedLabel = selectedKey?.let(::keyLabel).orEmpty()
-                        val keyDescription = stringResource(R.string.agent_key) + ": " + (selectedLabel.ifBlank { stringResource(R.string.agent_choose_key) })
-                        Row(
-                            Modifier.fillMaxWidth().heightIn(min = 56.dp).clickable(role = Role.Button, onClick = if (keyCount > 0) onChooseKey else onAddKey)
-                                .semantics(mergeDescendants = true) { contentDescription = keyDescription },
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                        ) {
-                            Text(stringResource(R.string.agent_key), color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            Text(selectedLabel.ifBlank { stringResource(if (keyCount > 0) R.string.agent_choose_key else R.string.agent_no_matching_key) }, color = MaterialTheme.colorScheme.primary)
-                        }
-                        if (keyCount == 0) TextButton(onClick = onAddKey, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
-                            Text(stringResource(R.string.agent_add_key_first, providerTitle(preview.text("vendor"))))
-                        }
-                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                        AgentKeyValue(stringResource(R.string.agent_each_call), stringResource(R.string.agent_asks_first))
-                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                        AgentKeyValue(stringResource(R.string.agent_ends_label), stringResource(R.string.agent_in_24_hours))
-                    }
-                }
-                Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Button(onClick = onConnect, enabled = ready && !busy && selectedKey != null, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) { Text(stringResource(R.string.agent_connect_action)) }
-                    OutlinedButton(onClick = onDeny, enabled = ready && !busy, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) { Text(stringResource(R.string.agent_deny_action)) }
-                }
-            }
-        }
-    }
 }
 
 @Composable
@@ -332,22 +244,6 @@ internal fun AgentProviderMark(vendor: String, size: androidx.compose.ui.unit.Dp
 }
 
 @Composable
-private fun AgentAccessValueRow(label: String, value: String, enabled: Boolean, onClick: () -> Unit) {
-    val description = stringResource(R.string.agent_access_scope_description, label, value)
-    Row(
-        Modifier.fillMaxWidth().heightIn(min = 52.dp).clickable(enabled = enabled, role = Role.Button, onClick = onClick).semantics(mergeDescendants = true) { contentDescription = description },
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.SpaceBetween,
-    ) {
-        Text(label, color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text(value, style = MaterialTheme.typography.bodyMedium)
-            Text("›", color = MaterialTheme.colorScheme.primary)
-        }
-    }
-}
-
-@Composable
 internal fun AgentGrantRow(grant: JsonObject, now: Instant, onClick: () -> Unit, onPairAgain: () -> Unit) {
     val minutes = grant.agentEndMinutes(now) ?: 0
     val expired = minutes <= 0
@@ -359,8 +255,8 @@ internal fun AgentGrantRow(grant: JsonObject, now: Instant, onClick: () -> Unit,
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text(grant.text("client_label").ifBlank { stringResource(R.string.agent_badge) }, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    AgentProviderMark(grant.text("vendor"), 18.dp)
-                    Text("${providerTitle(grant.text("vendor"))}   ◷   $ending", color = if (expired) warningColor() else MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
+                    ProviderLogo(grant.text("vendor"), 18.dp)
+                    Text(ending, color = if (expired) warningColor() else MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
                 }
             }
             Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -369,115 +265,6 @@ internal fun AgentGrantRow(grant: JsonObject, now: Instant, onClick: () -> Unit,
                 val accessDescription = stringResource(R.string.agent_access) + ": " + agentPolicySummary(grant)
                 Text(if (mode == "ask") "◉" else if (mode == "count") "#" else "▣", Modifier.semantics { contentDescription = accessDescription }, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 if (expired) TextButton(onClick = onPairAgain, modifier = Modifier.heightIn(min = 48.dp)) { Text(stringResource(R.string.agent_pair_again), color = warningColor()) }
-            }
-        }
-    }
-}
-
-@Composable
-internal fun AgentRequestRow(request: JsonObject, onClick: () -> Unit) {
-    val status = request.text("status")
-    val cost = if (status == "uncertain") request["estimated_usd"] else actualOrEstimatedCost(request["actual_usd"], request["estimated_usd"])
-    val amount = if (status == "uncertain") stringResource(R.string.agent_uncertain_cost, money(cost)) else money(cost)
-    val statusText = stringResource(agentTerminalStatus(status))
-    Card(Modifier.fillMaxWidth(), shape = RoundedCornerShape(16.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
-        Column(Modifier.fillMaxWidth().clickable(role = Role.Button, onClick = onClick).padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                AgentTerminalTile(label = stringResource(R.string.agent_badge))
-                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Text(request.text("client_label").ifBlank { stringResource(R.string.agent_badge) }, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-                    AgentBadge()
-                    Text("✦  ${request.text("model")}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
-                Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Text(amount, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-                    Text(statusText, style = MaterialTheme.typography.labelMedium, color = if (status == "uncertain") warningColor() else MaterialTheme.colorScheme.onSurfaceVariant)
-                }
-            }
-            if (status == "uncertain") Text(stringResource(R.string.agent_uncertain_copy), style = MaterialTheme.typography.bodySmall, color = warningColor())
-        }
-    }
-}
-
-@Composable
-internal fun AgentGrantDetailDialog(
-    grant: JsonObject,
-    now: Instant,
-    busy: Boolean,
-    copied: Boolean,
-    onDismiss: () -> Unit,
-    onAccess: () -> Unit,
-    onDisconnect: () -> Unit,
-    onRemove: () -> Unit,
-    onCopyCommand: () -> Unit,
-) {
-    val minutes = grant.agentEndMinutes(now)
-    val ended = minutes == null || minutes <= 0
-    val hours = grant.agentEndHours(now) ?: 0
-    val endText = when {
-        minutes == null -> stringResource(R.string.agent_ended_short)
-        ended -> stringResource(R.string.agent_ended_short)
-        hours >= 1 -> stringResource(R.string.agent_ends_hours, hours)
-        else -> stringResource(R.string.agent_ends_minutes, minutes)
-    }
-    val key = grant.obj("key")
-    val command = agentPairCommand(grant.text("vendor"))
-    Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
-        Surface(Modifier.fillMaxWidth().fillMaxHeight(0.94f).padding(12.dp), shape = RoundedCornerShape(20.dp), color = MaterialTheme.colorScheme.background) {
-            Column(Modifier.fillMaxSize()) {
-                Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Text(grant.text("client_label").ifBlank { stringResource(R.string.agent_badge) }, Modifier.weight(1f), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
-                    TextButton(onClick = onDismiss, modifier = Modifier.heightIn(min = 48.dp)) { Text(stringResource(R.string.close)) }
-                }
-                Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
-                    Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        AgentTerminalTile(Modifier.size(56.dp))
-                        AgentBadge()
-                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Text(grant.text("client_label").ifBlank { stringResource(R.string.agent_badge) }, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
-                            AgentSelfReported()
-                        }
-                        Text("◷  $endText", color = if (ended) warningColor() else MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
-                    }
-                    BlockedSummary(grant)
-                    Card(Modifier.fillMaxWidth(), shape = RoundedCornerShape(16.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
-                        Column(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                            Row(Modifier.fillMaxWidth().heightIn(min = 52.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
-                                Text(stringResource(R.string.agent_provider), color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    AgentProviderMark(grant.text("vendor"))
-                                    Text(providerTitle(grant.text("vendor")))
-                                }
-                            }
-                            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                            AgentKeyValue(stringResource(R.string.agent_key), key.takeIf { it.isNotEmpty() }?.let(::keyLabel) ?: "—", lock = true)
-                            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                            if (ended) AgentKeyValue(stringResource(R.string.agent_access), "—")
-                            else AgentAccessValueRow(stringResource(R.string.agent_access), agentPolicySummary(grant), enabled = !busy, onClick = onAccess)
-                            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                            AgentKeyValue(stringResource(R.string.agent_spent), money(grant["spent_usd"]))
-                        }
-                    }
-                    if (ended) Card(Modifier.fillMaxWidth(), shape = RoundedCornerShape(16.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
-                        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                            Text(stringResource(R.string.agent_pair_again), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-                            if (command != null) {
-                                Surface(shape = RoundedCornerShape(8.dp), color = if (androidx.compose.foundation.isSystemInDarkTheme()) AgentColors.codeDark else AgentColors.codeLight) {
-                                    SelectionContainer { Text(command, Modifier.fillMaxWidth().padding(12.dp), fontFamily = FontFamily.Monospace, color = if (androidx.compose.foundation.isSystemInDarkTheme()) AgentColors.tealDark else AgentColors.tealLight) }
-                                }
-                                OutlinedButton(onClick = onCopyCommand, enabled = !busy, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
-                                    Text(stringResource(if (copied) R.string.agent_command_copied else R.string.agent_copy_command))
-                                }
-                            }
-                        }
-                    }
-                }
-                Button(
-                    onClick = if (ended) onRemove else onDisconnect,
-                    enabled = !busy,
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp).heightIn(min = 48.dp),
-                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.surfaceVariant, contentColor = MaterialTheme.colorScheme.error),
-                ) { Text(stringResource(if (ended) R.string.agent_remove_from_list else R.string.agent_disconnect)) }
             }
         }
     }
@@ -502,9 +289,9 @@ internal fun AgentIdentityHeader(value: JsonObject) {
 internal fun AgentKeyValue(label: String, value: String, lock: Boolean = false) {
     val lockDescription = if (lock) stringResource(R.string.agent_key_locked) else ""
     Row(Modifier.fillMaxWidth().heightIn(min = 52.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
-        Text(label, color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = if (lock) Modifier.semantics(mergeDescendants = true) { contentDescription = lockDescription } else Modifier) {
-            Text(value, style = MaterialTheme.typography.bodyMedium)
+        Text(label, Modifier.weight(1f), color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.weight(1.3f).semantics(mergeDescendants = true) { if (lock) stateDescription = lockDescription }) {
+            Text(value, Modifier.weight(1f, fill = false), style = MaterialTheme.typography.bodyMedium)
             if (lock) AgentLockIcon()
         }
     }

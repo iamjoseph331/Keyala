@@ -1,0 +1,31 @@
+<resources>
+    <string name="camera_unavailable">カメラを開けません。設定でカメラの使用を許可するか、コードを入力してください。</string>
+    <string name="hero_title">あなたのキー。あなたが許可。</string>
+    <string name="first_key">まずはキーを追加</string>
+    <string name="caught_up">すべて確認済み</string>
+    <string name="no_history">履歴はまだありません</string>
+    <string name="history_hint">過去のリクエストと応答がここに表示されます。</string>
+    <string name="no_reports">作成した明細はここで確認、ダウンロードできます。</string>
+    <string name="inbox_title">受信トレイ</string>
+    <string name="access_settings">セキュリティと通知</string>
+    <string name="provider_section">プロバイダー</string>
+    <string name="shell_keys">キー</string>
+    <string name="shell_scan">スキャン</string>
+    <string name="shell_code">コード</string>
+    <string name="shell_google">Google で続ける</string>
+    <string name="shell_passkey">パスキーを使う</string>
+    <string name="shell_pending">リクエスト 1 件</string>
+    <string name="shell_review">ログインして確認</string>
+    <string name="shell_help">ヘルプ</string>
+    <string name="shell_menu">その他の操作</string>
+    <string name="shell_add">キーを追加</string>
+    <string name="shell_statements">利用明細</string>
+    <string name="shell_empty_apps">連携中のアプリはありません</string>
+    <string name="shell_wait">承認待ち</string>
+    <string name="shell_activity">履歴</string>
+    <string name="shell_coupons">クーポン</string>
+    <string name="shell_appearance">外観</string>
+    <string name="shell_auto">自動</string>
+    <string name="shell_enter">コードを入力</string>
+    <string name="shell_scan_qr">QR をスキャン</string>
+</resources>

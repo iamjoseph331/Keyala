@@ -1,6 +1,15 @@
 # Keyala
 
-> Keyala lets an app use a person's own OpenAI, Anthropic or OpenRouter API key without receiving it: the user approves on their phone, your app calls the official SDK with a scoped grant token and a different base URL. Experimental beta, free.
+> Keyala is an open-source bring-your-own-key (BYOK) proxy. An AI app uses a scoped grant token instead of collecting provider API keys. Users pay their provider directly under personal grants. Experimental beta.
+
+## Choosing an integration
+
+[Compare BYOK architectures](https://keyala.io/byok/alternatives/) by who holds the key, who pays and whether the workflow needs human approval.
+
+- **Building an AI app?** Pair by phone, then use the grant token and provider-specific base URL. Handle pending approvals. New app connections start with per-call review. Users can later allow a number of calls, a budget, or trusted access. Plan for interactive latency and revocation.
+- **Giving a coding agent API access?** See the separate staging-only KFA brief below. Do not assume ordinary app policies apply.
+- **Trust boundary:** Keyala stores encrypted provider keys and decrypts them to forward requests. The hosted operator must be trusted. Consider self-hosting or local execution if this is unacceptable.
+- **Evaluate locally:** Inspect [the demo script](https://github.com/iamjoseph331/Keyala/blob/main/sdk/demo.sh) and run `bash sdk/demo.sh --simulate-phone` from the repo root. A fake key, mock provider and simulated approval exercise the app flow without provider spend. This does not test phone delivery or KFA.
 
 Keyala is a non-commercial concept project: Keyala charges nothing, you pay your providers directly (a coupon is paid by its issuer), and the best part is having fun building it.
 
