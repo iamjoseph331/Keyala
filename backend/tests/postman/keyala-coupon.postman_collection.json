@@ -1,0 +1,4332 @@
+{
+  "info": {
+    "name": "Keyala Coupon test cases",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json",
+    "description": "Generated from the Coupon manual test matrix (Codex + Claude, 2026-12-06). Each request is the first HTTP step of its case; read the description for the full steps. Fill secrets in a Postman environment, never in this file."
+  },
+  "variable": [
+    {
+      "key": "baseUrl",
+      "value": "https://staging.keyala.io"
+    },
+    {
+      "key": "appA",
+      "value": ""
+    },
+    {
+      "key": "appB",
+      "value": ""
+    },
+    {
+      "key": "batchId",
+      "value": ""
+    },
+    {
+      "key": "code",
+      "value": ""
+    },
+    {
+      "key": "cc",
+      "value": ""
+    },
+    {
+      "key": "rid",
+      "value": ""
+    },
+    {
+      "key": "gid",
+      "value": ""
+    },
+    {
+      "key": "deadline",
+      "value": ""
+    },
+    {
+      "key": "batchApiKey",
+      "value": ""
+    },
+    {
+      "key": "appSecretA",
+      "value": ""
+    },
+    {
+      "key": "appSecretB",
+      "value": ""
+    },
+    {
+      "key": "grant1",
+      "value": ""
+    },
+    {
+      "key": "grant2",
+      "value": ""
+    },
+    {
+      "key": "phoneR1",
+      "value": ""
+    },
+    {
+      "key": "phoneR2",
+      "value": ""
+    },
+    {
+      "key": "issuerSession",
+      "value": ""
+    },
+    {
+      "key": "webSession",
+      "value": ""
+    },
+    {
+      "key": "connectSecret",
+      "value": ""
+    },
+    {
+      "key": "freshIdToken",
+      "value": ""
+    }
+  ],
+  "item": [
+    {
+      "name": "環境與人工基準",
+      "item": [
+        {
+          "name": "CPN-ENV-01 確認 staging 狀態與郵件模式",
+          "description": "**Preconditions:** 無\n\n**Steps:** `GET /v1/status`，無 body\n\n**Expected:** 健康時 `200`，`ok:true, db:true`；記錄 `paused`、`coupon_email:off/mock/resend`。`mock` 不代表真寄信。`ops.rs:30–41`\n\n**Channel:** Postman · **Priority:** P0 · **coupon.rs:** no",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/v1/status"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 200', () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "CPN-ENV-02 四個操作面使用同一 server [manual]",
+          "description": "**Preconditions:** Console、test page、iPhone、Postman 可用\n\n**Steps:** 確認四者都指向 staging；iPhone 關閉 sample data；使用 staging Coupon 連結\n\n**Expected:** 不混入 production／sample 資料；sample mode 開 Coupon 應被拒絕，跨 server 連結提示切換 server。`AppStore.swift:617–628`\n\n**Channel:** Console / iPhone / Test page / Postman · **Priority:** P0 · **coupon.rs:** no",
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/v1/status",
+            "description": "Manual case (Console / iPhone / browser). This request only checks the server is up; follow the steps in the description."
+          }
+        },
+        {
+          "name": "CPN-ENV-03 保留已完成的 provider 基準",
+          "description": "**Preconditions:** Joseph 的 Anthropic batch 與已領券 iPhone\n\n**Steps:** 重現或附上既有紀錄：`POST /v1/anthropic/messages`，body A 分別改為 Sonnet、Haiku、Opus；前兩者於手機批准\n\n**Expected:** Sonnet／Haiku 完成 `200`；有足夠餘額且 Opus 為 server 支援模型時，Opus `403 coupon_model_not_allowed`。此人工流程 Joseph 已完成。`coupons.rs:365–381`\n\n**Channel:** iPhone / Test page · **Priority:** P0 · **coupon.rs:** no，模型拒絕有 mock 對應：`coupon.rs:815–879`",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{grant1}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "X-Keyala-Wait",
+                "value": "0"
+              },
+              {
+                "key": "Idempotency-Key",
+                "value": "{{$guid}}"
+              }
+            ],
+            "url": "{{baseUrl}}/v1/anthropic/messages",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"model\": \"claude-haiku-5-5\",\n  \"messages\": [\n    {\n      \"role\": \"user\",\n      \"content\": \"Reply with OK.\"\n    }\n  ],\n  \"max_tokens\": 16\n}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 200', () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Batch 建立、key、catalog、預算與期限",
+      "item": [
+        {
+          "name": "CPN-BATCH-01 Console 建立 $1 × 10 batch",
+          "description": "**Preconditions:** I 擁有 A；有效專用 key\n\n**Steps:** Console 建立；核對 `POST /v1/me/apps/{{appA}}/coupons`，body B\n\n**Expected:** `200`；`per_coupon_usd:1,total_usd:10,available_usd:10,spent_usd:0,claimed:0`；code 為 `KC-`＋22 個 base64url 字元。**沒有獨立 quantity 欄位**。`coupons.rs:31–40,126–133,1182–1191,1278–1285`\n\n**Channel:** Console / Postman · **Priority:** P0 · **coupon.rs:** yes，API：`coupon.rs:298–360`",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{issuerSession}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/v1/me/apps/{{appA}}/coupons",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"vendor\": \"anthropic\",\n  \"models\": [\n    \"claude-sonnet-5-5\",\n    \"claude-haiku-5-5\"\n  ],\n  \"api_key\": \"{{batchApiKey}}\",\n  \"per_coupon_usd\": 1,\n  \"total_usd\": 10,\n  \"validity_days\": 7,\n  \"claim_deadline\": \"{{deadline}}\"\n}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 200', () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "CPN-BATCH-02 三 provider catalog 與模型切換",
+          "description": "**Preconditions:** I；Console 可開建立表單\n\n**Steps:** 依序切換 OpenAI／Anthropic／OpenRouter；檢查 `GET /console.js`；各建一個小 batch：`POST /v1/me/apps/{{appA}}/coupons`，B 改對應 `vendor,models,api_key`\n\n**Expected:** 模型清單依 provider 更新，舊勾選清除；OpenRouter 使用 `openai/gpt-4o-mini` 等完整 slug；有效提交 `200`。`console.js:479–488`；`console.rs:552`\n\n**Channel:** Console / Postman · **Priority:** P0 · **coupon.rs:** no，catalog/API 有對應：`coupon.rs:2916–2956`",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/console.js"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 200', () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "CPN-BATCH-03 未勾模型禁止提交",
+          "description": "**Preconditions:** Console 建立畫面\n\n**Steps:** 不選模型按建立；另以 I 呼叫 `POST /v1/me/apps/{{appA}}/coupons`，B 改 `models:[]`\n\n**Expected:** UI 顯示選模型提示、展開選單，不送 request；API `400 invalid_request`。`console.js:491–499`；`coupons.rs:1253–1256`\n\n**Channel:** Console / Postman · **Priority:** P1 · **coupon.rs:** no",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{issuerSession}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/v1/me/apps/{{appA}}/coupons",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"vendor\": \"anthropic\",\n  \"models\": [\n    \"claude-sonnet-5-5\",\n    \"claude-haiku-5-5\"\n  ],\n  \"api_key\": \"{{batchApiKey}}\",\n  \"per_coupon_usd\": 1,\n  \"total_usd\": 10,\n  \"validity_days\": 7,\n  \"claim_deadline\": \"{{deadline}}\"\n}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 400', () => pm.response.to.have.status(400));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "CPN-BATCH-04 不存在／錯 provider 模型",
+          "description": "**Preconditions:** I；B 其餘有效\n\n**Steps:** `POST /v1/me/apps/{{appA}}/coupons`；B 改 `models:[\"not-a-model\"]`，再改 Anthropic vendor 配 OpenAI 模型\n\n**Expected:** `400 invalid_request`；不建立 batch。模型需同 vendor 且存在價格表。`coupons.rs:1238–1247`\n\n**Channel:** Postman · **Priority:** P0 · **coupon.rs:** yes，未知模型：`coupon.rs:340–345`",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{issuerSession}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/v1/me/apps/{{appA}}/coupons",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"vendor\": \"anthropic\",\n  \"models\": [\n    \"claude-sonnet-5-5\",\n    \"claude-haiku-5-5\"\n  ],\n  \"api_key\": \"{{batchApiKey}}\",\n  \"per_coupon_usd\": 1,\n  \"total_usd\": 10,\n  \"validity_days\": 7,\n  \"claim_deadline\": \"{{deadline}}\"\n}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 400', () => pm.response.to.have.status(400));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "CPN-BATCH-05 Catalog 與 server 價格 gate 一致性",
+          "description": "**Preconditions:** Catalog 包含 `verified:false` 的模型時\n\n**Steps:** `POST /v1/me/apps/{{appA}}/coupons`；B 改該模型與相符 vendor/key\n\n**Expected:** 若 server 未開 prices override：`400 invalid_request`；若 override 開啟：可 `200`。記錄 Console 是否提供了不能提交的選項；不可只因 catalog 出現便認定可用。`coupons.rs:1241–1247`；`console.js:480–484`\n\n**Channel:** Console / Postman · **Priority:** P1 · **coupon.rs:** no",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{issuerSession}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/v1/me/apps/{{appA}}/coupons",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"vendor\": \"anthropic\",\n  \"models\": [\n    \"claude-sonnet-5-5\",\n    \"claude-haiku-5-5\"\n  ],\n  \"api_key\": \"{{batchApiKey}}\",\n  \"per_coupon_usd\": 1,\n  \"total_usd\": 10,\n  \"validity_days\": 7,\n  \"claim_deadline\": \"{{deadline}}\"\n}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 400', () => pm.response.to.have.status(400));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "CPN-BATCH-06 重複模型去重",
+          "description": "**Preconditions:** I\n\n**Steps:** `POST /v1/me/apps/{{appA}}/coupons`；B 改 `models:[\"claude-haiku-5-5\",\"claude-haiku-5-5\"]`\n\n**Expected:** `200`；回傳 models 只有一個 Haiku，不多計費／多建立。`coupons.rs:1239–1256`\n\n**Channel:** Postman · **Priority:** P2 · **coupon.rs:** no",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{issuerSession}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/v1/me/apps/{{appA}}/coupons",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"vendor\": \"anthropic\",\n  \"models\": [\n    \"claude-sonnet-5-5\",\n    \"claude-haiku-5-5\"\n  ],\n  \"api_key\": \"{{batchApiKey}}\",\n  \"per_coupon_usd\": 1,\n  \"total_usd\": 10,\n  \"validity_days\": 7,\n  \"claim_deadline\": \"{{deadline}}\"\n}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 200', () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "CPN-BATCH-07 錯 vendor／admin key",
+          "description": "**Preconditions:** I\n\n**Steps:** `POST /v1/me/apps/{{appA}}/coupons`；B 分別改 OpenAI key、`sk-ant-admin…`；再改 `vendor:\"bogus\"`\n\n**Expected:** Key 長度等基本格式有效但 provider shape 錯：`400 invalid_key`；未知 vendor：`400 invalid_request`。`routes.rs:14–19,615–631`\n\n**Channel:** Postman · **Priority:** P0 · **coupon.rs:** yes，錯 key shape：`coupon.rs:346–348`",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{issuerSession}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/v1/me/apps/{{appA}}/coupons",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"vendor\": \"anthropic\",\n  \"models\": [\n    \"claude-sonnet-5-5\",\n    \"claude-haiku-5-5\"\n  ],\n  \"api_key\": \"{{batchApiKey}}\",\n  \"per_coupon_usd\": 1,\n  \"total_usd\": 10,\n  \"validity_days\": 7,\n  \"claim_deadline\": \"{{deadline}}\"\n}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 400', () => pm.response.to.have.status(400));",
+                  "pm.test('error.type invalid_key', () => pm.expect(pm.response.json().error.type).to.eql('invalid_key'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "CPN-BATCH-08 Key 基本格式與 trim",
+          "description": "**Preconditions:** I\n\n**Steps:** `POST /v1/me/apps/{{appA}}/coupons`；B 的 key 分別為空、少於 8 字元、超過 512、內含空白／非 ASCII；另測有效 key 外圍空白\n\n**Expected:** 無效格式 `400 invalid_request`；外圍空白被 trim，有效 key 可 `200`。**Key 與 Coupon code 的處理不同。** `routes.rs:609–614`\n\n**Channel:** Postman · **Priority:** P1 · **coupon.rs:** no",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{issuerSession}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/v1/me/apps/{{appA}}/coupons",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"vendor\": \"anthropic\",\n  \"models\": [\n    \"claude-sonnet-5-5\",\n    \"claude-haiku-5-5\"\n  ],\n  \"api_key\": \"{{batchApiKey}}\",\n  \"per_coupon_usd\": 1,\n  \"total_usd\": 10,\n  \"validity_days\": 7,\n  \"claim_deadline\": \"{{deadline}}\"\n}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 400', () => pm.response.to.have.status(400));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "CPN-BATCH-09 真 provider 已撤銷 key",
+          "description": "**Preconditions:** I；專用 key 已於 provider 撤銷，且 `/models` 回 401\n\n**Steps:** `POST /v1/me/apps/{{appA}}/coupons`，body B 使用撤銷 key\n\n**Expected:** `400 invalid_key`；Console 顯示錯誤且無新 batch。這是 Keyala status，不是 provider 的 401。`routes.rs:641–666`\n\n**Channel:** Console / Postman · **Priority:** P0 · **coupon.rs:** no",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{issuerSession}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/v1/me/apps/{{appA}}/coupons",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"vendor\": \"anthropic\",\n  \"models\": [\n    \"claude-sonnet-5-5\",\n    \"claude-haiku-5-5\"\n  ],\n  \"api_key\": \"{{batchApiKey}}\",\n  \"per_coupon_usd\": 1,\n  \"total_usd\": 10,\n  \"validity_days\": 7,\n  \"claim_deadline\": \"{{deadline}}\"\n}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 400', () => pm.response.to.have.status(400));",
+                  "pm.test('error.type invalid_key', () => pm.expect(pm.response.json().error.type).to.eql('invalid_key'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "CPN-BATCH-10 Provider 驗證非 401 的限制",
+          "description": "**Preconditions:** 可取得 `/models` 回 403／429／5xx 或 timeout 的真 key／環境\n\n**Steps:** `POST /v1/me/apps/{{appA}}/coupons`，body B\n\n**Expected:** **目前可能仍 `200` 建立**：只有 provider `401` 會拒絕；其他結果回傳 `checked:false`，建立端未使用此 flag。不能把建立成功當推論權限／餘額保證。`routes.rs:656–668`；`coupons.rs:1258–1259`\n\n**Channel:** Postman / Console · **Priority:** P0 · **coupon.rs:** no",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{issuerSession}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/v1/me/apps/{{appA}}/coupons",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"vendor\": \"anthropic\",\n  \"models\": [\n    \"claude-sonnet-5-5\",\n    \"claude-haiku-5-5\"\n  ],\n  \"api_key\": \"{{batchApiKey}}\",\n  \"per_coupon_usd\": 1,\n  \"total_usd\": 10,\n  \"validity_days\": 7,\n  \"claim_deadline\": \"{{deadline}}\"\n}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 200', () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "CPN-BATCH-11 預算上下界與 total < per",
+          "description": "**Preconditions:** I\n\n**Steps:** `POST /v1/me/apps/{{appA}}/coupons`；B 分別改 per／total 為 `0,0.000999,10000.01,-1`，以及 `per:1,total:0.5`\n\n**Expected:** `400 invalid_request`；每個金額原值需在 `0.001…10000`，且轉 micro 後 total ≥ per。`coupons.rs:1193–1224`\n\n**Channel:** Postman · **Priority:** P0 · **coupon.rs:** yes，total < per：`coupon.rs:349–351`",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{issuerSession}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/v1/me/apps/{{appA}}/coupons",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"vendor\": \"anthropic\",\n  \"models\": [\n    \"claude-sonnet-5-5\",\n    \"claude-haiku-5-5\"\n  ],\n  \"api_key\": \"{{batchApiKey}}\",\n  \"per_coupon_usd\": 1,\n  \"total_usd\": 10,\n  \"validity_days\": 7,\n  \"claim_deadline\": \"{{deadline}}\"\n}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 400', () => pm.response.to.have.status(400));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "CPN-BATCH-12 小數與非整除名額",
+          "description": "**Preconditions:** I；三個 recipient；無實際 call\n\n**Steps:** `POST /v1/me/apps/{{appA}}/coupons`；B 改 `per_coupon_usd:0.1,total_usd:0.25`；兩人各 `POST /v1/me/coupons/{{code}}/claim {}`，第三人再領\n\n**Expected:** 建立／前兩次 claim `200`；第三人 `409 coupon_claim_limit`；available `0.05`、claimed `2`，spent `0`。`coupons.rs:1193–1195,257–294`\n\n**Channel:** Console / iPhone / Postman · **Priority:** P0 · **coupon.rs:** yes，名額與容量：`coupon.rs:364–428,1653–1775`",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{issuerSession}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/v1/me/apps/{{appA}}/coupons",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"vendor\": \"anthropic\",\n  \"models\": [\n    \"claude-sonnet-5-5\",\n    \"claude-haiku-5-5\"\n  ],\n  \"api_key\": \"{{batchApiKey}}\",\n  \"per_coupon_usd\": 1,\n  \"total_usd\": 10,\n  \"validity_days\": 7,\n  \"claim_deadline\": \"{{deadline}}\"\n}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 200', () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "CPN-BATCH-13 Micro-USD rounding 與畫面一致",
+          "description": "**Preconditions:** I\n\n**Steps:** `POST /v1/me/apps/{{appA}}/coupons`；B 改 `per_coupon_usd:0.3333334,total_usd:1`；重開 Console 詳情\n\n**Expected:** `200`；回傳 per 為 `0.333333`，以 server 值核對後續數字；提交前 preview 不應被當作帳務結果。`coupons.rs:1193–1195`；`console.js:466–477,531–532`\n\n**Channel:** Console / Postman · **Priority:** P1 · **coupon.rs:** no",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{issuerSession}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/v1/me/apps/{{appA}}/coupons",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"vendor\": \"anthropic\",\n  \"models\": [\n    \"claude-sonnet-5-5\",\n    \"claude-haiku-5-5\"\n  ],\n  \"api_key\": \"{{batchApiKey}}\",\n  \"per_coupon_usd\": 1,\n  \"total_usd\": 10,\n  \"validity_days\": 7,\n  \"claim_deadline\": \"{{deadline}}\"\n}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 200', () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "CPN-BATCH-14 Validity 預設與邊界",
+          "description": "**Preconditions:** I\n\n**Steps:** `POST /v1/me/apps/{{appA}}/coupons`；B 移除 `validity_days`；另測 `1,365,0,366`\n\n**Expected:** 省略時 `200,validity_days:7`；1／365 可 `200`；0／366 `400 invalid_request`。`coupons.rs:1225–1227`\n\n**Channel:** Postman · **Priority:** P1 · **coupon.rs:** no",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{issuerSession}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/v1/me/apps/{{appA}}/coupons",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"vendor\": \"anthropic\",\n  \"models\": [\n    \"claude-sonnet-5-5\",\n    \"claude-haiku-5-5\"\n  ],\n  \"api_key\": \"{{batchApiKey}}\",\n  \"per_coupon_usd\": 1,\n  \"total_usd\": 10,\n  \"validity_days\": 7,\n  \"claim_deadline\": \"{{deadline}}\"\n}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 200', () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "CPN-BATCH-15 Claim deadline 格式與範圍",
+          "description": "**Preconditions:** I\n\n**Steps:** `POST /v1/me/apps/{{appA}}/coupons`；B 的 deadline 改成無效字串、過去、超過現在 730 天；另測同一未來時間的 `+09:00` 表示\n\n**Expected:** 前三者 `400 invalid_request`；有效 offset `200`，回傳正規化 UTC 毫秒 `Z`。兩年判斷是 `2×365` 天。`coupons.rs:1229–1236`\n\n**Channel:** Postman · **Priority:** P1 · **coupon.rs:** yes，過去 deadline：`coupon.rs:352–354`",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{issuerSession}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/v1/me/apps/{{appA}}/coupons",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"vendor\": \"anthropic\",\n  \"models\": [\n    \"claude-sonnet-5-5\",\n    \"claude-haiku-5-5\"\n  ],\n  \"api_key\": \"{{batchApiKey}}\",\n  \"per_coupon_usd\": 1,\n  \"total_usd\": 10,\n  \"validity_days\": 7,\n  \"claim_deadline\": \"{{deadline}}\"\n}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 400', () => pm.response.to.have.status(400));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "CPN-BATCH-16 Console deadline 時區與防重複提交",
+          "description": "**Preconditions:** I；瀏覽器設 JST；網路較慢\n\n**Steps:** Console 選 deadline、輸入 B；連按建立並嘗試切換 provider；檢查 `POST /v1/me/apps/{{appA}}/coupons`\n\n**Expected:** local datetime 送成正確 UTC；提交中建立按鈕與 vendor disabled；一次操作只一個 request；成功／失敗後恢復。**API 本身沒有 batch-create idempotency 保證。** `console.js:491–509`\n\n**Channel:** Console · **Priority:** P1 · **coupon.rs:** no",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{issuerSession}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/v1/me/apps/{{appA}}/coupons",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"vendor\": \"anthropic\",\n  \"models\": [\n    \"claude-sonnet-5-5\",\n    \"claude-haiku-5-5\"\n  ],\n  \"api_key\": \"{{batchApiKey}}\",\n  \"per_coupon_usd\": 1,\n  \"total_usd\": 10,\n  \"validity_days\": 7,\n  \"claim_deadline\": \"{{deadline}}\"\n}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 491', () => pm.response.to.have.status(491));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "CPN-BATCH-17 Key 不殘留在 Console",
+          "description": "**Preconditions:** I；曾填 key\n\n**Steps:** 建立成功／失敗後，關閉 Coupon panel、切換頁面、登出；`GET /v1/me/apps/{{appA}}/coupons`\n\n**Expected:** 表單 key 清空；API 只回 `key_last4`，不回明文／ciphertext；錯誤不得回顯 key。`console.js:54–58,214,503–505`；`coupons.rs:126–133`；`lib.rs:586–589`\n\n**Channel:** Console / Postman · **Priority:** P0 · **coupon.rs:** no，API 不回 key 已測：`coupon.rs:298–339`",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{issuerSession}}"
+              }
+            ],
+            "url": "{{baseUrl}}/v1/me/apps/{{appA}}/coupons"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 214', () => pm.response.to.have.status(214));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "CPN-BATCH-18 JSON schema 錯誤不洩漏輸入",
+          "description": "**Preconditions:** I\n\n**Steps:** `POST /v1/me/apps/{{appA}}/coupons`；缺必要欄位、金額字串、`models:null`、損壞 JSON\n\n**Expected:** `400 invalid_request`；generic JSON 錯誤，不回顯 key 或原始敏感 body。`lib.rs:577–589`\n\n**Channel:** Postman · **Priority:** P1 · **coupon.rs:** no",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{issuerSession}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/v1/me/apps/{{appA}}/coupons",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"vendor\": \"anthropic\",\n  \"models\": [\n    \"claude-sonnet-5-5\",\n    \"claude-haiku-5-5\"\n  ],\n  \"api_key\": \"{{batchApiKey}}\",\n  \"per_coupon_usd\": 1,\n  \"total_usd\": 10,\n  \"validity_days\": 7,\n  \"claim_deadline\": \"{{deadline}}\"\n}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 400', () => pm.response.to.have.status(400));"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "領取、跨帳號、連結與 iPhone UI",
+      "item": [
+        {
+          "name": "CPN-CLAIM-01 首次預覽與領取",
+          "description": "**Preconditions:** R1 尚未領此 batch\n\n**Steps:** R1：`GET /v1/me/coupons/{{code}}`；再 `POST /v1/me/coupons/{{code}}/claim {}`；`GET /v1/me/coupons`\n\n**Expected:** 全部 `200`；preview `claimable:true,coupon:null`；claim 回 active Coupon；列表出現一次、remaining=per、expires=claim 時間＋validity。`coupons.rs:170–173,206–245,296–304`\n\n**Channel:** iPhone / Postman · **Priority:** P0 · **coupon.rs:** yes：`coupon.rs:429–490`",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{phoneR1}}"
+              }
+            ],
+            "url": "{{baseUrl}}/v1/me/coupons/{{code}}"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 200', () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "CPN-CLAIM-02 同帳號重領／另一裝置重領",
+          "description": "**Preconditions:** R1 已領；同帳號可重新登入\n\n**Steps:** 重複 `POST /v1/me/coupons/{{code}}/claim {}`；重開 iPhone 再領\n\n**Expected:** `200`，同一 coupon ID／原 expiry／原 remaining；claimed 與 available 不再變。不是 `409`。`coupons.rs:270–278`\n\n**Channel:** iPhone / Postman · **Priority:** P0 · **coupon.rs:** yes：`coupon.rs:474–488`",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{phoneR1}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/v1/me/coupons/{{code}}/claim",
+            "body": {
+              "mode": "raw",
+              "raw": "{}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 200', () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "CPN-CLAIM-03 過期券不補發",
+          "description": "**Preconditions:** R1 原券已自然過期；batch 仍可供新帳號領\n\n**Steps:** R1：`POST /v1/me/coupons/{{code}}/claim {}`\n\n**Expected:** `200`，原 ID、`status:\"expired\"`；不新發、不恢復餘額。`coupons.rs:270–278`；`lib.rs:994–996`\n\n**Channel:** iPhone / Postman · **Priority:** P0 · **coupon.rs:** yes：`coupon.rs:491–515`",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{phoneR1}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/v1/me/coupons/{{code}}/claim",
+            "body": {
+              "mode": "raw",
+              "raw": "{}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 200', () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "CPN-CLAIM-04 撤銷／停止後重領原券",
+          "description": "**Preconditions:** R1 已領；batch 後來 revoked 或 stopped；app 未刪\n\n**Steps:** R1：`POST /v1/me/coupons/{{code}}/claim {}`\n\n**Expected:** `200` 回原券；revoked 顯示 revoked；stopped 且未過期顯示 exhausted。新帳號才走 terminal claim error。`coupons.rs:270–294`；`lib.rs:994–996`\n\n**Channel:** iPhone / Postman · **Priority:** P1 · **coupon.rs:** no",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{phoneR1}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/v1/me/coupons/{{code}}/claim",
+            "body": {
+              "mode": "raw",
+              "raw": "{}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 200', () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "CPN-CLAIM-05 Batch 已無名額",
+          "description": "**Preconditions:** 剩一個 claim slot；R1 已取走；R2 未領\n\n**Steps:** R2：`GET /v1/me/coupons/{{code}}`；`POST /v1/me/coupons/{{code}}/claim {}`\n\n**Expected:** Preview `200,claimable:false`；claim `409 coupon_claim_limit`；R1 的券仍有效。`coupons.rs:119–124,284–294`\n\n**Channel:** iPhone / Postman · **Priority:** P0 · **coupon.rs:** yes：`coupon.rs:364–428`",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{phoneR2}}"
+              }
+            ],
+            "url": "{{baseUrl}}/v1/me/coupons/{{code}}"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 200', () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "CPN-CLAIM-06 Sold-out 的 iPhone 錯誤文案",
+          "description": "**Preconditions:** R2 打開 preview 時尚有名額，另一帳號隨後領完\n\n**Steps:** R2 留在畫面按 Claim，觸發 `POST /v1/me/coupons/{{code}}/claim {}`\n\n**Expected:** API `409 coupon_claim_limit`；**目前 iOS 文案是「This account has already claimed this coupon」：與實際 sold-out 原因不符，應記 UI defect**。`Networking.swift:27–35`\n\n**Channel:** iPhone · **Priority:** P1 · **coupon.rs:** no",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{phoneR1}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/v1/me/coupons/{{code}}/claim",
+            "body": {
+              "mode": "raw",
+              "raw": "{}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 409', () => pm.response.to.have.status(409));",
+                  "pm.test('error.type coupon_claim_limit', () => pm.expect(pm.response.json().error.type).to.eql('coupon_claim_limit'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "CPN-CLAIM-07 Deadline 前後領取",
+          "description": "**Preconditions:** 近期限 batch；R1 在期限前領，R2 未領\n\n**Steps:** 過 deadline 後 R2：`POST /v1/me/coupons/{{code}}/claim {}`；R1 重複同 request\n\n**Expected:** R2 `410 coupon_expired`；R1 `200` 回原券，原券不因 claim deadline 自動過期。`coupons.rs:270–304`\n\n**Channel:** iPhone / Postman · **Priority:** P0 · **coupon.rs:** yes，新領期限：`coupon.rs:588–605`",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{phoneR2}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/v1/me/coupons/{{code}}/claim",
+            "body": {
+              "mode": "raw",
+              "raw": "{}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 410', () => pm.response.to.have.status(410));",
+                  "pm.test('error.type coupon_expired', () => pm.expect(pm.response.json().error.type).to.eql('coupon_expired'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "CPN-CLAIM-08 新帳號領 revoked／stopped batch",
+          "description": "**Preconditions:** R2 未領；app 尚存在\n\n**Steps:** R2：`POST /v1/me/coupons/{{code}}/claim {}`，分別使用 revoked、stopped code\n\n**Expected:** Revoked：`410 coupon_revoked`；stopped：`402 coupon_exhausted`。Preview 本身仍可 `200`、`claimable:false`。`coupons.rs:170–173,284–294`\n\n**Channel:** iPhone / Postman · **Priority:** P0 · **coupon.rs:** yes：`coupon.rs:588–647,1362–1450`",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{phoneR2}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/v1/me/coupons/{{code}}/claim",
+            "body": {
+              "mode": "raw",
+              "raw": "{}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 410', () => pm.response.to.have.status(410));",
+                  "pm.test('error.type coupon_revoked', () => pm.expect(pm.response.json().error.type).to.eql('coupon_revoked'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "CPN-CLAIM-09 Web session 可看不可領",
+          "description": "**Preconditions:** W 為有效 web session\n\n**Steps:** W：`GET /v1/me/coupons/{{code}}`、`GET /v1/me/coupons`；`POST /v1/me/coupons/{{code}}/claim {}`\n\n**Expected:** GET `200`；POST `403 web_session_not_allowed`。不得用 app secret／grant token 代替 session。`coupons.rs:189–225`；`lib.rs:779–799`\n\n**Channel:** Postman · **Priority:** P0 · **coupon.rs:** yes：`coupon.rs:516–545`",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{webSession}}"
+              }
+            ],
+            "url": "{{baseUrl}}/v1/me/coupons/{{code}}"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 200', () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "CPN-CLAIM-10 未登入開 Coupon 保留意圖",
+          "description": "**Preconditions:** iPhone 已登出；合法 staging 連結\n\n**Steps:** 開連結、登入，再回 Claim；對應 `GET /v1/me/coupons/{{code}}`、`POST /v1/me/coupons/{{code}}/claim {}`\n\n**Expected:** 先顯示登入提示並保留連結；登入後取得 preview，明確點 Claim 才領取。`Views.swift:588–669`；`AppStore.swift:248–258,641–654`\n\n**Channel:** iPhone · **Priority:** P0 · **coupon.rs:** no",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{phoneR1}}"
+              }
+            ],
+            "url": "{{baseUrl}}/v1/me/coupons/{{code}}"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 588', () => pm.response.to.have.status(588));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "CPN-CLAIM-11 真相機／Universal Link／手動 code",
+          "description": "**Preconditions:** 已安裝可用的 staging iOS build\n\n**Steps:** 分別掃 Console QR、用 Camera 開 HTTPS URL、開 `keyala://coupon/{{code}}`、輸入裸 code；最後檢查 `GET /v1/me/coupons/{{code}}`\n\n**Expected:** 到相同 Coupon preview；大小寫保持；HTTPS 連結 server 必須匹配。真裝置的 AASA／簽章效果須實測。`Models.swift:392–414`；`Views.swift:1147–1155,1249–1256`\n\n**Channel:** Console / iPhone · **Priority:** P0 · **coupon.rs:** no，HTTP／AASA 字串有測：`coupon.rs:2544–2583`",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{phoneR1}}"
+              }
+            ],
+            "url": "{{baseUrl}}/v1/me/coupons/{{code}}"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 392', () => pm.response.to.have.status(392));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "CPN-CLAIM-12 無相機權限的 fallback [manual]",
+          "description": "**Preconditions:** iPhone 拒絕相機權限\n\n**Steps:** 點掃描，再手動輸入 `{{code}}`\n\n**Expected:** 顯示可操作的相機權限／手動輸入提示；仍可 Review coupon。`Views.swift:1260–1264`\n\n**Channel:** iPhone · **Priority:** P1 · **coupon.rs:** no",
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/v1/status",
+            "description": "Manual case (Console / iPhone / browser). This request only checks the server is up; follow the steps in the description."
+          }
+        },
+        {
+          "name": "CPN-CLAIM-13 Case、格式、API whitespace",
+          "description": "**Preconditions:** R1；尚有測試 rate-limit 額度\n\n**Steps:** `GET /v1/me/coupons/{{mutated_code}}`；`POST /v1/me/coupons/{{mutated_code}}/claim {}`；測改 suffix 大小寫、短碼、非法字元；空白以 `%20` 編碼\n\n**Expected:** 不精確匹配的 API code `404 coupon_not_found`，不自動 trim／fold。`coupons.rs:31–37,137–150`\n\n**Channel:** Postman · **Priority:** P0 · **coupon.rs:** yes，case／格式；未測 whitespace：`coupon.rs:440–460`",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{phoneR1}}"
+              }
+            ],
+            "url": "{{baseUrl}}/v1/me/coupons/{{mutated_code}}"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 404', () => pm.response.to.have.status(404));",
+                  "pm.test('error.type coupon_not_found', () => pm.expect(pm.response.json().error.type).to.eql('coupon_not_found'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "CPN-CLAIM-14 iOS 貼上 whitespace 的合約差異 [manual]",
+          "description": "**Preconditions:** R1；未領的有效 code\n\n**Steps:** 在 iPhone 貼 `\" {{code}} \"` 或前後換行，再 Review\n\n**Expected:** **目前 iOS 會 trim 並接受**，API 送正常 code；與 PLAN「任何地方不 trim」不一致，記錄差異。`Models.swift:397–399`；`PLAN.md:342`\n\n**Channel:** iPhone · **Priority:** P1 · **coupon.rs:** no",
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/v1/status",
+            "description": "Manual case (Console / iPhone / browser). This request only checks the server is up; follow the steps in the description."
+          }
+        },
+        {
+          "name": "CPN-CLAIM-15 換帳號不沿用原人的 Coupon",
+          "description": "**Preconditions:** R1 已領；R2 未領\n\n**Steps:** R1 登出、R2 登入；`GET /v1/me/coupons`、`GET /v1/me/coupons/{{code}}`；R2 claim\n\n**Expected:** R2 不見 R1 的 coupon；相同 shareable code 可讓 R2 預覽，名額足夠時 `200` 領自己的新 ID。**分享 code 不等於存取 R1 的券。** `coupons.rs:189–215,257–304`；`Views.swift:560`\n\n**Channel:** iPhone / Postman · **Priority:** P0 · **coupon.rs:** yes，資料隔離：`coupon.rs:887–905`",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{phoneR1}}"
+              }
+            ],
+            "url": "{{baseUrl}}/v1/me/coupons"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 200', () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "CPN-CLAIM-16 Claim 完成不等於 app 已授權",
+          "description": "**Preconditions:** R1 只完成 claim，尚未 connect\n\n**Steps:** `POST /v1/me/coupons/{{code}}/claim {}` 後回 test page；再開始 connect\n\n**Expected:** Claim `200`，但頁面仍需要 connect 與 phone approval 才取得 grant token；不能憑 Coupon code 呼叫模型。`PLAN.md:344–345`；`routes.rs:903–923`\n\n**Channel:** iPhone / Test page · **Priority:** P0 · **coupon.rs:** no",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{phoneR1}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/v1/me/coupons/{{code}}/claim",
+            "body": {
+              "mode": "raw",
+              "raw": "{}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 200', () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "CPN-CLAIM-17 中英日與可讀性 [manual]",
+          "description": "**Preconditions:** iPhone／Console 可切語言；有 active／expired／revoked 券\n\n**Steps:** 切 EN／繁中／日文；放大字體、VoiceOver；查看 Coupon、model list、期限、錯誤\n\n**Expected:** 金額與狀態不被截斷；能辨識 sponsor、provider、models、expiry；Claim／Allow／Deny 可操作。畫面欄位依 `Views.swift:520–586,614–627`\n\n**Channel:** Console / iPhone · **Priority:** P1 · **coupon.rs:** no",
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/v1/status",
+            "description": "Manual case (Console / iPhone / browser). This request only checks the server is up; follow the steps in the description."
+          }
+        }
+      ]
+    },
+    {
+      "name": "Connect、app/vendor 綁定與 origin",
+      "item": [
+        {
+          "name": "CPN-CONN-01 Server connect 完整鏈路",
+          "description": "**Preconditions:** R1 可領；S_A；有效 batch\n\n**Steps:** S_A：`POST /v1/connect {\"vendor\":\"anthropic\",\"coupon_code\":\"{{code}}\"}`；R1：`GET /v1/me/connect/{{cc}}`；`POST /v1/me/connect/{{cc}}/approve {\"policy\":{\"mode\":\"ask\"}}`；S_A：`GET /v1/connect/{{cc}}`\n\n**Expected:** 各 `200`；preview `requires_ask:true`；批准同時 claim 並建 Coupon grant；最後 poll 回 grant token。`routes.rs:179–238,793–823,903–923,264–275`\n\n**Channel:** Postman / iPhone · **Priority:** P0 · **coupon.rs:** yes：`coupon.rs:651–724`",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{appSecretA}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/v1/connect",
+            "body": {
+              "mode": "raw",
+              "raw": "{\"vendor\":\"anthropic\",\"coupon_code\":\"{{code}}\"}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 200', () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "CPN-CONN-02 無個人 key 也能 connect／call",
+          "description": "**Preconditions:** R1 沒有任何 personal key\n\n**Steps:** 依 CONN-01 連線；G1：`POST /v1/anthropic/messages` body A；手機批准\n\n**Expected:** Connect／approve `200`，call 先 pending、批准後真 provider `200`；不出現 `no_key` 引導。`routes.rs:851–875`；`proxy.rs:524–552`\n\n**Channel:** iPhone / Test page · **Priority:** P0 · **coupon.rs:** no，無 key mock 路徑已測：`coupon.rs:799–811`",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{grant1}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "X-Keyala-Wait",
+                "value": "0"
+              },
+              {
+                "key": "Idempotency-Key",
+                "value": "{{$guid}}"
+              }
+            ],
+            "url": "{{baseUrl}}/v1/anthropic/messages",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"model\": \"claude-haiku-5-5\",\n  \"messages\": [\n    {\n      \"role\": \"user\",\n      \"content\": \"Reply with OK.\"\n    }\n  ],\n  \"max_tokens\": 16\n}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 200', () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "CPN-CONN-03 同帳號多次 connect 共用原券",
+          "description": "**Preconditions:** R1 已領、餘額足夠\n\n**Steps:** 重做 CONN-01 兩次，各取得新 grant；`GET /v1/me/coupons`\n\n**Expected:** Connect `200`；不同 grants 指向同一 coupon；claimed 不增加、餘額不重設。`routes.rs:903–915`；`coupons.rs:270–278`\n\n**Channel:** Postman / iPhone · **Priority:** P0 · **coupon.rs:** no",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{phoneR1}}"
+              }
+            ],
+            "url": "{{baseUrl}}/v1/me/coupons"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 200', () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "CPN-CONN-04 Wrong app",
+          "description": "**Preconditions:** B 的 S_B；code 屬 A\n\n**Steps:** S_B：`POST /v1/connect {\"vendor\":\"anthropic\",\"coupon_code\":\"{{code}}\"}`\n\n**Expected:** `404 coupon_not_found`，不透露 A batch 資料。`routes.rs:194–196`\n\n**Channel:** Postman · **Priority:** P0 · **coupon.rs:** yes：`coupon.rs:819–842`",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{appSecretB}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/v1/connect",
+            "body": {
+              "mode": "raw",
+              "raw": "{\"vendor\":\"anthropic\",\"coupon_code\":\"{{code}}\"}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 404', () => pm.response.to.have.status(404));",
+                  "pm.test('error.type coupon_not_found', () => pm.expect(pm.response.json().error.type).to.eql('coupon_not_found'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "CPN-CONN-05 Wrong vendor／未知 vendor",
+          "description": "**Preconditions:** S_A；code 為 Anthropic\n\n**Steps:** `POST /v1/connect {\"vendor\":\"openai\",\"coupon_code\":\"{{code}}\"}`；再改 `vendor:\"bogus\"`\n\n**Expected:** 已知但不匹配 vendor：`404 coupon_not_found`；未知 vendor：`400 invalid_request`。`routes.rs:14–19,176,194–196`\n\n**Channel:** Postman · **Priority:** P0 · **coupon.rs:** yes，vendor binding：`coupon.rs:843–856`",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{appSecretA}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/v1/connect",
+            "body": {
+              "mode": "raw",
+              "raw": "{\"vendor\":\"openai\",\"coupon_code\":\"{{code}}\"}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 404', () => pm.response.to.have.status(404));",
+                  "pm.test('error.type coupon_not_found', () => pm.expect(pm.response.json().error.type).to.eql('coupon_not_found'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "CPN-CONN-06 Connect code case／whitespace",
+          "description": "**Preconditions:** S_A\n\n**Steps:** `POST /v1/connect {\"vendor\":\"anthropic\",\"coupon_code\":\"{{mutated_code}}\"}`；改 suffix case、加前後空白、空字串\n\n**Expected:** `404 coupon_not_found`；不自動修正，不建立有效 connect。`routes.rs:177–196`\n\n**Channel:** Postman / Test page · **Priority:** P0 · **coupon.rs:** no，未知碼有測：`coupon.rs:857–868`",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{appSecretA}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/v1/connect",
+            "body": {
+              "mode": "raw",
+              "raw": "{\"vendor\":\"anthropic\",\"coupon_code\":\"{{mutated_code}}\"}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 404', () => pm.response.to.have.status(404));",
+                  "pm.test('error.type coupon_not_found', () => pm.expect(pm.response.json().error.type).to.eql('coupon_not_found'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "CPN-CONN-07 正確 browser origin 與 CS",
+          "description": "**Preconditions:** A 已允許 test page 的精確 origin\n\n**Steps:** **不帶 Authorization**：`POST /v1/connect {\"app_id\":\"{{appA}}\",\"vendor\":\"anthropic\",\"coupon_code\":\"{{code}}\"}`，帶真正瀏覽器 Origin；以 CS `GET /v1/connect/{{cc}}`\n\n**Expected:** Create `200` 並回 `connect_secret`；手機顯示來源 origin；批准後 CS poll `200` 取得 token。`routes.rs:138–174,234–237,249–255,822`\n\n**Channel:** Test page / iPhone · **Priority:** P0 · **coupon.rs:** no",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{appSecretA}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/v1/connect",
+            "body": {
+              "mode": "raw",
+              "raw": "{\"app_id\":\"{{appA}}\",\"vendor\":\"anthropic\",\"coupon_code\":\"{{code}}\"}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 200', () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "CPN-CONN-08 Origin 精確比對",
+          "description": "**Preconditions:** A 只允許指定 scheme/host/port\n\n**Steps:** 無 auth：`POST /v1/connect {\"app_id\":\"{{appA}}\",\"vendor\":\"anthropic\",\"coupon_code\":\"{{code}}\"}`；Origin 改 scheme、port、subdomain、加 `/`，或不帶\n\n**Expected:** `403 origin_not_allowed`；不能把 URL path 當合法 origin。須用真 browser 再驗一次，Postman 可偽造 Origin。`routes.rs:134–167`\n\n**Channel:** Test page / Postman · **Priority:** P0 · **coupon.rs:** no",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{appSecretA}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/v1/connect",
+            "body": {
+              "mode": "raw",
+              "raw": "{\"app_id\":\"{{appA}}\",\"vendor\":\"anthropic\",\"coupon_code\":\"{{code}}\"}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 403', () => pm.response.to.have.status(403));",
+                  "pm.test('error.type origin_not_allowed', () => pm.expect(pm.response.json().error.type).to.eql('origin_not_allowed'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "CPN-CONN-09 Auth 優先於 app_id/origin",
+          "description": "**Preconditions:** S_B；body 指向 A；Origin 為 A 合法來源\n\n**Steps:** S_B：`POST /v1/connect {\"app_id\":\"{{appA}}\",\"vendor\":\"anthropic\",\"coupon_code\":\"{{code}}\"}`\n\n**Expected:** `404 coupon_not_found`：只要有 Authorization，就以 secret 對應的 B 為 app，不採 body A。無效 Authorization 則 `401 unauthorized`。`routes.rs:138–139,194–196`；`lib.rs:835–859`\n\n**Channel:** Postman · **Priority:** P0 · **coupon.rs:** no",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{appSecretB}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/v1/connect",
+            "body": {
+              "mode": "raw",
+              "raw": "{\"app_id\":\"{{appA}}\",\"vendor\":\"anthropic\",\"coupon_code\":\"{{code}}\"}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 404', () => pm.response.to.have.status(404));",
+                  "pm.test('error.type coupon_not_found', () => pm.expect(pm.response.json().error.type).to.eql('coupon_not_found'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "CPN-CONN-10 Browser CORS 實際可用 [manual]",
+          "description": "**Preconditions:** 合法 test origin\n\n**Steps:** `OPTIONS /v1/connect`，`Access-Control-Request-Method:POST`、所需 request headers；再執行 CONN-07 和 call\n\n**Expected:** Preflight `204`；developer API 回 ACAO `*`；call 的 `x-keyala-request-id` 可由 JS 讀取。不能只以 Postman 成功判定瀏覽器成功。`lib.rs:371–412`\n\n**Channel:** Test page / Postman · **Priority:** P1 · **coupon.rs:** no",
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/v1/status",
+            "description": "Manual case (Console / iPhone / browser). This request only checks the server is up; follow the steps in the description."
+          }
+        },
+        {
+          "name": "CPN-CONN-11 Sponsored policy 不能放寬",
+          "description": "**Preconditions:** R1、S_A；三個有效 policy：trust／count／budget\n\n**Steps:** 分別測 `POST /v1/connect` 加 `suggested_policy`；R1 `POST /v1/me/connect/{{cc}}/approve {\"policy\":…}`；`PATCH /v1/me/grants/{{gid}} {\"policy\":…}`；`POST /v1/me/requests/{{rid}}/approve {\"policy\":…}`\n\n**Expected:** 每個有效但非 ask 的 policy 均 `403 coupon_policy_required`；被拒絕的 connect approval 不偷領券，request approval 不扣 hold。`routes.rs:215–216,847–849,1139–1140`；`proxy.rs:311–334`\n\n**Channel:** Postman / iPhone · **Priority:** P0 · **coupon.rs:** yes，後三處：`coupon.rs:685–763`",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{appSecretA}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/v1/connect",
+            "body": {
+              "mode": "raw",
+              "raw": "{}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 403', () => pm.response.to.have.status(403));",
+                  "pm.test('error.type coupon_policy_required', () => pm.expect(pm.response.json().error.type).to.eql('coupon_policy_required'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "CPN-CONN-12 Sold out／deadline／stopped 在批准時重查",
+          "description": "**Preconditions:** 先建立 connect，批准前狀態改變；R1 尚未領\n\n**Steps:** S_A `POST /v1/connect {\"vendor\":\"anthropic\",\"coupon_code\":\"{{code}}\"}`；R1 稍後 `POST /v1/me/connect/{{cc}}/approve {\"policy\":{\"mode\":\"ask\"}}`\n\n**Expected:** Create 可能 `200`：此處未檢查 capacity/deadline/stopped；批准時分別 `409 coupon_claim_limit`／`410 coupon_expired`／`402 coupon_exhausted`，不產生 grant 或 claim。`routes.rs:179–205,903–908`\n\n**Channel:** Postman / iPhone · **Priority:** P0 · **coupon.rs:** no",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{appSecretA}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/v1/connect",
+            "body": {
+              "mode": "raw",
+              "raw": "{\"vendor\":\"anthropic\",\"coupon_code\":\"{{code}}\"}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 200', () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "CPN-CONN-13 Revoked connect 與原有無餘額券",
+          "description": "**Preconditions:** Batch revoked，或 R1 原券 expired／餘額低於 1 micro\n\n**Steps:** Revoked：S_A `POST /v1/connect {\"vendor\":\"anthropic\",\"coupon_code\":\"{{code}}\"}`；其餘使用既建 connect，R1 `POST /v1/me/connect/{{cc}}/approve {\"policy\":{\"mode\":\"ask\"}}`\n\n**Expected:** Revoked create `410 coupon_revoked`；expired approval `410 coupon_expired`；零餘額 approval `402 coupon_exhausted`。`routes.rs:198–203,903–908`\n\n**Channel:** Postman · **Priority:** P0 · **coupon.rs:** no",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{appSecretA}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/v1/connect",
+            "body": {
+              "mode": "raw",
+              "raw": "{\"vendor\":\"anthropic\",\"coupon_code\":\"{{code}}\"}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 410', () => pm.response.to.have.status(410));",
+                  "pm.test('error.type coupon_revoked', () => pm.expect(pm.response.json().error.type).to.eql('coupon_revoked'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "CPN-CONN-14 Wrong phone account 的實際語意",
+          "description": "**Preconditions:** R1 已領；R2 掃同一 connect；batch 仍有名額\n\n**Steps:** R2：`GET /v1/me/connect/{{cc}}`；`POST /v1/me/connect/{{cc}}/approve {\"policy\":{\"mode\":\"ask\"}}`\n\n**Expected:** 可能合法 `200`，領的是 R2 的券，grant 屬 R2；connect 尚未綁 R1，不能期待 wrong-account error。R1 不應見 R2 Coupon／request。`routes.rs:839,903–915`\n\n**Channel:** iPhone / Postman · **Priority:** P0 · **coupon.rs:** no",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{phoneR2}}"
+              }
+            ],
+            "url": "{{baseUrl}}/v1/me/connect/{{cc}}"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 200', () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "CPN-CONN-15 拒絕 connect 不領券",
+          "description": "**Preconditions:** R1 未領、有效 connect\n\n**Steps:** R1：`POST /v1/me/connect/{{cc}}/deny`，無 body；CS／S_A：`GET /v1/connect/{{cc}}`；I 查 batch\n\n**Expected:** Deny `204`；poll `200,status:\"denied\"`；claimed／available 不變。`routes.rs:926–940,277`\n\n**Channel:** iPhone / Test page / Postman · **Priority:** P1 · **coupon.rs:** no",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{phoneR1}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/v1/me/connect/{{cc}}/deny",
+            "body": {
+              "mode": "raw",
+              "raw": "{}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 204', () => pm.response.to.have.status(204));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "CPN-CONN-16 Grant token 僅交付一次",
+          "description": "**Preconditions:** 已 approve；尚未 poll token\n\n**Steps:** CS／S_A：連續兩次 `GET /v1/connect/{{cc}}`；另用錯 CS polling\n\n**Expected:** 首次 `200` 含 token；第二次 `200,status:\"approved\"` 但無 token；錯 CS `404 not_found`。遺失首次回應需重新 connect。`routes.rs:249–277`\n\n**Channel:** Postman / Test page · **Priority:** P0 · **coupon.rs:** no",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{appSecretA}}"
+              }
+            ],
+            "url": "{{baseUrl}}/v1/connect/{{cc}}"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 200', () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Calls、手機批准、估價、結算與 polling",
+      "item": [
+        {
+          "name": "CPN-CALL-01 每次真 call 都等待手機",
+          "description": "**Preconditions:** G1；足夠餘額\n\n**Steps:** G1：`POST /v1/anthropic/messages` body A，`X-Keyala-Wait:0`；完成後用不同內容再呼叫\n\n**Expected:** 每個新 call `202,status:\"pending\"`，都有新 request ID；前次批准不自動授權下次。`proxy.rs:53–54,182–211,255–268`\n\n**Channel:** Test page / iPhone · **Priority:** P0 · **coupon.rs:** yes，mock：`coupon.rs:749–788`",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{grant1}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "X-Keyala-Wait",
+                "value": "0"
+              },
+              {
+                "key": "Idempotency-Key",
+                "value": "{{$guid}}"
+              }
+            ],
+            "url": "{{baseUrl}}/v1/anthropic/messages",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"model\": \"claude-haiku-5-5\",\n  \"messages\": [\n    {\n      \"role\": \"user\",\n      \"content\": \"Reply with OK.\"\n    }\n  ],\n  \"max_tokens\": 16\n}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 202', () => pm.response.to.have.status(202));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "CPN-CALL-02 Full prompt 與參數可審閱",
+          "description": "**Preconditions:** Pending call；加入 system／多則 messages／較長 Unicode 內容\n\n**Steps:** G1 `POST /v1/anthropic/messages`，A 加 `system` 與多則 text messages；R1 `GET /v1/me/requests/{{rid}}`，於手機展開檢查\n\n**Expected:** Create `202`；detail `200`，完整 payload；手機 Coupon call 的 Full request 直接呈現，不能只顯示摘要。`proxy.rs:207–211`；`routes.rs:1209–1219`；`Views.swift:233–253`\n\n**Channel:** Test page / iPhone / Postman · **Priority:** P0 · **coupon.rs:** no，payload 存取有測：`coupon.rs:762–768`",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{grant1}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "X-Keyala-Wait",
+                "value": "0"
+              },
+              {
+                "key": "Idempotency-Key",
+                "value": "{{$guid}}"
+              }
+            ],
+            "url": "{{baseUrl}}/v1/anthropic/messages",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"model\": \"claude-haiku-5-5\",\n  \"messages\": [\n    {\n      \"role\": \"user\",\n      \"content\": \"Reply with OK.\"\n    }\n  ],\n  \"max_tokens\": 16\n}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 202', () => pm.response.to.have.status(202));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "CPN-CALL-03 Detail 未載完／裝置驗證失敗 [manual]",
+          "description": "**Preconditions:** Pending call；網路慢或離線；啟用裝置驗證\n\n**Steps:** 開 request detail；未載入時嘗試 Allow；載入後取消 Face ID／密碼驗證\n\n**Expected:** 未取得完整 payload 不能批准；取消裝置驗證不送批准、不發 provider call。`Views.swift:283–288`；`AppStore.swift:418–443`\n\n**Channel:** iPhone · **Priority:** P0 · **coupon.rs:** no",
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/v1/status",
+            "description": "Manual case (Console / iPhone / browser). This request only checks the server is up; follow the steps in the description."
+          }
+        },
+        {
+          "name": "CPN-CALL-04 Phone Allow 的真 provider 成功",
+          "description": "**Preconditions:** G1；pending `{{rid}}`\n\n**Steps:** R1 `POST /v1/me/requests/{{rid}}/approve {}`；G1 `GET /v1/requests/{{rid}}`；原 POST 使用相同 idempotency key 重讀\n\n**Expected:** Approve `200`；poll `200`，最終 `status:\"completed\"` 與 provider response；重讀原 POST `200`。不是 approve API 直接回模型 response。`proxy.rs:376–381,255–286`\n\n**Channel:** iPhone / Test page / Postman · **Priority:** P0 · **coupon.rs:** no，mock success 有測：`coupon.rs:769–784`",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{phoneR1}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/v1/me/requests/{{rid}}/approve",
+            "body": {
+              "mode": "raw",
+              "raw": "{}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 200', () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "CPN-CALL-05 Phone Deny",
+          "description": "**Preconditions:** Pending call；原 POST 帶 `Idempotency-Key:deny-1`\n\n**Steps:** R1 `POST /v1/me/requests/{{rid}}/deny`；G1 `GET /v1/requests/{{rid}}`；原 POST 同 body/key 重送\n\n**Expected:** Deny `200,status:\"denied\"`；GET `200,status:\"denied\"`；重送 POST `403 keyala_denied`；不送 provider、不增加 spend。`proxy.rs:262,272–286,384–407`\n\n**Channel:** iPhone / Test page / Postman · **Priority:** P0 · **coupon.rs:** no，取消等待中呼叫有其他對應測試",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{phoneR1}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/v1/me/requests/{{rid}}/deny",
+            "body": {
+              "mode": "raw",
+              "raw": "{}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 200', () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "CPN-CALL-06 Coupon 允許模型與 global allowlist 分流",
+          "description": "**Preconditions:** G1；active、足夠餘額\n\n**Steps:** `POST /v1/anthropic/messages`，A 改 `model:\"claude-opus-5-5\"`；再改 `model:\"not-a-model\"`\n\n**Expected:** Server 支援但 batch 不含 Opus：`403 coupon_model_not_allowed`；不存在的 global model：`400 model_not_allowed`。價格驗證先於 Coupon 檢查。`pricing.rs:279–288`；`coupons.rs:374–381`\n\n**Channel:** Postman / Test page · **Priority:** P0 · **coupon.rs:** yes，Coupon 排除模型：`coupon.rs:872–879`",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{grant1}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "X-Keyala-Wait",
+                "value": "0"
+              },
+              {
+                "key": "Idempotency-Key",
+                "value": "{{$guid}}"
+              }
+            ],
+            "url": "{{baseUrl}}/v1/anthropic/messages",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"model\": \"claude-haiku-5-5\",\n  \"messages\": [\n    {\n      \"role\": \"user\",\n      \"content\": \"Reply with OK.\"\n    }\n  ],\n  \"max_tokens\": 16\n}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 403', () => pm.response.to.have.status(403));",
+                  "pm.test('error.type coupon_model_not_allowed', () => pm.expect(pm.response.json().error.type).to.eql('coupon_model_not_allowed'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "CPN-CALL-07 Grant 放錯 provider route",
+          "description": "**Preconditions:** Anthropic G1\n\n**Steps:** G1：`POST /v1/openai/chat/completions`，body O\n\n**Expected:** `403 vendor_mismatch`，不建立等待請求、不扣款。`proxy.rs:86–92`\n\n**Channel:** Postman · **Priority:** P0 · **coupon.rs:** yes：`coupon.rs:880–882`",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{grant1}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "X-Keyala-Wait",
+                "value": "0"
+              },
+              {
+                "key": "Idempotency-Key",
+                "value": "{{$guid}}"
+              }
+            ],
+            "url": "{{baseUrl}}/v1/openai/chat/completions",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"model\": \"gpt-4o-mini\",\n  \"messages\": [\n    {\n      \"role\": \"user\",\n      \"content\": \"Reply with OK.\"\n    }\n  ],\n  \"max_tokens\": 16\n}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 403', () => pm.response.to.have.status(403));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "CPN-CALL-08 Estimate 大於 remaining",
+          "description": "**Preconditions:** 例如 OpenAI 券 per=`0.001`；對應 G1\n\n**Steps:** G1：`POST /v1/openai/chat/completions {\"model\":\"gpt-4o-mini\",\"messages\":[{\"role\":\"user\",\"content\":\"hi\"}],\"max_tokens\":4096}`\n\n**Expected:** `402 coupon_exhausted`；沒有新 pending、hold 或 upstream call。正餘額也可能不足一次估價。`coupons.rs:371–372`；`coupon.rs:925–934`\n\n**Channel:** Postman / Test page · **Priority:** P0 · **coupon.rs:** yes：`coupon.rs:925–934`",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{grant1}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "X-Keyala-Wait",
+                "value": "0"
+              },
+              {
+                "key": "Idempotency-Key",
+                "value": "{{$guid}}"
+              }
+            ],
+            "url": "{{baseUrl}}/v1/openai/chat/completions",
+            "body": {
+              "mode": "raw",
+              "raw": "{\"model\":\"gpt-4o-mini\",\"messages\":[{\"role\":\"user\",\"content\":\"hi\"}],\"max_tokens\":4096}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 402', () => pm.response.to.have.status(402));",
+                  "pm.test('error.type coupon_exhausted', () => pm.expect(pm.response.json().error.type).to.eql('coupon_exhausted'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "CPN-CALL-09 小估價可用剩餘零頭",
+          "description": "**Preconditions:** 券不足大 request，但足夠短 request\n\n**Steps:** G1：`POST /v1/anthropic/messages`，A 改 `max_tokens:1`、短 prompt；R1 批准\n\n**Expected:** 若 estimate ≤ remaining：`202`；批准 `200`，provider 可完成；不可僅因前一個大 request exhausted 就永久鎖券。`coupons.rs:371–372`；`pricing.rs:313–339`\n\n**Channel:** Postman / iPhone · **Priority:** P1 · **coupon.rs:** no",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{grant1}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "X-Keyala-Wait",
+                "value": "0"
+              },
+              {
+                "key": "Idempotency-Key",
+                "value": "{{$guid}}"
+              }
+            ],
+            "url": "{{baseUrl}}/v1/anthropic/messages",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"model\": \"claude-haiku-5-5\",\n  \"messages\": [\n    {\n      \"role\": \"user\",\n      \"content\": \"Reply with OK.\"\n    }\n  ],\n  \"max_tokens\": 16\n}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 202', () => pm.response.to.have.status(202));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "CPN-CALL-10 正好等於 remaining 的估價邊界",
+          "description": "**Preconditions:** 能以既有資料安排 remaining=某 request estimate；否則 Blocked\n\n**Steps:** G1：`POST /v1/anthropic/messages`，body 為該估價 request；R1 `POST /v1/me/requests/{{rid}}/approve {}`\n\n**Expected:** 相等允許：create `202`、approve `200`；remaining 暫為 0、held 增加；結算可能退回差額，不能先當已 spent。`coupons.rs:371,418–424,518–524`\n\n**Channel:** Postman / iPhone / Console · **Priority:** P1 · **coupon.rs:** no",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{grant1}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "X-Keyala-Wait",
+                "value": "0"
+              },
+              {
+                "key": "Idempotency-Key",
+                "value": "{{$guid}}"
+              }
+            ],
+            "url": "{{baseUrl}}/v1/anthropic/messages",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"model\": \"claude-haiku-5-5\",\n  \"messages\": [\n    {\n      \"role\": \"user\",\n      \"content\": \"Reply with OK.\"\n    }\n  ],\n  \"max_tokens\": 16\n}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 202', () => pm.response.to.have.status(202));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "CPN-CALL-11 Pending 不占款",
+          "description": "**Preconditions:** G1；記下 report\n\n**Steps:** 送兩個 `POST /v1/anthropic/messages` body A，不批准；I `GET /v1/me/apps/{{appA}}/coupons/{{batch}}/report`\n\n**Expected:** Calls `202`；report `200`；pending 增加，但 remaining／held／spent 不變。`proxy.rs:182–211`；`coupons.rs:387–424`\n\n**Channel:** Postman / Console · **Priority:** P0 · **coupon.rs:** yes：`coupon.rs:925–1003`",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{grant1}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "X-Keyala-Wait",
+                "value": "0"
+              },
+              {
+                "key": "Idempotency-Key",
+                "value": "{{$guid}}"
+              }
+            ],
+            "url": "{{baseUrl}}/v1/anthropic/messages",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"model\": \"claude-haiku-5-5\",\n  \"messages\": [\n    {\n      \"role\": \"user\",\n      \"content\": \"Reply with OK.\"\n    }\n  ],\n  \"max_tokens\": 16\n}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 202', () => pm.response.to.have.status(202));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "CPN-CALL-12 批准時重新檢查可用餘額",
+          "description": "**Preconditions:** 同券兩個 pending，各自可用、合計 estimate > remaining；需抓到第一個尚 held 的時窗\n\n**Steps:** R1 依序 `POST /v1/me/requests/{{rid1}}/approve {}`、`POST /v1/me/requests/{{rid2}}/approve {}`；第二個 detail GET\n\n**Expected:** 第一個 `200`；第二個在錢仍 held 時 `402 coupon_exhausted`，仍 pending、未額外扣款。若第一個先結算退錢，第二個可能合法成功。`coupons.rs:418–429`；`proxy.rs:315–334`\n\n**Channel:** Postman / iPhone / Console · **Priority:** P0 · **coupon.rs:** yes，使用 pause fixture：`coupon.rs:935–1003`",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{phoneR1}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/v1/me/requests/{{rid1}}/approve",
+            "body": {
+              "mode": "raw",
+              "raw": "{}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 200', () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "CPN-CALL-13 Held → settled 的實際金額",
+          "description": "**Preconditions:** 真 provider 可回 usage；較大的安全 output cap、短實際回答\n\n**Steps:** G1 call A 改較大 `max_tokens`；手機批准；I 重複 `GET /v1/me/apps/{{appA}}/coupons/{{batch}}/report`\n\n**Expected:** 觀察得到時 held 先上升，完成後釋放；spent 增加 usage tokens × Keyala 價格表，未用 estimate 差額回券。不是 provider 帳單美元數。`proxy.rs:563–575`；`coupons.rs:501–524`\n\n**Channel:** Console / Postman / iPhone · **Priority:** P0 · **coupon.rs:** no，結算算式有 mock 對應",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{issuerSession}}"
+              }
+            ],
+            "url": "{{baseUrl}}/v1/me/apps/{{appA}}/coupons/{{batchId}}/report"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 563', () => pm.response.to.have.status(563));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "CPN-CALL-14 Sponsor key 唯一供款來源",
+          "description": "**Preconditions:** R1 有另一把 personal key；provider 可辨識各 key 用量\n\n**Steps:** G1：`POST /v1/anthropic/messages` body A；批准；比對 batch key／personal key 的 provider 用量\n\n**Expected:** 完成 `200`，只使用 batch 專用 key；不走 R1 personal key。僅看 Keyala remaining 不足以證明 key 選擇。`proxy.rs:524–552`\n\n**Channel:** Test page / iPhone / Console · **Priority:** P0 · **coupon.rs:** no，mock last4 有測：`coupon.rs:651–795`",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{grant1}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "X-Keyala-Wait",
+                "value": "0"
+              },
+              {
+                "key": "Idempotency-Key",
+                "value": "{{$guid}}"
+              }
+            ],
+            "url": "{{baseUrl}}/v1/anthropic/messages",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"model\": \"claude-haiku-5-5\",\n  \"messages\": [\n    {\n      \"role\": \"user\",\n      \"content\": \"Reply with OK.\"\n    }\n  ],\n  \"max_tokens\": 16\n}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 200', () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "CPN-CALL-15 OpenRouter 設定不改 sponsored billing",
+          "description": "**Preconditions:** R1 設定 OpenRouter routing，另有有效 personal OpenRouter key\n\n**Steps:** 以 Anthropic Coupon 建 connect、call：`POST /v1/connect {\"vendor\":\"anthropic\",\"coupon_code\":\"{{code}}\"}`；`POST /v1/anthropic/messages` body A\n\n**Expected:** Preview／grant billing vendor 仍 Anthropic；真 call 用 batch Anthropic key，不改 slug／不 fallback OpenRouter。`routes.rs:851–854,913–915`；`proxy.rs:103,524–552`\n\n**Channel:** iPhone / Test page / Postman · **Priority:** P0 · **coupon.rs:** no",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{appSecretA}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/v1/connect",
+            "body": {
+              "mode": "raw",
+              "raw": "{\"vendor\":\"anthropic\",\"coupon_code\":\"{{code}}\"}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 103', () => pm.response.to.have.status(103));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "CPN-CALL-16 真 OpenAI／OpenRouter 協定",
+          "description": "**Preconditions:** 各有相符 batch、grant、有效 key\n\n**Steps:** OpenAI：`POST /v1/openai/chat/completions` body O；OpenRouter：`POST /v1/openrouter/chat/completions`，O 改 `model:\"openai/gpt-4o-mini\"`；手機批准\n\n**Expected:** 各先 `202`，批准後真 provider `200`；回應 shape 正確、usage 結算正確。`proxy.rs:129–132,665–705`\n\n**Channel:** Test page / iPhone / Postman · **Priority:** P1 · **coupon.rs:** no",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{grant1}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "X-Keyala-Wait",
+                "value": "0"
+              },
+              {
+                "key": "Idempotency-Key",
+                "value": "{{$guid}}"
+              }
+            ],
+            "url": "{{baseUrl}}/v1/openai/chat/completions",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"model\": \"gpt-4o-mini\",\n  \"messages\": [\n    {\n      \"role\": \"user\",\n      \"content\": \"Reply with OK.\"\n    }\n  ],\n  \"max_tokens\": 16\n}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 202', () => pm.response.to.have.status(202));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "CPN-CALL-17 Anthropic SDK route/header",
+          "description": "**Preconditions:** Anthropic G1\n\n**Steps:** `POST /v1/anthropic/v1/messages` body A，帶 `x-api-key:{{G1}}`、`anthropic-version:2023-06-01`；手機批准；poll 改 Bearer G1\n\n**Expected:** Alias route 正常 `202`→完成；proxy 接受 x-api-key，`GET /v1/requests/{{rid}}` 仍用 Bearer。`lib.rs:402–403,863–872`；`proxy.rs:277`\n\n**Channel:** Postman · **Priority:** P1 · **coupon.rs:** no",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{grant1}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "X-Keyala-Wait",
+                "value": "0"
+              },
+              {
+                "key": "Idempotency-Key",
+                "value": "{{$guid}}"
+              }
+            ],
+            "url": "{{baseUrl}}/v1/anthropic/v1/messages",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"model\": \"claude-haiku-5-5\",\n  \"messages\": [\n    {\n      \"role\": \"user\",\n      \"content\": \"Reply with OK.\"\n    }\n  ],\n  \"max_tokens\": 16\n}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 202', () => pm.response.to.have.status(202));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "CPN-CALL-18 Streaming 明確拒絕",
+          "description": "**Preconditions:** 有效 G1\n\n**Steps:** `POST /v1/anthropic/messages`，A 加 `stream:true`；OpenAI 對應也測\n\n**Expected:** `400 streaming_unsupported`；不出現 SSE、不進 phone queue、不扣款。`stream:false`／省略走一般路徑。`pricing.rs:256–268`\n\n**Channel:** Postman / Test page · **Priority:** P0 · **coupon.rs:** no",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{grant1}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "X-Keyala-Wait",
+                "value": "0"
+              },
+              {
+                "key": "Idempotency-Key",
+                "value": "{{$guid}}"
+              }
+            ],
+            "url": "{{baseUrl}}/v1/anthropic/messages",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"model\": \"claude-haiku-5-5\",\n  \"messages\": [\n    {\n      \"role\": \"user\",\n      \"content\": \"Reply with OK.\"\n    }\n  ],\n  \"max_tokens\": 16\n}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 400', () => pm.response.to.have.status(400));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "CPN-CALL-19 無效 token cap／不支援 payload",
+          "description": "**Preconditions:** 有效 G1\n\n**Steps:** `POST /v1/anthropic/messages`；A 的 `max_tokens` 改 `0,-1,1.5`、超 model cap；另加不支援的 `tools`\n\n**Expected:** 非正整數 `400 invalid_request`；超 cap `400 max_tokens_too_large`；不支援 top-level option `400 unsupported_option`；不進批准／扣款。`pricing.rs:270–276,307–339`\n\n**Channel:** Postman · **Priority:** P1 · **coupon.rs:** no",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{grant1}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "X-Keyala-Wait",
+                "value": "0"
+              },
+              {
+                "key": "Idempotency-Key",
+                "value": "{{$guid}}"
+              }
+            ],
+            "url": "{{baseUrl}}/v1/anthropic/messages",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"model\": \"claude-haiku-5-5\",\n  \"messages\": [\n    {\n      \"role\": \"user\",\n      \"content\": \"Reply with OK.\"\n    }\n  ],\n  \"max_tokens\": 16\n}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 400', () => pm.response.to.have.status(400));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "CPN-CALL-20 wait=0 與 polling 是兩種 response",
+          "description": "**Preconditions:** 有效 G1\n\n**Steps:** G1：`POST /v1/anthropic/messages` body A、`X-Keyala-Wait:0`；持續 `GET /v1/requests/{{rid}}`，手機批准／拒絕\n\n**Expected:** POST `202` 含 request ID；GET **一直是 `200`**，以 `status` 判斷；完成時含 response。GET denied／uncertain 不應被誤判成模型成功。`proxy.rs:123–128,255–286`\n\n**Channel:** Test page / Postman / iPhone · **Priority:** P0 · **coupon.rs:** yes，success polling：`coupon.rs:775–783`",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{grant1}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "X-Keyala-Wait",
+                "value": "0"
+              },
+              {
+                "key": "Idempotency-Key",
+                "value": "{{$guid}}"
+              }
+            ],
+            "url": "{{baseUrl}}/v1/anthropic/messages",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"model\": \"claude-haiku-5-5\",\n  \"messages\": [\n    {\n      \"role\": \"user\",\n      \"content\": \"Reply with OK.\"\n    }\n  ],\n  \"max_tokens\": 16\n}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 202', () => pm.response.to.have.status(202));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "CPN-CALL-21 長等候與取消瀏覽器 request",
+          "description": "**Preconditions:** G1；手機可及時批准\n\n**Steps:** `POST /v1/anthropic/messages` body A，`X-Keyala-Wait:120`；一次等待批准，另一次關閉 tab／取消 client 後在手機批准\n\n**Expected:** 等候內完成可直接 `200`；client 取消不代表 server request 被取消。重新進頁應查既有 request，不能直接新建重花。`proxy.rs:123–128,220–240,376–377`\n\n**Channel:** Test page / iPhone / Postman · **Priority:** P1 · **coupon.rs:** no",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{grant1}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "X-Keyala-Wait",
+                "value": "0"
+              },
+              {
+                "key": "Idempotency-Key",
+                "value": "{{$guid}}"
+              }
+            ],
+            "url": "{{baseUrl}}/v1/anthropic/messages",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"model\": \"claude-haiku-5-5\",\n  \"messages\": [\n    {\n      \"role\": \"user\",\n      \"content\": \"Reply with OK.\"\n    }\n  ],\n  \"max_tokens\": 16\n}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 200', () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "CPN-CALL-22 Pending 自然到期",
+          "description": "**Preconditions:** G1；不操作手機約 10 分鐘；原 POST 帶 idempotency key\n\n**Steps:** `POST /v1/anthropic/messages` body A、wait=0；到期後 GET poll；原 POST 同 body/key 重送\n\n**Expected:** Poll `200,status:\"expired\"`；重送 POST `410 keyala_expired`；無 hold／spend。Coupon 自身不因此失效。`proxy.rs:14,207–210,263,419–464`\n\n**Channel:** Postman / Test page · **Priority:** P1 · **coupon.rs:** no",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{grant1}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "X-Keyala-Wait",
+                "value": "0"
+              },
+              {
+                "key": "Idempotency-Key",
+                "value": "{{$guid}}"
+              }
+            ],
+            "url": "{{baseUrl}}/v1/anthropic/messages",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"model\": \"claude-haiku-5-5\",\n  \"messages\": [\n    {\n      \"role\": \"user\",\n      \"content\": \"Reply with OK.\"\n    }\n  ],\n  \"max_tokens\": 16\n}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 200', () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "CPN-CALL-23 真 provider 拒絕後退款且不 fallback",
+          "description": "**Preconditions:** 已建 batch；其專用 key 後於 provider 撤銷；R1 personal key 仍有效\n\n**Steps:** G1 call A、手機批准；`GET /v1/requests/{{rid}}`；原 POST 同 idempotency key 重讀；I 查 report\n\n**Expected:** 最終 failed、hold 釋放、spent 不增加；原 POST 回 provider 原始非 2xx status/body。**`error.type` 由 provider 決定，不能固定寫 Coupon error。** 不改用 personal key。`proxy.rs:554–588,654,255–259`\n\n**Channel:** Postman / iPhone / Console · **Priority:** P0 · **coupon.rs:** no，mock failure 退款已測：`coupon.rs:1207–1248`",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/v1/requests/{{rid}}"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 554', () => pm.response.to.have.status(554));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "CPN-CALL-24 缺 usage 的完成結果",
+          "description": "**Preconditions:** 已自然出現或事先準備完成但沒有 usage 的真 provider request；否則 Blocked\n\n**Steps:** G1：`GET /v1/requests/{{rid}}`；R1：`GET /v1/me/requests/{{rid}}`；I：`GET /v1/me/apps/{{appA}}/coupons/{{batch}}/report`\n\n**Expected:** GET `200`；completed、`actual_usd:null`；estimate 全額計入 `completed_estimated_cost_usd`／spent，不當作免費。不能靠 prompt `KEYALA_MOCK_NOUSAGE` 在真 provider 製造。`proxy.rs:569–575`；`coupons.rs:433–440,1447–1456`\n\n**Channel:** Postman / Console · **Priority:** P1 · **coupon.rs:** yes，mock：`coupon.rs:1207–1227`",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{grant1}}"
+              }
+            ],
+            "url": "{{baseUrl}}/v1/requests/{{rid}}"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 200', () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "CPN-CALL-25 Uncertain 保留 hold、不重試",
+          "description": "**Preconditions:** 已自然出現 server→provider timeout／回應讀取中斷；不是只切斷手機或瀏覽器網路\n\n**Steps:** G1：`GET /v1/requests/{{rid}}`；原 POST 同 body/key 重送；I 查 report\n\n**Expected:** GET `200,status:\"uncertain\"`；原 POST `504 keyala_uncertain`；held 計入 uncertain、不當 spent，不再次送 provider。`proxy.rs:264,584–588,713–720`；`coupons.rs:1407–1413`\n\n**Channel:** Postman / Console / iPhone · **Priority:** P0 · **coupon.rs:** yes，fixture：`coupon.rs:1252–1360`",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{grant1}}"
+              }
+            ],
+            "url": "{{baseUrl}}/v1/requests/{{rid}}"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 200', () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "CPN-CALL-26 APNs／背景／離線恢復",
+          "description": "**Preconditions:** 真 iPhone；push 設定有效；sample off\n\n**Steps:** G1 `POST /v1/anthropic/messages` body A、wait=0；手機鎖屏／背景／短暫離線，再回 app\n\n**Expected:** Pending 可重新取得；通知導向正確 request 與帳號；通知本身不批准。前景／手動刷新仍可處理，不因無 push 遺失 request。`proxy.rs:225–227`；`Views.swift:233–288`\n\n**Channel:** iPhone / Test page · **Priority:** P1 · **coupon.rs:** no",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{grant1}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "X-Keyala-Wait",
+                "value": "0"
+              },
+              {
+                "key": "Idempotency-Key",
+                "value": "{{$guid}}"
+              }
+            ],
+            "url": "{{baseUrl}}/v1/anthropic/messages",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"model\": \"claude-haiku-5-5\",\n  \"messages\": [\n    {\n      \"role\": \"user\",\n      \"content\": \"Reply with OK.\"\n    }\n  ],\n  \"max_tokens\": 16\n}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 225', () => pm.response.to.have.status(225));"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Idempotency、並行與競態",
+      "item": [
+        {
+          "name": "CPN-RACE-01 同 key、同原始 body 重送",
+          "description": "**Preconditions:** G1；active Coupon\n\n**Steps:** 同時兩次 `POST /v1/anthropic/messages`，body A **相同 bytes**，`Idempotency-Key:cpn-same-1`、wait=0；批准一次\n\n**Expected:** Pending 時皆 `202`、相同 request ID；完成重送 `200` stored response；只一筆 hold／spend／provider execution。`proxy.rs:147–180`；`coupons.rs:404–416,480–485`\n\n**Channel:** Postman / Test page · **Priority:** P0 · **coupon.rs:** yes：`coupon.rs:1156–1203`",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{grant1}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "X-Keyala-Wait",
+                "value": "0"
+              },
+              {
+                "key": "Idempotency-Key",
+                "value": "{{$guid}}"
+              }
+            ],
+            "url": "{{baseUrl}}/v1/anthropic/messages",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"model\": \"claude-haiku-5-5\",\n  \"messages\": [\n    {\n      \"role\": \"user\",\n      \"content\": \"Reply with OK.\"\n    }\n  ],\n  \"max_tokens\": 16\n}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 202', () => pm.response.to.have.status(202));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "CPN-RACE-02 同 key 不同 body",
+          "description": "**Preconditions:** 已送 `cpn-same-1`\n\n**Steps:** `POST /v1/anthropic/messages`，同 key，改 content；另測只變 JSON whitespace／欄位順序\n\n**Expected:** `409 idempotency_conflict`；hash 使用 raw body，因此 JSON 語意相同但 bytes 不同也可能 conflict。`proxy.rs:147,172–178`\n\n**Channel:** Postman · **Priority:** P0 · **coupon.rs:** yes，內容不同：`coupon.rs:1162–1163`",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{grant1}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "X-Keyala-Wait",
+                "value": "0"
+              },
+              {
+                "key": "Idempotency-Key",
+                "value": "{{$guid}}"
+              }
+            ],
+            "url": "{{baseUrl}}/v1/anthropic/messages",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"model\": \"claude-haiku-5-5\",\n  \"messages\": [\n    {\n      \"role\": \"user\",\n      \"content\": \"Reply with OK.\"\n    }\n  ],\n  \"max_tokens\": 16\n}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 409', () => pm.response.to.have.status(409));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "CPN-RACE-03 無 key／不同 key 是新 call",
+          "description": "**Preconditions:** G1\n\n**Steps:** 相同 A 兩次 `POST /v1/anthropic/messages`，不帶 idempotency key；再各用不同 key\n\n**Expected:** 各 `202`、不同 IDs、各自需要批准且可各自花錢。頁面 double-click 應觀察有無重複建立。`proxy.rs:160–169,207–211`\n\n**Channel:** Test page / Postman · **Priority:** P0 · **coupon.rs:** no",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{grant1}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "X-Keyala-Wait",
+                "value": "0"
+              },
+              {
+                "key": "Idempotency-Key",
+                "value": "{{$guid}}"
+              }
+            ],
+            "url": "{{baseUrl}}/v1/anthropic/messages",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"model\": \"claude-haiku-5-5\",\n  \"messages\": [\n    {\n      \"role\": \"user\",\n      \"content\": \"Reply with OK.\"\n    }\n  ],\n  \"max_tokens\": 16\n}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 202', () => pm.response.to.have.status(202));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "CPN-RACE-04 Idempotency header 邊界",
+          "description": "**Preconditions:** G1\n\n**Steps:** `POST /v1/anthropic/messages` body A，key 為超過128字元／含空白等非 visible ASCII 值\n\n**Expected:** Server 可接收到 header 時：`400 invalid_request`，不建 request。換行等可能先被 HTTP client 拒絕，需分清。`proxy.rs:135–144`\n\n**Channel:** Postman · **Priority:** P2 · **coupon.rs:** no",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{grant1}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "X-Keyala-Wait",
+                "value": "0"
+              },
+              {
+                "key": "Idempotency-Key",
+                "value": "{{$guid}}"
+              }
+            ],
+            "url": "{{baseUrl}}/v1/anthropic/messages",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"model\": \"claude-haiku-5-5\",\n  \"messages\": [\n    {\n      \"role\": \"user\",\n      \"content\": \"Reply with OK.\"\n    }\n  ],\n  \"max_tokens\": 16\n}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 400', () => pm.response.to.have.status(400));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "CPN-RACE-05 同帳號並行 claim",
+          "description": "**Preconditions:** R1 兩個 phone session；尚未領\n\n**Steps:** 同時 `POST /v1/me/coupons/{{code}}/claim {}` 兩次\n\n**Expected:** 均 `200`，同一 coupon ID；claimed +1、只保留一份 per。`coupons.rs:257–278`\n\n**Channel:** Postman / iPhone · **Priority:** P0 · **coupon.rs:** yes：`coupon.rs:364–428`",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{phoneR1}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/v1/me/coupons/{{code}}/claim",
+            "body": {
+              "mode": "raw",
+              "raw": "{}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 200', () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "CPN-RACE-06 最後名額的跨帳號競爭",
+          "description": "**Preconditions:** 一個 slot；R1/R2 未領\n\n**Steps:** R1、R2 同時 `POST /v1/me/coupons/{{code}}/claim {}`\n\n**Expected:** 一個 `200`、另一個 `409 coupon_claim_limit`；不超額保留。被 rate limit 擋住的 run 不算完成此競態驗證。`coupons.rs:257–294`\n\n**Channel:** Postman / iPhone · **Priority:** P0 · **coupon.rs:** yes：`coupon.rs:364–428`",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{phoneR1}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/v1/me/coupons/{{code}}/claim",
+            "body": {
+              "mode": "raw",
+              "raw": "{}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 200', () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "CPN-RACE-07 直接 claim 與 connect approve 搶同一券",
+          "description": "**Preconditions:** R1；connect 已建、R1 尚未領\n\n**Steps:** 同時 R1 `POST /v1/me/coupons/{{code}}/claim {}` 與 `POST /v1/me/connect/{{cc}}/approve {\"policy\":{\"mode\":\"ask\"}}`\n\n**Expected:** 正常都 `200`；grant 指向唯一 Coupon，batch 只扣一份 per。`coupons.rs:257–278`；`routes.rs:903–915`\n\n**Channel:** Postman / iPhone · **Priority:** P0 · **coupon.rs:** no",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{phoneR1}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/v1/me/coupons/{{code}}/claim",
+            "body": {
+              "mode": "raw",
+              "raw": "{}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 200', () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "CPN-RACE-08 同 request 雙批准／Allow vs Deny",
+          "description": "**Preconditions:** R1 可從兩個 session 操作同 pending request\n\n**Steps:** 同時 `POST /v1/me/requests/{{rid}}/approve {}` 兩次；另以新 request 同時 approve／`POST …/{{rid}}/deny`\n\n**Expected:** 一個決策 `200`，另一個 `409 not_pending`；最多一次 send／hold；不可同時出現成功與退款重複計帳。`proxy.rs:315–334,384–400`\n\n**Channel:** Postman / iPhone · **Priority:** P0 · **coupon.rs:** yes，重複批准；未測全部競態：`coupon.rs:989–1001,1175–1178`",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{phoneR1}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/v1/me/requests/{{rid}}/approve",
+            "body": {
+              "mode": "raw",
+              "raw": "{}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 200', () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "CPN-RACE-09 Claim 與 batch revoke",
+          "description": "**Preconditions:** R2 未領\n\n**Steps:** 同時 R2 `POST /v1/me/coupons/{{code}}/claim {}`、I `DELETE /v1/me/apps/{{appA}}/coupons/{{batch}}`\n\n**Expected:** Revoke `200`；claim 依先後 `200` 後成 revoked，或 `410 coupon_revoked`；最終無可用券、unused 只回一次。`coupons.rs:257–294,690–712`\n\n**Channel:** Postman / Console · **Priority:** P0 · **coupon.rs:** no",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{phoneR2}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/v1/me/coupons/{{code}}/claim",
+            "body": {
+              "mode": "raw",
+              "raw": "{}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 200', () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "CPN-RACE-10 批准、送出、revoke 競爭",
+          "description": "**Preconditions:** Pending call；真 provider 可短暫觀察 sending\n\n**Steps:** 同時 R1 `POST /v1/me/requests/{{rid}}/approve {}`、I `DELETE /v1/me/apps/{{appA}}/coupons/{{batch}}`；查 detail/report\n\n**Expected:** Revoke 先完成：approve 可能 `409 not_pending`；approve 先但尚未 send：denied／hold 釋放；已 sending：允許完成並結算。不能要求 revoke 取消已送 provider 的 call。`proxy.rs:315–334,490–510`；`coupons.rs:687–712`\n\n**Channel:** Postman / iPhone / Console · **Priority:** P0 · **coupon.rs:** yes，受控 unsent 路徑：`coupon.rs:1104–1152`",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{phoneR1}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/v1/me/requests/{{rid}}/approve",
+            "body": {
+              "mode": "raw",
+              "raw": "{}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 409', () => pm.response.to.have.status(409));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "CPN-RACE-11 並行 report snapshot",
+          "description": "**Preconditions:** 多人 claim／call／settle 同時進行\n\n**Steps:** I 持續 `GET /v1/me/apps/{{appA}}/coupons/{{batch}}/report`；其他人操作\n\n**Expected:** 每個 `200` response 自身滿足帳務 invariant；不要比較不同時刻 list 與 report 而誤報。同 snapshot held=uncertain＋in-flight。`coupons.rs:1357–1427,1453–1456`\n\n**Channel:** Postman / Console · **Priority:** P0 · **coupon.rs:** yes，snapshot／分類：`coupon.rs:2188–2284`",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{issuerSession}}"
+              }
+            ],
+            "url": "{{baseUrl}}/v1/me/apps/{{appA}}/coupons/{{batchId}}/report"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 200', () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Revoke、expiry、stop 與權限生命週期",
+      "item": [
+        {
+          "name": "CPN-LIFE-01 Revoke batch／重複 revoke",
+          "description": "**Preconditions:** 已領但未使用或部分使用\n\n**Steps:** I：`DELETE /v1/me/apps/{{appA}}/coupons/{{batch}}`，無 body，重複一次；GET list/report\n\n**Expected:** 兩次 `200`；revoked_at 保留、unused 回 available 一次；spent 不倒退；Console 隱藏該 batch 的 claim QR／link 控制。`coupons.rs:690–712,1340–1354`；`console.js:406–424`\n\n**Channel:** Console / Postman · **Priority:** P0 · **coupon.rs:** yes：`coupon.rs:612–647`",
+          "request": {
+            "method": "DELETE",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{issuerSession}}"
+              }
+            ],
+            "url": "{{baseUrl}}/v1/me/apps/{{appA}}/coupons/{{batchId}}"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 200', () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "CPN-LIFE-02 Revoke 後新 call 的錯誤",
+          "description": "**Preconditions:** App／grant 尚存在，僅 batch revoked\n\n**Steps:** G1：`POST /v1/anthropic/messages` body A\n\n**Expected:** `410 coupon_revoked`，不是 `401`；iPhone 保持登入、顯示 revoked。若是 app/grant 也被撤銷則另走 unauthorized。`coupons.rs:362–369`；`Networking.swift:27–35`\n\n**Channel:** Postman / iPhone · **Priority:** P0 · **coupon.rs:** no，revoke 狀態核心有測",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{grant1}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "X-Keyala-Wait",
+                "value": "0"
+              },
+              {
+                "key": "Idempotency-Key",
+                "value": "{{$guid}}"
+              }
+            ],
+            "url": "{{baseUrl}}/v1/anthropic/messages",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"model\": \"claude-haiku-5-5\",\n  \"messages\": [\n    {\n      \"role\": \"user\",\n      \"content\": \"Reply with OK.\"\n    }\n  ],\n  \"max_tokens\": 16\n}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 410', () => pm.response.to.have.status(410));",
+                  "pm.test('error.type coupon_revoked', () => pm.expect(pm.response.json().error.type).to.eql('coupon_revoked'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "CPN-LIFE-03 Revoke 取消既有 pending",
+          "description": "**Preconditions:** 至少一個 pending；原 POST 帶 idempotency key\n\n**Steps:** I DELETE batch；R1 `GET /v1/me/requests/{{rid}}`；原 POST 同 body/key 重讀；再 R1 approve\n\n**Expected:** DELETE `200`；detail `200,status:\"denied\"`；原 POST `403 keyala_denied`；再批准 `409 not_pending`。不是既有 call 一律回 coupon_revoked。`coupons.rs:699–703`；`proxy.rs:262,319–328`\n\n**Channel:** Console / iPhone / Postman · **Priority:** P0 · **coupon.rs:** yes：`coupon.rs:1069–1099,1553–1578`",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{phoneR1}}"
+              }
+            ],
+            "url": "{{baseUrl}}/v1/me/requests/{{rid}}"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 200', () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "CPN-LIFE-04 Coupon 自然 expiry 與 sweep",
+          "description": "**Preconditions:** `validity_days:1`；已領；等待超過 expires_at\n\n**Steps:** G1 新 `POST /v1/anthropic/messages` body A；等待 ≥一個 sweep 間隔；I 查 report；重複刷新\n\n**Expected:** 新 call `410 coupon_expired`；waiting calls 被改 denied；unused 回 available 一次；最多約30秒掃描週期，時間欄位先可顯示 expired。`coupons.rs:368–369,779–805`；`proxy.rs:426–428`\n\n**Channel:** iPhone / Postman / Console · **Priority:** P0 · **coupon.rs:** yes，修改時鐘 fixture：`coupon.rs:1007–1065`",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{grant1}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "X-Keyala-Wait",
+                "value": "0"
+              },
+              {
+                "key": "Idempotency-Key",
+                "value": "{{$guid}}"
+              }
+            ],
+            "url": "{{baseUrl}}/v1/anthropic/messages",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"model\": \"claude-haiku-5-5\",\n  \"messages\": [\n    {\n      \"role\": \"user\",\n      \"content\": \"Reply with OK.\"\n    }\n  ],\n  \"max_tokens\": 16\n}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 410', () => pm.response.to.have.status(410));",
+                  "pm.test('error.type coupon_expired', () => pm.expect(pm.response.json().error.type).to.eql('coupon_expired'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "CPN-LIFE-05 期限剛過但尚未 sweep 的批准",
+          "description": "**Preconditions:** Coupon expires_at 剛過；request 尚 pending\n\n**Steps:** R1：`POST /v1/me/requests/{{rid}}/approve {}`；`GET /v1/me/requests/{{rid}}`\n\n**Expected:** 若尚 pending：`410 coupon_expired`，仍 pending、無 hold；若 sweep 已先改 denied：`409 not_pending`。需記錄實際排序。`coupons.rs:418–429`；`proxy.rs:317–334`\n\n**Channel:** Postman / iPhone · **Priority:** P0 · **coupon.rs:** yes：`coupon.rs:1069–1087`",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{phoneR1}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/v1/me/requests/{{rid}}/approve",
+            "body": {
+              "mode": "raw",
+              "raw": "{}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 410', () => pm.response.to.have.status(410));",
+                  "pm.test('error.type coupon_expired', () => pm.expect(pm.response.json().error.type).to.eql('coupon_expired'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "CPN-LIFE-06 Claim deadline 不終止已領券",
+          "description": "**Preconditions:** Deadline 已過，但 R1 Coupon 尚 active\n\n**Steps:** G1：`POST /v1/anthropic/messages` body A；R1 批准；I 看 Console batch\n\n**Expected:** Call `202`→完成；Console batch 可顯示 closed，但 recipient 券仍可用至自己的 expires_at。`coupons.rs:342–384`；`console.js:533–538`\n\n**Channel:** Test page / iPhone / Console · **Priority:** P0 · **coupon.rs:** no",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{grant1}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "X-Keyala-Wait",
+                "value": "0"
+              },
+              {
+                "key": "Idempotency-Key",
+                "value": "{{$guid}}"
+              }
+            ],
+            "url": "{{baseUrl}}/v1/anthropic/messages",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"model\": \"claude-haiku-5-5\",\n  \"messages\": [\n    {\n      \"role\": \"user\",\n      \"content\": \"Reply with OK.\"\n    }\n  ],\n  \"max_tokens\": 16\n}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 202', () => pm.response.to.have.status(202));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "CPN-LIFE-07 Expiry 回收後可供新帳號領",
+          "description": "**Preconditions:** Deadline 尚未過；R1 券自然過期，未花完\n\n**Steps:** Sweep 後 R2 `POST /v1/me/coupons/{{code}}/claim {}`；R1 再領；I 查 list\n\n**Expected:** 有足夠 available 時 R2 `200` 新券；R1 `200` 原 expired 券；歷史 claimed 可超過最初 `floor(total/per)`，不是 lifetime 固定發券數。`coupons.rs:105,257–304,673–681`\n\n**Channel:** Postman / iPhone / Console · **Priority:** P1 · **coupon.rs:** no，退款／不補發各有對應",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{phoneR2}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/v1/me/coupons/{{code}}/claim",
+            "body": {
+              "mode": "raw",
+              "raw": "{}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 200', () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "CPN-LIFE-08 真 overshoot → stopped",
+          "description": "**Preconditions:** 已自然發生 actual > held；否則 Blocked。無公開注入 API\n\n**Steps:** I：`GET /v1/me/apps/{{appA}}/coupons/{{batch}}/report`；R2 新 claim；G1 新 call A\n\n**Expected:** Report `200`、overshoot>0、stopped_at 有值；原成功 call 仍成功；新 claim/call `402 coupon_exhausted`；spent 如實記錄，available 可能為負。`coupons.rs:543–575,284–289,371–372`\n\n**Channel:** Console / Postman · **Priority:** P0 · **coupon.rs:** yes，內部 fixture：`coupon.rs:1362–1450`",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{issuerSession}}"
+              }
+            ],
+            "url": "{{baseUrl}}/v1/me/apps/{{appA}}/coupons/{{batchId}}/report"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 200', () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "CPN-LIFE-09 Stopped 的 pending 與 unused [manual]",
+          "description": "**Preconditions:** 已 stopped；有 waiting calls 和券內 remaining\n\n**Steps:** 等 sweep；R1 GET request；I GET report；再 revoke batch\n\n**Expected:** Sweep 後 waiting calls denied；**目前 stopped 本身不立即把所有券 remaining 回 available**，expiry／revoke 才 close；revoke `200` 後回收。`coupons.rs:783–799,690–712`\n\n**Channel:** Console / Postman / iPhone · **Priority:** P1 · **coupon.rs:** no",
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/v1/status",
+            "description": "Manual case (Console / iPhone / browser). This request only checks the server is up; follow the steps in the description."
+          }
+        },
+        {
+          "name": "CPN-LIFE-10 已 sending 在 revoke／expiry 後晚結算 [manual]",
+          "description": "**Preconditions:** 真 provider 慢 call；已確認 sending\n\n**Steps:** I DELETE batch 或等待 expiry；G1 GET poll；I GET report\n\n**Expected:** In-flight hold 不先退／不重送；結果完成後 settle，closed coupon 的 estimate 剩餘回 batch available，不重新開券。`coupons.rs:518–541,687–688`\n\n**Channel:** Console / Postman · **Priority:** P0 · **coupon.rs:** yes，late settlement fixture：`coupon.rs:1252–1450`",
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/v1/status",
+            "description": "Manual case (Console / iPhone / browser). This request only checks the server is up; follow the steps in the description."
+          }
+        },
+        {
+          "name": "CPN-LIFE-11 Uncertain 後續 reconciliation 只改帳 [manual]",
+          "description": "**Preconditions:** 已存在 uncertain，且操作方另有合法內部 reconciliation 結果；本清單不新增 endpoint\n\n**Steps:** G1 GET `/v1/requests/{{rid}}`；I GET report，前後比對\n\n**Expected:** GET `200` 仍 uncertain；原 POST 仍 `504 keyala_uncertain`；帳務可從 held 移到 spent／refund，report 記 accounted。**沒有可供 Postman 呼叫的 reconciliation URL。** `coupons.rs:589–594,1423–1426`\n\n**Channel:** Postman / Console · **Priority:** P1 · **coupon.rs:** yes：`coupon.rs:1252–1360,2188–2284`",
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/v1/status",
+            "description": "Manual case (Console / iPhone / browser). This request only checks the server is up; follow the steps in the description."
+          }
+        },
+        {
+          "name": "CPN-LIFE-12 只 revoke grant，不撤 Coupon",
+          "description": "**Preconditions:** R1 active Coupon 與 grant\n\n**Steps:** R1：`DELETE /v1/me/grants/{{gid}}`；G1 call A；再做一次 sponsored connect\n\n**Expected:** Grant DELETE `204`；舊 G1 call `401 unauthorized`；Coupon 保留，新 connect `200` 使用原券／剩餘額，不重新領。`routes.rs:1148–1174,903–915`；`Views.swift:730`\n\n**Channel:** iPhone / Postman · **Priority:** P1 · **coupon.rs:** no",
+          "request": {
+            "method": "DELETE",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{phoneR1}}"
+              }
+            ],
+            "url": "{{baseUrl}}/v1/me/grants/{{gid}}"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 204', () => pm.response.to.have.status(204));"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Console 數字、報表與資料呈現",
+      "item": [
+        {
+          "name": "CPN-FIG-01 Available／spent／claimed 定義",
+          "description": "**Preconditions:** 新 B；R1 領一張但尚未 call\n\n**Steps:** I：`GET /v1/me/apps/{{appA}}/coupons`；`GET /v1/me/apps/{{appA}}/coupons/{{batch}}/report`\n\n**Expected:** `200`；B 原10美元：available=9、claimed=1、spent=0、unspent_in_coupons=1；領券不等於花費。`coupons.rs:105,126–133,1451–1456`\n\n**Channel:** Console / Postman · **Priority:** P0 · **coupon.rs:** yes：`coupon.rs:298–360,1604–1626`",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{issuerSession}}"
+              }
+            ],
+            "url": "{{baseUrl}}/v1/me/apps/{{appA}}/coupons"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 200', () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "CPN-FIG-02 四部分總和與細分",
+          "description": "**Preconditions:** 經過 claim、pending、approve、complete、revoke\n\n**Steps:** 每步 I：`GET /v1/me/apps/{{appA}}/coupons/{{batch}}/report`；對照 Console 圖\n\n**Expected:** 每次 `200`；`total=available+unspent_in_coupons+held+spent`；held=uncertain＋in-flight；spent=actual＋completed_estimated。用 micro-USD 精度核對，不累加四捨五入後的2位小數。`coupons.rs:4–9,1453–1456`；`console.js:541–552`\n\n**Channel:** Console / Postman · **Priority:** P0 · **coupon.rs:** yes：`coupon.rs:260–275,2188–2284`",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{issuerSession}}"
+              }
+            ],
+            "url": "{{baseUrl}}/v1/me/apps/{{appA}}/coupons/{{batchId}}/report"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 200', () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "CPN-FIG-03 Per-model 成功與首成功人數",
+          "description": "**Preconditions:** R1 各做 Sonnet／Haiku，多次成功；R2 只 denied／failed\n\n**Steps:** I `GET /v1/me/apps/{{appA}}/coupons/{{batch}}/report`\n\n**Expected:** `200`；models 顯示已結算 call 的 request count／cost；同券重複成功 first_successful_users 只加1；拒絕／失敗不增加。models[].requests 不是所有 pending／failed 次數。`coupons.rs:487–499,1414–1418,1451–1458`\n\n**Channel:** Console / Postman · **Priority:** P1 · **coupon.rs:** yes，聚合及 first-success 邏輯有測",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{issuerSession}}"
+              }
+            ],
+            "url": "{{baseUrl}}/v1/me/apps/{{appA}}/coupons/{{batchId}}/report"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 200', () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "CPN-FIG-04 Uncertain 與 estimated 不混算",
+          "description": "**Preconditions:** 有 uncertain 與 missing-usage 完成資料；否則 Blocked\n\n**Steps:** I `GET /v1/me/apps/{{appA}}/coupons/{{batch}}/report`；查看 Console tooltip／legend\n\n**Expected:** `200`；unknown amount 留 held；estimate charged 與 usage-priced cost 分開；不能把 held 稱為 spent／實際帳單。`coupons.rs:1407–1413,1447–1458`；`console.js:543–562`\n\n**Channel:** Console / Postman · **Priority:** P0 · **coupon.rs:** yes，JSON；UI no：`coupon.rs:2188–2284`",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{issuerSession}}"
+              }
+            ],
+            "url": "{{baseUrl}}/v1/me/apps/{{appA}}/coupons/{{batchId}}/report"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 200', () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "CPN-FIG-05 報表只有 aggregates [manual]",
+          "description": "**Preconditions:** R1 prompt 放唯一無敏感 marker；做一次真 call\n\n**Steps:** I GET list/report；搜尋 marker、response、recipient ID／email、完整 key\n\n**Expected:** `200`，只能 aggregate 與 app/batch metadata；無 prompt／response／recipient identity／完整 key。`coupons.rs:1357–1361,1449–1458`\n\n**Channel:** Console / Postman · **Priority:** P0 · **coupon.rs:** yes：`coupon.rs:1604–1648`",
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/v1/status",
+            "description": "Manual case (Console / iPhone / browser). This request only checks the server is up; follow the steps in the description."
+          }
+        },
+        {
+          "name": "CPN-FIG-06 Batch 切換與慢回應",
+          "description": "**Preconditions:** 同 app 多個 batch；瀏覽器降速\n\n**Steps:** Console 快速 A批→B批→關閉→重開；觀察 `GET /v1/me/apps/{{appA}}/coupons/{{batch}}/report`\n\n**Expected:** 舊批次 response 不覆蓋目前批次；金額／QR／models／狀態對應相同 ID；手動重開可取得新數字。`console.js:378–403`\n\n**Channel:** Console · **Priority:** P1 · **coupon.rs:** no",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{issuerSession}}"
+              }
+            ],
+            "url": "{{baseUrl}}/v1/me/apps/{{appA}}/coupons/{{batchId}}/report"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 378', () => pm.response.to.have.status(378));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "CPN-FIG-07 Expiry 回收後 claimed 顯示",
+          "description": "**Preconditions:** LIFE-07 已讓歷史 claims 超過初始 slots\n\n**Steps:** I `GET /v1/me/apps/{{appA}}/coupons`；Console 看「claimed of slots」\n\n**Expected:** API `200`，claimed 是歷史 ledger count；Console 目前用 total/per 作分母，可能出現如「3 of 2」，需記錄是否誤導，不能當 API 超發證據。`coupons.rs:105`；`console.js:398,531–532`\n\n**Channel:** Console / Postman · **Priority:** P1 · **coupon.rs:** no",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{issuerSession}}"
+              }
+            ],
+            "url": "{{baseUrl}}/v1/me/apps/{{appA}}/coupons"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 200', () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "CPN-FIG-08 Copy／下載 QR 保留精確碼",
+          "description": "**Preconditions:** Active batch；剪貼簿權限可允許／拒絕\n\n**Steps:** Console Copy link、download QR；`GET /coupon/{{code}}/qr.svg`；iPhone 掃下載檔\n\n**Expected:** QR `200`；解碼為 staging HTTPS URL，code 不變；copy 成功有回饋，拒絕剪貼簿權限有錯誤提示。`console.js:406–419`；`coupons.rs:1481–1486`\n\n**Channel:** Console / iPhone · **Priority:** P1 · **coupon.rs:** no，SVG HTTP 有測：`coupon.rs:2544–2566`",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/coupon/{{code}}/qr.svg"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 200', () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Email：capacity／exhausted／stopped 與真實寄送",
+      "item": [
+        {
+          "name": "CPN-MAIL-01 寄信啟用條件",
+          "description": "**Preconditions:** I 已用 verified Apple／Google identity 重新登入；有可收信信箱\n\n**Steps:** `GET /v1/status`；I `GET /v1/me/apps/{{appA}}/coupons`\n\n**Expected:** `200`；真寄送需 `coupon_email:\"resend\"` 且 batch `email_enabled:true`。`email_enabled:true`＋mock 只表示 mock 能寄，不能當 inbox proof。`coupons.rs:894–954`；`ops.rs:40–41`\n\n**Channel:** Console / Postman · **Priority:** P0 · **coupon.rs:** no，模式／recipient logic 有 mock 測試",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/v1/status"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 200', () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "CPN-MAIL-02 真 capacity 郵件",
+          "description": "**Preconditions:** Resend 有效、issuer verified；小 batch `per:0.1,total:0.25`\n\n**Steps:** I `POST /v1/me/apps/{{appA}}/coupons`，B 改上述金額；兩個帳號各 `POST /v1/me/coupons/{{code}}/claim {}`；人工查看 issuer inbox\n\n**Expected:** Claims `200`；收到 capacity，內容是新領券預算不足、已領券仍有效；不應收到「fully spent」。含正確 app/code，不含 user/prompt/key。`coupons.rs:827–856,1112–1123`\n\n**Channel:** iPhone / Console / Postman；人工收件匣 · **Priority:** P0 · **coupon.rs:** no，mock transition 已測：`coupon.rs:1653–1775,1882–1923`",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{issuerSession}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/v1/me/apps/{{appA}}/coupons",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"vendor\": \"anthropic\",\n  \"models\": [\n    \"claude-sonnet-5-5\",\n    \"claude-haiku-5-5\"\n  ],\n  \"api_key\": \"{{batchApiKey}}\",\n  \"per_coupon_usd\": 1,\n  \"total_usd\": 10,\n  \"validity_days\": 7,\n  \"claim_deadline\": \"{{deadline}}\"\n}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 200', () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "CPN-MAIL-03 Held 不觸發 exhausted [manual]",
+          "description": "**Preconditions:** 已領完名額；有 sending／uncertain held，但 spent < total\n\n**Steps:** 正常 call／批准；I GET report；人工查看 inbox\n\n**Expected:** Report `200`；不得因 available=0／remaining=0／held>0 就收到 exhausted；capacity 可已發。`coupons.rs:827–846,859–869`\n\n**Channel:** Console / Postman；人工收件匣 · **Priority:** P0 · **coupon.rs:** yes，mock：`coupon.rs:1882–1923`",
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/v1/status",
+            "description": "Manual case (Console / iPhone / browser). This request only checks the server is up; follow the steps in the description."
+          }
+        },
+        {
+          "name": "CPN-MAIL-04 真 exhausted 郵件",
+          "description": "**Preconditions:** 已自然到達 spent ≥ total 且非 stopped；否則 Blocked\n\n**Steps:** I `GET /v1/me/apps/{{appA}}/coupons/{{batch}}/report`；人工查信\n\n**Expected:** `200`，settled/estimate-charged spend 真達 total；收到一次 budget fully spent。**僅「剩餘不夠下一次 estimate」不足以觸發。** `coupons.rs:845–869,1120–1121`\n\n**Channel:** Console / Postman；人工收件匣 · **Priority:** P0 · **coupon.rs:** no，mock精確邊界：`coupon.rs:1925–1978`",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{issuerSession}}"
+              }
+            ],
+            "url": "{{baseUrl}}/v1/me/apps/{{appA}}/coupons/{{batchId}}/report"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 200', () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "CPN-MAIL-05 真 stopped 郵件不矛盾 [manual]",
+          "description": "**Preconditions:** LIFE-08 真 overshoot；Resend 有效\n\n**Steps:** I GET report；查 issuer inbox\n\n**Expected:** Report `200`、stopped_at／overshoot；信說 unexpectedly stopped，不聲稱未花完或 fully spent；同 stopped 事件不另發 exhausted，capacity 可能並存。`coupons.rs:574–575,867–869,1118–1121`\n\n**Channel:** Console / Postman；人工收件匣 · **Priority:** P0 · **coupon.rs:** no，mock文字／去重已測：`coupon.rs:2611–2658`",
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/v1/status",
+            "description": "Manual case (Console / iPhone / browser). This request only checks the server is up; follow the steps in the description."
+          }
+        },
+        {
+          "name": "CPN-MAIL-06 郵件關閉／無 verified address",
+          "description": "**Preconditions:** `off`，或 issuer 不具有效 notify_email\n\n**Steps:** 正常建 batch、claim 使 capacity 下降；`GET /v1/status`、I GET list\n\n**Expected:** API 正常 `200`；`email_enabled:false`、沒有外寄；不能用 QA synthetic email 當真收件人。不要為測試更動他人 identity。`coupons.rs:917–954,1050–1058`\n\n**Channel:** Console / Postman；人工收件匣 · **Priority:** P1 · **coupon.rs:** yes，mock recipient／disabled：`coupon.rs:1776–1852,2039–2112`",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/v1/status"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 200', () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "CPN-MAIL-07 一個 episode 不重複；恢復後新 episode",
+          "description": "**Preconditions:** 真 mail；capacity 先低於 per，之後 expiry 回收恢復，再被新 claims 降低\n\n**Steps:** Recipient `POST /v1/me/coupons/{{code}}/claim {}`；期間多次 I GET report／reload；回收後新 recipient claim\n\n**Expected:** 同低容量期間只一封；恢復後再次跌破才新 capacity 信。刷新頁面不重寄。`coupons.rs:827–883`\n\n**Channel:** Console / iPhone / Postman；人工收件匣 · **Priority:** P1 · **coupon.rs:** yes，mock episodes：`coupon.rs:1653–1775`",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{phoneR1}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/v1/me/coupons/{{code}}/claim",
+            "body": {
+              "mode": "raw",
+              "raw": "{}"
+            }
+          }
+        },
+        {
+          "name": "CPN-MAIL-08 真 provider retry／重啟去重 [manual]",
+          "description": "**Preconditions:** 已存在暫時 mail failure；需既有合法故障時窗，否則 Blocked\n\n**Steps:** 持續檢查正常 API：I GET report；人工查 inbox；若另有已排程重啟則比對前後\n\n**Expected:** API 不被寄信卡住；429／409／5xx／network 依1m、5m、30m、2h退避，最多5次、首嘗試23h內；不應收到重複信。黑箱 inbox 無法證明內部 Idempotency-Key，只能驗結果。`coupons.rs:24–28,809–815,1005–1014,1102–1109`\n\n**Channel:** Console / Postman；人工收件匣 · **Priority:** P1 · **coupon.rs:** no，mock retry/restart 已測：`coupon.rs:1653–1775,1980–2037`",
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/v1/status",
+            "description": "Manual case (Console / iPhone / browser). This request only checks the server is up; follow the steps in the description."
+          }
+        },
+        {
+          "name": "CPN-MAIL-09 Pending mail 遇 revoke／issuer deletion",
+          "description": "**Preconditions:** 已有尚未送出的 mail；否則 Blocked\n\n**Steps:** I DELETE batch，或 issuer `POST /v1/me/delete` body D；人工觀察收信\n\n**Expected:** 刪除／revoke 前已送達的信不能收回；尚未送出的 mail 應跳過，不在後續 retry 外寄。儲存位址／文字抹除無法單憑 UI 證明。`coupons.rs:769–770,1053–1058`\n\n**Channel:** Console / iPhone / Postman；人工收件匣 · **Priority:** P0 · **coupon.rs:** yes，mock與DB：`coupon.rs:2114–2186`",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{phoneR1}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/v1/me/delete",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"confirm\": \"DELETE\",\n  \"id_token\": \"{{freshIdToken}}\"\n}"
+            }
+          }
+        },
+        {
+          "name": "CPN-MAIL-10 重試時 identity／transport 改變 [manual]",
+          "description": "**Preconditions:** 已有 pending retry；另有合法既定 identity 或 transport 變更，否則 Blocked\n\n**Steps:** 變更後以 I GET list/report 觀察；人工查新舊 inbox\n\n**Expected:** 已綁 recipient 改變／失去 verified marker，或 mock→Resend，不再寄原 message；不寄給新地址、不把 mock mail 送到真 provider。無公開 outbox 操作 API。`coupons.rs:1056–1067`\n\n**Channel:** Console / Postman；人工收件匣 · **Priority:** P1 · **coupon.rs:** yes，fixture：`coupon.rs:2699–2792`",
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/v1/status",
+            "description": "Manual case (Console / iPhone / browser). This request only checks the server is up; follow the steps in the description."
+          }
+        }
+      ]
+    },
+    {
+      "name": "Account／app deletion、secret rotation 與 staging reset",
+      "item": [
+        {
+          "name": "CPN-ADMIN-01 刪 recipient、退 unused、保留歷史聚合",
+          "description": "**Preconditions:** 可刪的 R1 測試帳號；有 Coupon 與 waiting calls；沒有 sending\n\n**Steps:** R1 `POST /v1/me/delete` body D；舊 session `GET /v1/me/coupons`；I GET report\n\n**Expected:** Delete `200,deleted:true`；舊 session `401 unauthorized`；unused 回 batch；requests/content 消失；claimed／ledger spend 歷史保留。`ops.rs:338–364,393–394`；`coupons.rs:738–760`\n\n**Channel:** iPhone / Postman / Console · **Priority:** P0 · **coupon.rs:** yes：`coupon.rs:1452–1550`",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{phoneR1}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/v1/me/delete",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"confirm\": \"DELETE\",\n  \"id_token\": \"{{freshIdToken}}\"\n}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 200', () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "CPN-ADMIN-02 Sending 時不能刪帳號",
+          "description": "**Preconditions:** R1 有真 provider sending call；fresh proof 有效\n\n**Steps:** R1 `POST /v1/me/delete` body D；稍後 `GET /v1/me/coupons`\n\n**Expected:** `409 request_in_flight`；帳號/session 尚存在，call 可完成；之後重試刪除。不要把 uncertain 當 sending。`ops.rs:328–344`\n\n**Channel:** iPhone / Postman · **Priority:** P0 · **coupon.rs:** no",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{phoneR1}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/v1/me/delete",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"confirm\": \"DELETE\",\n  \"id_token\": \"{{freshIdToken}}\"\n}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 409', () => pm.response.to.have.status(409));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "CPN-ADMIN-03 刪有 uncertain 的 recipient",
+          "description": "**Preconditions:** 既有 uncertain hold；沒有 sending\n\n**Steps:** R1 `POST /v1/me/delete` body D；I GET report\n\n**Expected:** Delete `200`；unknown money 仍在 uncertain held，不能突然轉 spent／全部退還；身份／內容不可再讀。匿名 row 與抹除細節需後端檢查，黑箱只驗外部結果。`coupons.rs:732–759,1407–1413`\n\n**Channel:** iPhone / Postman / Console · **Priority:** P0 · **coupon.rs:** yes：`coupon.rs:1452–1550`",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{phoneR1}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/v1/me/delete",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"confirm\": \"DELETE\",\n  \"id_token\": \"{{freshIdToken}}\"\n}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 200', () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "CPN-ADMIN-04 刪 issuer 撤所有 sponsored batches",
+          "description": "**Preconditions:** 可刪 issuer 帳號；R1/R2 有其 Coupon／waiting calls\n\n**Steps:** I phone session：`POST /v1/me/delete` body D；R2 claim；G1 新 call A；R1 GET pending detail\n\n**Expected:** Delete `200`；未刪 app 的 code claim／新 call `410 coupon_revoked`；waiting denied；舊 issuer session `401`。Apps 可存活但 owner detached，不能等同刪 app。`coupons.rs:761–775`；`ops.rs:362–364`\n\n**Channel:** iPhone / Console / Postman · **Priority:** P0 · **coupon.rs:** yes：`coupon.rs:1553–1600,2114–2186`",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{phoneR1}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/v1/me/delete",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"confirm\": \"DELETE\",\n  \"id_token\": \"{{freshIdToken}}\"\n}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 200', () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "CPN-ADMIN-05 刪除 fresh proof／確認字串失敗",
+          "description": "**Preconditions:** 測試帳號仍需保留；有 active Coupon\n\n**Steps:** R1 `POST /v1/me/delete {\"confirm\":\"wrong\",…}`；再 `confirm:\"DELETE\"` 配缺少／不同帳號／太舊 id_token\n\n**Expected:** 錯 confirm `400 confirmation_required`；錯 proof `401 reauth_failed`；Coupon／帳號不刪除。Fresh federated token需同 sub、iat符合時限。`ops.rs:262–290,319–327`\n\n**Channel:** Postman / iPhone · **Priority:** P0 · **coupon.rs:** no",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{phoneR1}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/v1/me/delete",
+            "body": {
+              "mode": "raw",
+              "raw": "{\"confirm\":\"wrong\",…}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 400', () => pm.response.to.have.status(400));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "CPN-ADMIN-06 刪 app 的不同後果",
+          "description": "**Preconditions:** 可刪 A；保留 B 作控制\n\n**Steps:** I `DELETE /v1/me/apps/{{appA}}`；R1 GET preview／claim；G1 call A；S_A create connect；I GET batch list\n\n**Expected:** Delete `200`；Coupon preview/claim `404 coupon_not_found`；舊 grant/app secret `401 unauthorized`；issuer list `404 not_found`；B 不受影響。`console.rs:468–517`；`coupons.rs:144–150,1153–1162`；`lib.rs:835–879`\n\n**Channel:** Console / Postman / iPhone · **Priority:** P0 · **coupon.rs:** yes：`coupon.rs:549–586,1553–1578`",
+          "request": {
+            "method": "DELETE",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{issuerSession}}"
+              }
+            ],
+            "url": "{{baseUrl}}/v1/me/apps/{{appA}}"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 200', () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "CPN-ADMIN-07 Rotate app secret",
+          "description": "**Preconditions:** I；S_A；active Coupon／G1／既有 connect\n\n**Steps:** I `POST /v1/me/apps/{{appA}}/secret {}`；舊／新 S_A 各 `POST /v1/connect {\"vendor\":\"anthropic\",\"coupon_code\":\"{{code}}\"}`；G1 call A\n\n**Expected:** Rotate `200` 回新 secret；舊 secret `401 unauthorized`，新 secret `200`；原 Coupon／grant 仍可用，不重置 budget。app secret rotation 不等於 sponsor provider key rotation。`console.rs:521–528`；`routes.rs:977–1005`\n\n**Channel:** Console / Postman · **Priority:** P0 · **coupon.rs:** no",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{issuerSession}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/v1/me/apps/{{appA}}/secret",
+            "body": {
+              "mode": "raw",
+              "raw": "{}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 200', () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "CPN-ADMIN-08 既有 browser CS 與 grant 不因 secret rotation 失效",
+          "description": "**Preconditions:** Browser connect 已有 CS；尚未 poll token，或已有 G1\n\n**Steps:** Rotate 後 CS `GET /v1/connect/{{cc}}`；G1 call A；舊 S_A poll 對照\n\n**Expected:** CS 依自身 hash 可 `200` polling；G1 持續有效；舊 S_A `401`。若需全面撤權，rotation 本身不足。`routes.rs:249–255,977–1005`；`lib.rs:863–879`\n\n**Channel:** Postman / Test page · **Priority:** P1 · **coupon.rs:** no",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{connectSecret}}"
+              }
+            ],
+            "url": "{{baseUrl}}/v1/connect/{{cc}}"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 200', () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "CPN-ADMIN-09 Sponsor provider key 撤銷／更換邊界",
+          "description": "**Preconditions:** 已建 batch；專用 provider key 於 provider 撤銷\n\n**Steps:** 舊 G1 call A、批准；若需新 key，以 I `POST /v1/me/apps/{{appA}}/coupons` body B 建新 batch\n\n**Expected:** 舊 call failed、hold退回；不自動改用新 key或personal key；新 batch `200`、新 code。**目前沒有公開「更新既有 batch key」endpoint。** `coupons.rs:1182–1191,1201–1291`；`proxy.rs:524–588`\n\n**Channel:** Console / Postman / iPhone · **Priority:** P0 · **coupon.rs:** no",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{issuerSession}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/v1/me/apps/{{appA}}/coupons",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"vendor\": \"anthropic\",\n  \"models\": [\n    \"claude-sonnet-5-5\",\n    \"claude-haiku-5-5\"\n  ],\n  \"api_key\": \"{{batchApiKey}}\",\n  \"per_coupon_usd\": 1,\n  \"total_usd\": 10,\n  \"validity_days\": 7,\n  \"claim_deadline\": \"{{deadline}}\"\n}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 200', () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "CPN-ADMIN-10 Staging 資料重置後舊憑證／code [manual]",
+          "description": "**Preconditions:** **只觀察另行排程的既定 reset**；先記錄 IDs，不在本任務觸發\n\n**Steps:** Reset 後舊 session GET `/v1/me/coupons`；舊 G1 call A；重新登入後 GET `/v1/me/coupons/{{code}}`、GET issuer apps/list\n\n**Expected:** 若 DB 確實清空：舊 session/grant `401 unauthorized`；舊 Coupon `404 coupon_not_found`；不可把遺失資料當 revoked／已花完。設定檔 staging 無 persistent disk。`render.yaml:6,67–95`；`lib.rs:779–788,863–879`\n\n**Channel:** Console / iPhone / Postman / Test page · **Priority:** P0 · **coupon.rs:** no",
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/v1/status",
+            "description": "Manual case (Console / iPhone / browser). This request only checks the server is up; follow the steps in the description."
+          }
+        },
+        {
+          "name": "CPN-ADMIN-11 Reset 後 app secret 可重建 app，但不能復活 Coupon",
+          "description": "**Preconditions:** DB 已清空；master key 相同；持有合法 S_A\n\n**Steps:** S_A `POST /v1/connect {\"vendor\":\"anthropic\"}`；再同 request 加舊 `coupon_code`；重新登入查 app list\n\n**Expected:** 不帶 Coupon 可 `200` 從 sealed secret 重建 app；帶舊 code `404 coupon_not_found`；重建 app 可能無 owner，不能假設 Console 自動擁有。Master key不同則 secret `401`。`lib.rs:838–859`\n\n**Channel:** Postman / Console · **Priority:** P0 · **coupon.rs:** no",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{appSecretA}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/v1/connect",
+            "body": {
+              "mode": "raw",
+              "raw": "{\"vendor\":\"anthropic\"}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 200', () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "CPN-ADMIN-12 同 DB restart 與空 DB reset 不混淆 [manual]",
+          "description": "**Preconditions:** 既定 restart 保留 DB 的環境；與 ADMIN-10 分開記錄\n\n**Steps:** 重啟前後 I GET batch/report；R1 GET coupons；G1 GET existing request\n\n**Expected:** 保留 DB 時不應重新發券、重扣 hold、重寄已完成事件；sending 在 startup 轉 uncertain。空 DB reset 不具此持續性保證。`lib.rs:318–337`；`coupons.rs:809–822`\n\n**Channel:** Postman / Console / iPhone · **Priority:** P1 · **coupon.rs:** no，部分restart/mail與migration有測",
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/v1/status",
+            "description": "Manual case (Console / iPhone / browser). This request only checks the server is up; follow the steps in the description."
+          }
+        }
+      ]
+    },
+    {
+      "name": "安全、列舉與他人資料",
+      "item": [
+        {
+          "name": "CPN-SEC-01 Issuer API ownership 全面驗證",
+          "description": "**Preconditions:** R2 不擁有 A；另有 I 擁有的 B\n\n**Steps:** R2：`GET/POST /v1/me/apps/{{appA}}/coupons`，POST body B；`DELETE /v1/me/apps/{{appA}}/coupons/{{batch}}`；`GET …/{{batch}}/report`；另把 A batch ID 塞到 B path\n\n**Expected:** 均 `404 not_found`，不是 Coupon recipient 的 `coupon_not_found`；不變更他人 batch。`coupons.rs:1153–1162,1330–1337,1367–1385`\n\n**Channel:** Postman · **Priority:** P0 · **coupon.rs:** yes：`coupon.rs:355–359,1640–1648`",
+          "request": {
+            "method": "DELETE",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{issuerSession}}"
+              }
+            ],
+            "url": "{{baseUrl}}/v1/me/apps/{{appA}}/coupons/{{batchId}}"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 404', () => pm.response.to.have.status(404));",
+                  "pm.test('error.type not_found', () => pm.expect(pm.response.json().error.type).to.eql('not_found'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "CPN-SEC-02 他人 request 不能讀／批准／拒絕",
+          "description": "**Preconditions:** R1 pending request；R2 知道 ID\n\n**Steps:** R2 `GET /v1/me/requests/{{rid}}`；`POST /v1/me/requests/{{rid}}/approve {}`；`POST /v1/me/requests/{{rid}}/deny`\n\n**Expected:** 均 `404 not_found`；R1 request／balance 不變。`routes.rs:1209–1219`；`proxy.rs:305–323,389–394`\n\n**Channel:** Postman · **Priority:** P0 · **coupon.rs:** yes，批准：`coupon.rs:887–905`",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{phoneR2}}"
+              }
+            ],
+            "url": "{{baseUrl}}/v1/me/requests/{{rid}}"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 404', () => pm.response.to.have.status(404));",
+                  "pm.test('error.type not_found', () => pm.expect(pm.response.json().error.type).to.eql('not_found'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "CPN-SEC-03 Grant polling 隔離",
+          "description": "**Preconditions:** G2 與 G1 是不同 grants\n\n**Steps:** G2：`GET /v1/requests/{{rid_of_G1}}`；另用其他 app 的 S_B poll A connect\n\n**Expected:** Request poll `404 not_found`；S_B connect poll `404 not_found`；不回他人 response／grant token。`proxy.rs:277–281`；`routes.rs:254–257`\n\n**Channel:** Postman · **Priority:** P0 · **coupon.rs:** no",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{grant2}}"
+              }
+            ],
+            "url": "{{baseUrl}}/v1/requests/{{rid_of_G1}}"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 404', () => pm.response.to.have.status(404));",
+                  "pm.test('error.type not_found', () => pm.expect(pm.response.json().error.type).to.eql('not_found'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "CPN-SEC-04 Coupon code 不是 auth token",
+          "description": "**Preconditions:** 已知合法 code；無其他 token\n\n**Steps:** 無 auth GET `/v1/me/coupons/{{code}}`、POST `/v1/me/coupons/{{code}}/claim {}`；以 `Bearer {{code}}` 呼叫 `POST /v1/anthropic/messages` body A\n\n**Expected:** 均 `401 unauthorized`；code 不能直接領／付款／取 grant。合法 authenticated preview 可揭露公開 offer，屬設計。`lib.rs:779–788,863–872`；`coupons.rs:212,225`\n\n**Channel:** Postman · **Priority:** P0 · **coupon.rs:** yes，無 session preview：`coupon.rs:539–545`",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{grant1}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "X-Keyala-Wait",
+                "value": "0"
+              },
+              {
+                "key": "Idempotency-Key",
+                "value": "{{$guid}}"
+              }
+            ],
+            "url": "{{baseUrl}}/v1/anthropic/messages",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"model\": \"claude-haiku-5-5\",\n  \"messages\": [\n    {\n      \"role\": \"user\",\n      \"content\": \"Reply with OK.\"\n    }\n  ],\n  \"max_tokens\": 16\n}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 401', () => pm.response.to.have.status(401));",
+                  "pm.test('error.type unauthorized', () => pm.expect(pm.response.json().error.type).to.eql('unauthorized'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "CPN-SEC-05 Landing／QR 不揭露 batch 存在性",
+          "description": "**Preconditions:** 已知 code 與一個未存在但格式合法 code\n\n**Steps:** 無 auth：`GET /coupon/{{code}}`、`GET /coupon/{{unknown_valid_code}}`、兩者 `/qr.svg`；另測格式錯碼\n\n**Expected:** 合法格式即 `200` 通用 landing／QR，**不查 batch 存不存在／revoked**；格式錯 `404 coupon_not_found`；不顯示 sponsor／餘額。不能把 `200` 當可領券。`coupons.rs:1464–1486`\n\n**Channel:** Test page / Postman · **Priority:** P1 · **coupon.rs:** yes，通用頁／QR；未知合法碼分支未明測：`coupon.rs:2544–2583`",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/coupon/{{code}}"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 200', () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "CPN-SEC-06 Prefix case 與 suffix case 的 landing 差異",
+          "description": "**Preconditions:** 有合法 code\n\n**Steps:** `GET /coupon/{{suffix_case_changed_code}}`；`GET /coupon/{{lowercase_kc_prefix_code}}`；R1 GET 對應 `/v1/me/coupons/…`\n\n**Expected:** Suffix改case但仍合法格式：landing 可 `200`，authenticated lookup `404 coupon_not_found`；prefix改成 `kc-`：landing `404 coupon_not_found`。`coupons.rs:31–37,141–150,1465–1468`\n\n**Channel:** Postman / iPhone · **Priority:** P1 · **coupon.rs:** no",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/coupon/{{suffix_case_changed_code}}"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 200', () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "CPN-SEC-07 列舉的 rate limit",
+          "description": "**Preconditions:** 專用測試時窗；避免與其他案例共用IP額度\n\n**Steps:** R1 `GET /v1/me/coupons/{{unknown_valid_code}}` 重複；另測 `POST …/{{unknown_valid_code}}/claim {}`；I重複無效 batch create\n\n**Expected:** 同IP：preview 前60次/600s、claim前30次/600s、create前20次/3600s後 `429 rate_limited`；之前依各自validation回404／400。Rate limit 是process-local、重啟可重置。`coupons.rs:213,226,1210–1217`；`routes.rs:27–55`\n\n**Channel:** Postman · **Priority:** P1 · **coupon.rs:** no",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{phoneR1}}"
+              }
+            ],
+            "url": "{{baseUrl}}/v1/me/coupons/{{unknown_valid_code}}"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 429', () => pm.response.to.have.status(429));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "CPN-SEC-08 Unknown／他 app code 不額外洩漏",
+          "description": "**Preconditions:** S_A；未知碼、屬B碼、錯vendor碼\n\n**Steps:** S_A `POST /v1/connect {\"vendor\":\"anthropic\",\"coupon_code\":\"{{candidate}}\"}`，逐一比對\n\n**Expected:** 皆 `404 coupon_not_found`，相同通用錯誤語意，無別人 app／models／狀態資料。這不等於已證明 timing indistinguishability。`routes.rs:179–196`；`coupons.rs:44–45`\n\n**Channel:** Postman · **Priority:** P0 · **coupon.rs:** yes：`coupon.rs:815–868`",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{appSecretA}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/v1/connect",
+            "body": {
+              "mode": "raw",
+              "raw": "{\"vendor\":\"anthropic\",\"coupon_code\":\"{{candidate}}\"}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 404', () => pm.response.to.have.status(404));",
+                  "pm.test('error.type coupon_not_found', () => pm.expect(pm.response.json().error.type).to.eql('coupon_not_found'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "CPN-SEC-09 Wrong-server link 不自動切環境 [manual]",
+          "description": "**Preconditions:** iPhone active server 為 production 或其他server；staging Coupon URL\n\n**Steps:** 貼／掃 `https://staging.keyala.io/coupon/{{code}}`；再切正確server測\n\n**Expected:** 顯示不同server提示，不偷偷切server、不以目前帳號向錯server claim；正確server才進preview。裸code／custom scheme無host綁定，使用目前設定server。`Models.swift:397–414`；`AppStore.swift:623–628`\n\n**Channel:** iPhone · **Priority:** P0 · **coupon.rs:** no",
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/v1/status",
+            "description": "Manual case (Console / iPhone / browser). This request only checks the server is up; follow the steps in the description."
+          }
+        },
+        {
+          "name": "CPN-SEC-10 未受信任 Coupon URL 解析 [manual]",
+          "description": "**Preconditions:** iPhone 手動貼連結\n\n**Steps:** 測含 userinfo、query、fragment、percent-encoded code/path 的 Coupon URL\n\n**Expected:** 不當合法 Coupon URL 接受；沒有 claim request。注意外圍 whitespace 的trim是另列的現有差異。`Models.swift:397–408`\n\n**Channel:** iPhone · **Priority:** P1 · **coupon.rs:** no",
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/v1/status",
+            "description": "Manual case (Console / iPhone / browser). This request only checks the server is up; follow the steps in the description."
+          }
+        },
+        {
+          "name": "CPN-SEC-11 不能用 browser origin 取代批准",
+          "description": "**Preconditions:** A合法origin；無recipient session／未批准\n\n**Steps:** Test page `POST /v1/connect {\"app_id\":\"{{appA}}\",\"vendor\":\"anthropic\",\"coupon_code\":\"{{code}}\"}`；以code／CS嘗試call A\n\n**Expected:** Create可 `200`，但沒有phone批准就拿不到grant；用code／CS call為 `401 unauthorized`。Origin可由非browser偽造，安全邊界仍是token與手機批准。`routes.rs:134–137,264–275`；`lib.rs:863–879`\n\n**Channel:** Test page / Postman · **Priority:** P0 · **coupon.rs:** no",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{appSecretA}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/v1/connect",
+            "body": {
+              "mode": "raw",
+              "raw": "{\"app_id\":\"{{appA}}\",\"vendor\":\"anthropic\",\"coupon_code\":\"{{code}}\"}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 200', () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "CPN-SEC-12 API／UI 錯誤不導致誤登出 [manual]",
+          "description": "**Preconditions:** R1有效session；準備 expired／revoked／sold-out／model拒絕\n\n**Steps:** 用iPhone操作相應claim／approve；Postman比對各request\n\n**Expected:** Coupon terminal errors維持404／410／402／409／403；iPhone顯示對應錯誤且帳號仍登入。真正session失效的401才走重新登入；不要把app-deletion導致grant401混入。`coupons.rs:43–77`；`Networking.swift:27–35,110`\n\n**Channel:** iPhone / Postman · **Priority:** P0 · **coupon.rs:** no",
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/v1/status",
+            "description": "Manual case (Console / iPhone / browser). This request only checks the server is up; follow the steps in the description."
+          }
+        }
+      ]
+    }
+  ]
+}

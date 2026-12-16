@@ -1,0 +1,89 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "site",
+      "runtimeExecutable": "/usr/bin/python3",
+      "runtimeArgs": [
+        "-m",
+        "http.server",
+        "8765",
+        "--directory",
+        "site"
+      ],
+      "port": 8765
+    },
+    {
+      "name": "resume-tailor",
+      "runtimeExecutable": "/usr/bin/python3",
+      "runtimeArgs": [
+        "-m",
+        "http.server",
+        "3001",
+        "--directory",
+        "examples/resume-tailor"
+      ],
+      "port": 3001
+    },
+    {
+      "name": "examples",
+      "runtimeExecutable": "/usr/bin/python3",
+      "runtimeArgs": [
+        "-m",
+        "http.server",
+        "3001",
+        "--directory",
+        "examples"
+      ],
+      "port": 3001
+    },
+    {
+      "name": "built-site",
+      "runtimeExecutable": "/usr/bin/python3",
+      "runtimeArgs": [
+        "-m",
+        "http.server",
+        "8766",
+        "--directory",
+        "/private/tmp/claude-501/-Users-macbook-Code-Sideprojects-Masterkey/14ebafae-c4e3-4597-a499-8fdf46696406/scratchpad/_site"
+      ],
+      "port": 8766
+    },
+    {
+      "name": "console-coupon",
+      "runtimeExecutable": "/bin/zsh",
+      "runtimeArgs": [
+        "/private/tmp/claude-501/-Users-macbook-Code-Sideprojects-Masterkey/cea26621-030c-42e1-b20d-a565748b9d61/scratchpad/run-console.sh"
+      ],
+      "port": 8090
+    },
+    {
+      "name": "console-plaza",
+      "runtimeExecutable": "/bin/zsh",
+      "runtimeArgs": [
+        "/private/tmp/claude-501/-Users-macbook--claude-spares-spare-BvK8Yv/87d078b3-98f7-457a-95df-aecb4dedb263/scratchpad/run-console.sh"
+      ],
+      "port": 8091
+    },
+    {
+      "name": "k28-canvas",
+      "runtimeExecutable": "/usr/bin/python3",
+      "runtimeArgs": [
+        "-m",
+        "http.server",
+        "8767",
+        "--directory",
+        "/private/tmp/claude-501/s/668549054881/scratchpad/k28/canvas/project"
+      ],
+      "port": 8767
+    },
+    {
+      "name": "console-ops",
+      "runtimeExecutable": "/bin/zsh",
+      "runtimeArgs": [
+        "/private/tmp/claude-501/s/028454515065/scratchpad/run-ops.sh"
+      ],
+      "port": 8092
+    }
+  ]
+}
