@@ -238,9 +238,13 @@ test('homepage statistics captures stay visible, localized and linked to full-si
       assert.equal(attr(img.parentNode, 'href'), attr(img, 'src'));
       assert(fs.existsSync(path.join(out, attr(img, 'src'))));
     }
-    const note = text(one(doc, n => attr(n, 'id') === 'usage-demo-note'));
-    assert(note.includes({en:'demo', 'zh-Hant':'demo', ja:'デモ'}[lang]));
-    assert(text(developer).includes({en:'not provider invoices', 'zh-Hant':'不是供應商帳單', ja:'請求書ではありません'}[lang]));
+    for (const section of [personal, developer]) {
+      assert.equal(all(section, n => attr(n, 'class') === 'tag').length, 0);
+      for (const figure of all(section, n => n.tagName === 'figure')) {
+        assert.equal(text(one(figure, n => n.tagName === 'small')), {en:'Example', 'zh-Hant':'範例', ja:'表示例'}[lang]);
+      }
+    }
+    assert(text(one(doc, n => attr(n, 'id') === 'agent-prompt')).includes(SITE + route('byok/alternatives', lang)));
     const ordered = all(doc, n => ['value-summary', 'film', 'dsteps', 'developer-report-showcase'].some(c => attr(n, 'class')?.split(' ').includes(c)));
     assert.deepEqual(ordered.map(n => attr(n,'class')), ['value-summary', 'film', 'dsteps', 'developer-report-showcase']);
     for (const section of [personal, developer]) for (const link of all(section, n => n.tagName === 'a')) {

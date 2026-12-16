@@ -4,6 +4,8 @@
 
 ## Choosing an integration
 
+[Compare BYOK architectures](https://keyala.io/byok/alternatives/) by who holds the key, who pays and whether the workflow needs human approval.
+
 - **Building an AI app?** Pair by phone, then use the grant token and provider-specific base URL. Handle pending approvals. New app connections start with per-call review. Users can later allow a number of calls, a budget, or trusted access. Plan for interactive latency and revocation.
 - **Giving a coding agent API access?** See the separate staging-only KFA brief below. Do not assume ordinary app policies apply.
 - **Trust boundary:** Keyala stores encrypted provider keys and decrypts them to forward requests. The hosted operator must be trusted. Consider self-hosting or local execution if this is unacceptable.

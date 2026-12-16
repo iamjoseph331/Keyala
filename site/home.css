@@ -84,7 +84,7 @@ section { padding: 88px 0; }
 .dsteps li::before { counter-increment: d; content: counter(d); display: block; font-family: var(--serif); font-weight: 700; font-size: 38px; color: var(--green); }
 .dsteps h3 { margin: 6px 0; font-size: 21px; }
 .dsteps p { color: var(--muted); margin: 0 0 14px; }
-.dsteps code { display: block; padding: 10px 12px; border-radius: 10px; background: var(--paper); font-size: 13px; overflow-x: auto; white-space: nowrap; }
+.dsteps code { display: block; padding: 10px 12px; border-radius: 10px; background: var(--paper); font-size: 13px; overflow-wrap: anywhere; white-space: normal; }
 .links { display: flex; flex-wrap: wrap; gap: 24px; font-weight: 700; }
 
 /* Register (kept from the previous home) */
@@ -156,7 +156,7 @@ section { padding: 88px 0; }
 .usage-showcase figcaption p { color: var(--muted); }
 .usage-showcase a { display: block; max-width: 310px; margin-inline: auto; }
 .usage-showcase img { display: block; width: 100%; border-radius: 28px; border: 1px solid var(--line); box-shadow: var(--shadow); }
-.stats-caption { font-size: 14px; margin: 24px 0 0; }
+
 .developer-report-showcase { display: grid; grid-template-columns: minmax(0, 1fr); align-items: start; gap: 40px; margin: 40px 0 28px; padding: 32px; background: var(--card); border: 1px solid var(--line); border-radius: 28px; }
 .developer-report-showcase h3 { font-family: var(--serif); font-size: clamp(1.5rem, 3vw, 2rem); }
 .developer-report-showcase figure { margin: 0; min-width: 0; }
@@ -164,10 +164,17 @@ section { padding: 88px 0; }
 @media (max-width: 700px) { .usage-showcase, .developer-report-showcase { grid-template-columns: minmax(0, 1fr); gap: 32px; } .usage-showcase figcaption { min-height: 0; } .developer-report-showcase { padding: 20px; } }
 @media (max-width: 640px) { .value-summary { scroll-margin-top: 130px; } }
 
-.usage-showcase .tag, .developer-report-showcase .tag { margin-bottom: 12px; }
+
 .developer-report-showcase > div { max-width: 720px; }
 
-.agent-eval { max-width: 44rem; padding: 1rem 1.25rem; border-radius: 16px; background: var(--green-soft); overflow-wrap: anywhere; }
+.usage-showcase small, .developer-report-showcase small { display: block; margin: 8px auto 0; text-align: right; font-size: 13px; color: var(--muted); }
+.usage-showcase small { max-width: 310px; }
+.agent-eval details { flex: 1; min-width: 0; }
+.agent-eval p { margin: 12px 0 0; }
+.agent-eval { display: flex; align-items: baseline; gap: 12px; max-width: 44rem; padding: 1rem 1.25rem; border-radius: 16px; background: var(--green-soft); overflow-wrap: anywhere; }
 .agent-eval summary { color: var(--green); font-weight: 700; cursor: pointer; }
 .agent-eval button { background: var(--green); color: var(--green-ink); border: 0; border-radius: 24px; padding: 12px 18px; font: inherit; font-weight: 700; cursor: pointer; }
-.agent-eval [role=status] { margin-inline-start: 8px; }
+@media (max-width: 420px) {
+  .agent-eval { padding: 12px; gap: 8px; font-size: 15px; }
+  .agent-eval button { padding-inline: 14px; }
+}
