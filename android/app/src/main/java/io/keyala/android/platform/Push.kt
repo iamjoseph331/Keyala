@@ -84,6 +84,12 @@ internal fun Context.syncRequestBadges(unread: Set<String>, startedAt: Long) {
     }
 }
 
+internal fun acceptsCategory(category: String?, requests: Boolean, daily: Boolean) = when (category) {
+    "KEYALA_ALERT" -> daily
+    "KEYALA_REQUEST" -> requests
+    else -> false
+}
+
 class KeyalaMessagingService : FirebaseMessagingService() {
     override fun onNewToken(token: String) { PushTokens.latest.value = token }
     override fun onMessageReceived(message: RemoteMessage) {
@@ -92,20 +98,26 @@ class KeyalaMessagingService : FirebaseMessagingService() {
         if (!pushSessionMatches(vault.load(vault.server), message.data["session_tag"])) return
         if (Build.VERSION.SDK_INT >= 33 && ContextCompat.checkSelfPermission(this,
                 Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) return
-        val requestID = message.data["request_id"]?.takeIf { it.matches(Regex("req_[A-Za-z0-9_-]{1,96}")) }
+        val category = message.data["category"]
+        if (!acceptsCategory(category, inboxPrefs().getBoolean("requests", true), inboxPrefs().getBoolean("daily", true))) return
+        val daily = category == "KEYALA_ALERT"
+        val target = message.data[if (daily) "grant_id" else "request_id"] ?: return
+        if (!target.matches(Regex("[A-Za-z0-9_-]{1,128}")) || (!daily && !target.startsWith("req_"))) return
+        val requestID = target.takeUnless { daily }
         if (requestID != null && requestID in inboxPrefs().getStringSet("opened", emptySet()).orEmpty()) return
         val intent = Intent(this, MainActivity::class.java).apply {
             flags = Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
-            requestID?.let { putExtra("request_id", it) }
+            action = "io.keyala.android.$category.$target"
+            putExtra(if (daily) "alert_grant" else "request_id", target)
         }
-        val id = requestID?.hashCode() ?: 0
+        val id = target.hashCode()
         val pending = PendingIntent.getActivity(this, id, intent, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
         // Push content is never trusted as review data; the app fetches the current request after opening.
         val notification = NotificationCompat.Builder(this, "keyala_requests")
             .setSmallIcon(R.drawable.ic_notification).setContentTitle("Keyala")
-            .setContentText(getString(R.string.notification_body)).setContentIntent(pending)
+            .setContentText(getString(if (daily) R.string.hub_daily_body else R.string.notification_body)).setContentIntent(pending)
             .setNumber(1).setOnlyAlertOnce(true)
             .setVisibility(NotificationCompat.VISIBILITY_PRIVATE).setAutoCancel(true).build()
-        getSystemService(NotificationManager::class.java).notify(requestID, id, notification)
+        getSystemService(NotificationManager::class.java).notify(requestID ?: "daily_$target", id, notification)
     }
 }

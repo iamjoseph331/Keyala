@@ -51,11 +51,18 @@ class CouponController(
     private var mutation: Job? = null
     private var detailId: String? = null
     private val unknown = mutableSetOf<String>()
+    // A claimed coupon does not always include the original amount. Only reuse a
+    // preview from this session with exactly the same batch ID.
+    private val amounts = mutableMapOf<String, JsonElement>()
+    private fun withAmount(coupon: JsonObject): JsonObject {
+        val total = amounts[coupon.text("batch_id")] ?: return coupon
+        return JsonObject(mapOf("per_coupon_usd" to total) + coupon)
+    }
 
     fun bind(server: String, sessionToken: String?, resumeSignIn: Boolean = false) {
         val previous = state.value
         val resume = resumeSignIn && origin == server && token == null && sessionToken != null
-        epoch++; revision++; read?.cancel(); mutation?.cancel(); unknown.clear(); detailId = null
+        epoch++; revision++; read?.cancel(); mutation?.cancel(); unknown.clear(); amounts.clear(); detailId = null
         origin = server; token = sessionToken
         mutable.value = CouponState(signedIn = sessionToken != null,
             visible = resume && previous.code != null,
@@ -112,10 +119,12 @@ class CouponController(
                 if (generation != epoch || visit != revision) return@launch
                 if (code != null) {
                     val preview = value.jsonObject
+                    val batch = preview.text("batch_id")
+                    if (batch.isNotBlank()) preview["per_coupon_usd"]?.let { amounts[batch] = it }
                     unknown.remove(code)
                     mutable.value = state.value.copy(preview = preview, uncertain = false)
                 } else {
-                    val coupons = value.objects()
+                    val coupons = value.objects().map(::withAmount)
                     mutable.value = state.value.copy(coupons = coupons,
                         selected = selectedId?.let { id -> coupons.firstOrNull { it.text("id") == id } },
                         error = if (selectedId != null && coupons.none { it.text("id") == selectedId }) "coupon_not_found" else null)

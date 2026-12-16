@@ -34,9 +34,11 @@ internal fun ShellSegments(labels: List<String>, selected: Int, select: (Int) ->
         .height(IntrinsicSize.Max)) {
         labels.forEachIndexed { i, label ->
             val active = i == selected
+            val fill by androidx.compose.animation.animateColorAsState(
+                if (active) palette.secondaryContainer else Color.Transparent, label = "choice")
             if (i > 0) VerticalDivider(color = palette.outline)
             Row(Modifier.weight(1f).fillMaxHeight().heightIn(min = 48.dp)
-                .background(if (active) palette.secondaryContainer else Color.Transparent)
+                .background(fill)
                 .selectable(active, role = Role.Tab) { select(i) }.padding(horizontal = 6.dp, vertical = 8.dp),
                 verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.Center) {
                 if (active && !large) {
@@ -53,9 +55,10 @@ internal fun ShellSegments(labels: List<String>, selected: Int, select: (Int) ->
 @Composable
 internal fun ShellFab(scan: Boolean, close: Boolean = false, action: () -> Unit) {
     val label = if (close) t(Text.Close) else if (scan) t(Text.Scan) else stringResource(R.string.shell_menu)
+    val rotation by androidx.compose.animation.core.animateFloatAsState(if (close) 45f else 0f, spring(), label = "open menu")
     FloatingActionButton(onClick = action, modifier = Modifier.size(56.dp), shape = RoundedCornerShape(16.dp),
         containerColor = MaterialTheme.colorScheme.primary, contentColor = MaterialTheme.colorScheme.onPrimary) {
-        Box(Modifier.graphicsLayer { rotationZ = if (close) 45f else 0f }) {
+        Box(Modifier.graphicsLayer { rotationZ = rotation }) {
             HomeIcon(if (scan) R.drawable.ic_scan else R.drawable.ic_plus, label)
         }
     }
@@ -125,11 +128,11 @@ internal fun Panel(content: @Composable ColumnScope.() -> Unit) {
 
 @Composable
 internal fun PanelRow(name: String, sub: String = "", amount: String = "", vendor: String = "",
-                      warning: Boolean = false, click: (() -> Unit)? = null) {
+                      warning: Boolean = false, icon: Int? = null, click: (() -> Unit)? = null) {
     Row(Modifier.fillMaxWidth().then(if (click == null) Modifier else Modifier.clickable(onClick = click))
         .heightIn(min = 62.dp).padding(horizontal = 14.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-        if (vendor.isNotEmpty()) ProviderLogo(vendor)
+        if (icon != null) HomeIcon(icon) else if (vendor.isNotEmpty()) ProviderLogo(vendor)
         Column(Modifier.weight(1f)) {
             Text(name, style = MaterialTheme.typography.titleMedium)
             if (sub.isNotBlank()) Text(sub, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -177,4 +180,30 @@ internal fun StopAccessButton(enabled: Boolean, stop: () -> Unit) {
             }
         )
     }
+}
+
+internal val LocalDepth = compositionLocalOf<Animatable<Float, androidx.compose.animation.core.AnimationVector1D>?> { null }
+
+@Composable
+internal fun DepthMotion(route: Any, back: () -> Unit) {
+    val shift = LocalDepth.current
+    val reduce = !android.animation.ValueAnimator.areAnimatorsEnabled()
+    LaunchedEffect(route) {
+        if (shift != null && !reduce) {
+            shift.snapTo(.12f)
+            shift.animateTo(0f, androidx.compose.animation.core.tween(300))
+        }
+    }
+    if (android.os.Build.VERSION.SDK_INT >= 34 && !reduce && shift != null) {
+        androidx.activity.compose.PredictiveBackHandler { progress ->
+            try {
+                progress.collect { shift.snapTo(it.progress * .9f) }
+                shift.snapTo(0f)
+                back()
+            } catch (cancel: kotlinx.coroutines.CancellationException) {
+                shift.snapTo(0f)
+                throw cancel
+            }
+        }
+    } else androidx.activity.compose.BackHandler(onBack = back)
 }

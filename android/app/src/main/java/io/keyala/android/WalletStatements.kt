@@ -68,7 +68,7 @@ internal fun statementBody(
     val openLabel = stringResource(R.string.flow_open)
     var info by remember { mutableStateOf(false) }
     LaunchedEffect(compose, detail) { scroll.scrollTo(0) }
-    BackHandler(compose || detail != null, close)
+    DepthMotion(compose to detail?.text("id"), if (compose || detail != null) close else back)
     LaunchedEffect(refresh, cursor, refreshAll) {
         error = false
         try {

@@ -6,6 +6,7 @@ import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
@@ -138,10 +139,75 @@ internal fun AppearanceRow(compact: Boolean = false) {
 @Composable
 internal fun AppearanceModes() {
     val prefs = LocalContext.current.displayPrefs()
+    var mode by remember { mutableIntStateOf(prefs.getInt("mode", modes.first())) }
     val labels = listOf(R.string.shell_auto, R.string.mode_light, R.string.mode_dark)
     Text(stringResource(R.string.shell_appearance), style = MaterialTheme.typography.labelLarge)
-    ShellSegments(labels.map { stringResource(it) }, modes.indexOf(prefs.getInt("mode", modes.first()))) { index ->
+    ShellSegments(labels.map { stringResource(it) }, modes.indexOf(mode)) { index ->
+        mode = modes[index]
         prefs.edit { putInt("mode", modes[index]) }
         AppCompatDelegate.setDefaultNightMode(modes[index])
+    }
+}
+
+@Composable internal fun LanguagePage() {
+    val tag = AppCompatDelegate.getApplicationLocales().toLanguageTags().substringBefore(',')
+    Panel {
+        Column(Modifier.padding(horizontal = 16.dp).selectableGroup()) {
+            listOf("" to stringResource(R.string.follow_device), "en" to "English", "zh-TW" to "繁體中文", "ja" to "日本語").forEach { (id, label) ->
+                Choice(label, tag == id) { AppCompatDelegate.setApplicationLocales(LocaleListCompat.forLanguageTags(id)) }
+            }
+        }
+    }
+}
+
+@Composable internal fun ThemePage() {
+    AppearanceModes()
+    val choose = LocalPickAccent.current
+    val current = LocalAccent.current
+    Text(stringResource(R.string.app_accent), style = MaterialTheme.typography.labelLarge)
+    Row(Modifier.fillMaxWidth().selectableGroup()) {
+        Accent.entries.forEach { item ->
+            val active = current == item
+            Column(Modifier.weight(1f).selectable(active, role = Role.RadioButton) { choose(item) }.padding(6.dp),
+                horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Box(Modifier.size(58.dp).background(item.ink, RoundedCornerShape(18.dp)), contentAlignment = Alignment.Center) {
+                    if (active) CompositionLocalProvider(LocalContentColor provides Color.White) { HomeIcon(R.drawable.ic_check) }
+                }
+                Text(stringResource(item.title), style = MaterialTheme.typography.labelMedium)
+            }
+        }
+    }
+    Panel {
+        Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Surface(color = current.deep, contentColor = Color.White, shape = RoundedCornerShape(16.dp)) {
+                Text("$5.33", Modifier.fillMaxWidth().padding(18.dp), style = MaterialTheme.typography.headlineLarge)
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                listOf(Text.Deny, Text.Allow).forEach { label ->
+                    Surface(Modifier.weight(1f), shape = RoundedCornerShape(12.dp),
+                        color = if (label == Text.Allow) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceVariant) {
+                        Text(t(label), Modifier.padding(12.dp), textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+                    }
+                }
+            }
+        }
+    }
+}
+
+internal fun maskedEmail(email: String): String {
+    val name = email.substringBefore('@')
+    val domain = email.substringAfter('@', "")
+    if (name.isBlank() || domain.isBlank()) return "—"
+    val suffix = domain.substringAfterLast('.', "")
+    return name.take(1) + "•••@" + domain.take(1) + "•••" + if (suffix.isEmpty()) "" else ".$suffix"
+}
+
+@Composable
+internal fun ToggleRow(label: String, enabled: Boolean, change: (Boolean) -> Unit) {
+    Row(Modifier.fillMaxWidth().heightIn(min = 60.dp).toggleable(enabled, role = Role.Switch, onValueChange = change)
+        .padding(horizontal = 16.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        Text(label, Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
+        Switch(enabled, onCheckedChange = null)
     }
 }

@@ -115,7 +115,7 @@ internal data class WalletScope(val type: String, val id: String? = null, val ve
         onDispose { onNested(false) }
     }
     LaunchedEffect(scope, usage, statements, editing, paste, computer, editor == "metadata") { scroll.scrollTo(0) }
-    BackHandler(nested, back)
+    if (nested && !statements) DepthMotion(listOf(scope, paste, computer, usage, editing, editor == "metadata"), back)
     val addable = keyProviders(providers)
     if (paste || editor == "metadata") {
         FlowTitle(if (paste) stringResource(R.string.shell_add) else t(Text.Edit), back)
@@ -250,7 +250,9 @@ internal data class WalletScope(val type: String, val id: String? = null, val ve
                         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                             Text("${period.from} – ${period.to.minusDays(1)}", style = MaterialTheme.typography.labelLarge)
                             val total = summary?.let { metric.formatted(it.obj("totals"), locale) }
-                            Text(total ?: "—", style = MaterialTheme.typography.displaySmall, fontWeight = FontWeight.Bold)
+                            androidx.compose.animation.Crossfade(total ?: "—", animationSpec = androidx.compose.animation.core.tween(150), label = "metric") {
+                                Text(it, style = MaterialTheme.typography.displaySmall, fontWeight = FontWeight.Bold)
+                            }
                             if (metric == WalletMetric.Usage && total != null) Text(stringResource(R.string.flow_tokens))
                         }
                         HomeIcon(R.drawable.ic_next, t(Text.Usage))

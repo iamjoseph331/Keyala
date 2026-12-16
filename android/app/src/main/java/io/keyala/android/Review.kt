@@ -1,6 +1,13 @@
 package io.keyala.android
 
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.semantics.Role
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.*
 import androidx.compose.material3.Text
@@ -76,7 +83,21 @@ internal fun ReviewControls(modes: List<String>, request: JsonObject, ready: Boo
             })
         }
         if (large) labels.forEachIndexed { i, label -> Choice(label, modes[i] == mode) { selected = modes[i] } }
-        else ShellSegments(labels, modes.indexOf(mode)) { selected = modes[it] }
+        else Row(Modifier.fillMaxWidth().selectableGroup().height(IntrinsicSize.Max), horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+            labels.forEachIndexed { i, label ->
+                val active = modes[i] == mode
+                val radius by animateFloatAsState(if (active) 24f else 6f, spring(stiffness = 750f), label = "scope shape")
+                val fill by animateColorAsState(if (active) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceVariant, label = "scope color")
+                val start = if (i == 0) 24.dp else radius.dp
+                val end = if (i == labels.lastIndex) 24.dp else radius.dp
+                Surface(Modifier.weight(if (active) 1.12f else 1f).fillMaxHeight().heightIn(min = 48.dp),
+                    shape = RoundedCornerShape(start, end, end, start), color = fill,
+                    contentColor = if (active) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant) {
+                    Box(Modifier.selectable(active, role = Role.RadioButton, onClick = { selected = modes[i] }).padding(4.dp),
+                        contentAlignment = Alignment.Center) { Text(label, style = MaterialTheme.typography.labelLarge) }
+                }
+            }
+        }
     }
     if (mode == "count") {
         val less = stringResource(R.string.flow_less)
@@ -122,7 +143,9 @@ internal fun ReviewControls(modes: List<String>, request: JsonObject, ready: Boo
     }
     val allow: @Composable (Modifier) -> Unit = { modifier ->
         Button(onClick = { decide(true, result.getOrThrow()) }, enabled = ready && eligible && mode in modes && result.isSuccess,
-            modifier = modifier.heightIn(min = 52.dp)) { Text(label) }
+            modifier = modifier.heightIn(min = 52.dp)) {
+            androidx.compose.animation.Crossfade(label, animationSpec = androidx.compose.animation.core.tween(150), label = "scope") { Text(it) }
+        }
     }
     if (large) {
         deny(Modifier.fillMaxWidth())

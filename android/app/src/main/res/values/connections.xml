@@ -1,0 +1,34 @@
+<resources>
+    <string name="hub_agents">Agents</string>
+    <string name="hub_missing">Needs key</string>
+    <string name="hub_pay">Pay with</string>
+    <string name="hub_mykey">My key</string>
+    <string name="hub_end">End now</string>
+    <string name="hub_ask">Ask each time</string>
+    <string name="hub_flash">Flashlight</string>
+    <string name="hub_flip">Tap to flip</string>
+    <string name="hub_sponsor">Sponsor</string>
+    <string name="hub_paid">Paid by</string>
+    <string name="hub_used">Used</string>
+    <string name="hub_exhausted">Used up</string>
+    <string name="hub_days">Valid for %1$s days</string>
+    <string name="hub_never">Never your key</string>
+    <string name="hub_alerts">Notifications</string>
+    <string name="hub_daily">Daily spend</string>
+    <string name="hub_daily_body">Open Keyala to check daily spending.</string>
+    <string name="hub_system">System settings</string>
+    <string name="hub_verify">Verify to approve</string>
+    <string name="hub_route">OpenRouter routing</string>
+    <string name="hub_help">Help and about</string>
+    <string name="hub_support">Help</string>
+    <string name="hub_contact">Contact</string>
+    <string name="hub_licenses">Licenses</string>
+    <string name="hub_verify_delete">Verify and delete</string>
+    <string name="hub_on">On</string>
+    <string name="hub_off">Off</string>
+    <string name="hub_approved">Approved</string>
+    <string name="hub_access">App access</string>
+    <string name="hub_activity">Recent activity</string>
+    <string name="hub_left">Remaining</string>
+    <string name="hub_refresh">Refresh</string>
+</resources>

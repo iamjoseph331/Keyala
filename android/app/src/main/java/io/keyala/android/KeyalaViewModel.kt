@@ -31,6 +31,9 @@ class KeyalaViewModel(application: Application) : AndroidViewModel(application) 
     val me = MutableStateFlow(buildJsonObject {})
     private val inbox = application.inboxPrefs()
     val pushEnabled = MutableStateFlow(inbox.getBoolean("push", false))
+    val requestAlerts = MutableStateFlow(inbox.getBoolean("requests", pushEnabled.value))
+    val dailyAlerts = MutableStateFlow(inbox.getBoolean("daily", pushEnabled.value))
+    private var pendingAlert: Boolean? = null
     val pushDenied = MutableStateFlow(false)
     val approvedHere = MutableStateFlow(false)
     val inboxDestination = MutableStateFlow<Boolean?>(null)
@@ -90,6 +93,7 @@ class KeyalaViewModel(application: Application) : AndroidViewModel(application) 
     private var foreground = false
     private var widgetSync: Job? = null
     private var lastWidgetSync: Long? = null
+    val alertGrant = MutableStateFlow<String?>(null)
     val widgetTab = MutableStateFlow<String?>(null)
     private var live: Job? = null
     private var refreshing = false
@@ -131,6 +135,8 @@ class KeyalaViewModel(application: Application) : AndroidViewModel(application) 
         connected.value = false
         generation++; jobs.cancel(); jobs = SupervisorJob(); live = null; refreshing = false
         clearStatementCache(getApplication())
+        pendingAlert = null
+        alertGrant.value = null
         opened = emptySet()
         inbox.edit { remove("opened") }
         unread.value = 0
@@ -216,7 +222,7 @@ class KeyalaViewModel(application: Application) : AndroidViewModel(application) 
                     val ids = pendingItems.map { it.text("id") }.toSet()
                     opened = opened.intersect(ids + listOfNotNull(detail.value?.text("id")))
                     inbox.edit { putStringSet("opened", opened) }
-                    if (pushEnabled.value) getApplication<Application>().syncRequestBadges(ids - opened, startedAt)
+                    if (requestAlerts.value) getApplication<Application>().syncRequestBadges(ids - opened, startedAt)
                     requests.value = pendingItems
                     updateUnread()
                     history.value = (results[1] + history.value).distinctBy { it.text("id") }; grants.value = results[2]; keys.value = results[3]; passkeys.value = results[4]; me.value = user; preferences.value = preference
@@ -513,23 +519,43 @@ class KeyalaViewModel(application: Application) : AndroidViewModel(application) 
         }
     }
     fun setForeground(active: Boolean) { foreground = active; if (active) { refresh(); registerPush(); startLive() } else { live?.cancel(); live = null; widgetSync?.cancel() } }
-    fun setNotifications(enabled: Boolean) {
-        val allowed = enabled && getApplication<Application>().canNotify()
-        pushEnabled.value = allowed
-        pushDenied.value = enabled && !allowed
-        inbox.edit {
-            putBoolean("push", allowed)
-            putBoolean("denied", pushDenied.value)
+    fun enableAlert(daily: Boolean, request: () -> Unit) {
+        pendingAlert = daily
+        if (getApplication<Application>().canNotify()) completePermission() else request()
+    }
+
+    fun completePermission() {
+        val daily = pendingAlert ?: return
+        pendingAlert = null
+        if (getApplication<Application>().canNotify()) updateAlert(daily, true)
+        else {
+            pushDenied.value = true
+            inbox.edit { putBoolean("denied", true) }
         }
-        if (allowed) registerPush()
+    }
+
+    fun updateAlert(daily: Boolean, enabled: Boolean) {
+        if (daily) dailyAlerts.value = enabled else requestAlerts.value = enabled
+        val any = dailyAlerts.value || requestAlerts.value
+        pushEnabled.value = any
+        inbox.edit {
+            putBoolean("push", any)
+            putBoolean("requests", requestAlerts.value)
+            putBoolean("daily", dailyAlerts.value)
+            putBoolean("denied", false)
+        }
+        if (!enabled) {
+            val manager = getApplication<Application>().getSystemService(android.app.NotificationManager::class.java)
+            manager.activeNotifications.filter { (it.tag?.startsWith("req_") != true) == daily }.forEach { manager.cancel(it.tag, it.id) }
+        }
+        if (any) registerPush()
         else pushCleanup = viewModelScope.launch { runCatching { clearPush(getApplication()) } }
     }
 
     fun registerPush() {
         val allowed = getApplication<Application>().canNotify()
-        pushDenied.value = !allowed && inbox.getBoolean("denied", false)
-        if (!pushEnabled.value || session.value == null) return
-        if (!allowed) { setNotifications(true); return }
+        pushDenied.value = !allowed && (pushEnabled.value || inbox.getBoolean("denied", false))
+        if (!allowed || !pushEnabled.value || session.value == null) return
         val epoch = generation
         launch {
             pushCleanup?.join()
