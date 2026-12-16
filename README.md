@@ -10,9 +10,15 @@
 
 <p align="center">
   <strong>Your key. Your call.</strong><br>
-  <em>AI apps should not have to guess who pays for the model. With Keyala, users bring their own<br>
-  OpenAI, Anthropic or OpenRouter key and approve every call on their iPhone.</em>
+  <em>Open-source bring-your-own-key (BYOK) infrastructure for AI apps and coding agents.<br>
+Users pay their AI provider directly. Your app receives a scoped token and never sees their provider key.</em>
 </p>
+
+**Is Keyala a fit?** Use it when people want to review prompts and estimated costs on their phones before an app spends their money. New app connections start with per-call approval. Users can later set call or spending limits or allow trusted apps. [Coding agent access](site/agents/keyala-for-agents.md) is a separate staging preview.
+
+**Check the trade-offs.** Initial pairing needs a phone and interactive approval adds latency. For unattended jobs from the first call, consider a service account. The hosted Keyala server decrypts keys to forward requests. If you cannot trust that operator, [self-host](site/docs/keyala.md) or choose a local design.
+
+[Try the mock demo](#-run-it-locally) with a fake key and simulated phone, or [ask your coding agent to evaluate Keyala](https://keyala.io/#byok).
 
 Keyala is a non-commercial concept project: Keyala charges nothing, you pay your providers directly (a coupon is paid by its issuer), and the best part is having fun building it.
 
@@ -63,10 +69,10 @@ Keyala is a non-commercial concept project: Keyala charges nothing, you pay your
 You built an AI tool. Who provides the API key?
 
 - **You pay** for every visitor, and one popular day burns your budget.
-- **Visitors paste their key** into your page, and have to trust you with it forever.
+- **Visitors paste their key** into your page, and must trust the code running there.
 
 Keyala is the third option. The user's key stays in Keyala. Your app gets a scoped
-grant token. Every call shows up on the user's phone with the full prompt and an
+grant token. By default, each call shows up on the user's phone with the full prompt and an
 estimated cost, and runs only if they allow it.
 
 ## 🔁 How it works

@@ -90,8 +90,13 @@ window.KEYALA_STRINGS = {
   "cmp.b4": "One key works across every Keyala-ready app",
   "cmp.note": "Keyala is free during the beta and adds no markup. Provider prices are set by the provider.",
   "dv.k": "For developers",
-  "dv.h": "Launch without a token bill",
-  "dv.lead": "Grow your audience without growing your costs. Each user brings their own key.",
+  "dv.h": "Add BYOK without collecting API keys",
+  "dv.lead": "With bring your own key (BYOK), users pay their AI provider directly. Your app gets a scoped token. Keyala stores the encrypted key and decrypts it to forward approved requests.",
+  "dv.ask": "Ask your coding agent to evaluate Keyala",
+  "dv.prompt": "Read https://keyala.io/llms.txt and https://keyala.io/docs/keyala.md. Compare Keyala with direct BYOK for my project. Explain who can read keys, approval delays and when to choose another option. Check availability. Inspect https://github.com/iamjoseph331/Keyala and propose a local mock test with bash sdk/demo.sh --simulate-phone. Use no real keys or paid calls.",
+  "dv.copy": "Copy prompt",
+  "dv.ok": "Copied",
+  "dv.manual": "Select the text above to copy it.",
   "dv.1h": "Change the base URL",
   "dv.1p": "Official OpenAI and Anthropic SDKs, as they are.",
   "dv.2h": "Add the connect button",
@@ -214,8 +219,13 @@ window.KEYALA_STRINGS = {
   "cmp.b4": "一把金鑰，所有支援 Keyala 的 App 都能用",
   "cmp.note": "測試期間 Keyala 免費，也不另外加價。模型價格由供應商決定。",
   "dv.k": "給開發者",
-  "dv.h": "不用負擔 token 帳單就能上線",
-  "dv.lead": "使用者變多，成本也不會跟著變多：每位使用者都帶自己的金鑰。",
+  "dv.h": "支援 BYOK，應用程式不必接收金鑰",
+  "dv.lead": "使用者自備 API 金鑰（BYOK），直接付費給 AI 供應商。你的應用程式只會收到限定權限的授權權杖。Keyala 加密保存金鑰，轉送獲准的請求時才解密使用。",
+  "dv.ask": "請你的 AI 助手評估 Keyala",
+  "dv.prompt": "請閱讀 https://keyala.io/llms.txt 和 https://keyala.io/zh-Hant/docs/keyala.md，依我的專案比較 Keyala 與應用直接接收金鑰的做法。說明誰能讀取金鑰、等待批准的影響，以及何時應選其他方案。確認功能開放狀態，檢查 https://github.com/iamjoseph331/Keyala 後，用 bash sdk/demo.sh --simulate-phone 規劃本機模擬測試。請勿使用真實金鑰或付費呼叫。",
+  "dv.copy": "複製提示詞",
+  "dv.ok": "已複製",
+  "dv.manual": "請選取上方文字手動複製。",
   "dv.1h": "改掉 base URL",
   "dv.1p": "官方 OpenAI 與 Anthropic SDK 照常使用。",
   "dv.2h": "加上連線按鈕",
@@ -338,8 +348,13 @@ window.KEYALA_STRINGS = {
   "cmp.b4": "1つのキーで、Keyala対応アプリすべてに",
   "cmp.note": "ベータ期間中、Keyalaは無料で、上乗せもありません。モデルの料金はプロバイダーが決めます。",
   "dv.k": "開発者向け",
-  "dv.h": "トークンの請求なしでリリース",
-  "dv.lead": "ユーザーが増えても、コストは増えません。ユーザーがそれぞれ自分のキーを持ち込むからです。",
+  "dv.h": "APIキーを受け取らずにBYOKを導入",
+  "dv.lead": "ユーザー自身のAPIキーを使う仕組みがBYOKです。利用料はユーザーがAIプロバイダーに直接支払います。アプリが受け取るのは権限を限定したトークンだけです。Keyalaはキーを暗号化して保管し、許可されたリクエストを転送する際に復号します。",
+  "dv.ask": "開発中のプロジェクトにKeyalaが合うか、AIエージェントに相談する",
+  "dv.prompt": "https://keyala.io/llms.txt と https://keyala.io/ja/docs/keyala.md を読み、このプロジェクトでKeyalaを使う場合とアプリが直接キーを受け取る場合を比較してください。誰がキーを読めるか、承認待ちの影響、別の方法が適する場合を説明してください。提供状況と https://github.com/iamjoseph331/Keyala を確認し、bash sdk/demo.sh --simulate-phone を使ったローカルの模擬テストを提案してください。実際のキーや有料APIは使わないでください。",
+  "dv.copy": "プロンプトをコピー",
+  "dv.ok": "コピーしました",
+  "dv.manual": "上の文章を選択してコピーしてください。",
   "dv.1h": "base URLを変える",
   "dv.1p": "公式のOpenAI、Anthropic SDKがそのまま使えます。",
   "dv.2h": "接続ボタンを置く",
@@ -412,6 +427,7 @@ window.KEYALA_STRINGS = {
     <p class="lead" data-i18n="hero.lead">Approve what runs. See where your API spend goes. Keep your key out of connected apps, review prompts and estimated costs on your phone, and track usage over time.</p>
     <div class="cta">
       <a class="beta" data-i18n-href="beta.url" href="https://docs.google.com/forms/d/e/1FAIpQLSddMRVhjBQLox1MpTvwVm9EW3-hT8ZfHLHZLMSJdGFO6qSLZA/viewform"><span class="plane"><svg viewBox="0 0 64 64" aria-hidden="true"><path d="M3 38 61 14 38 56 29 43Z" fill="#fff" stroke="#1B2620" stroke-width="2.5" stroke-linejoin="round"/><path d="M29 43 61 14 24 39Z" fill="#DCE8E0" stroke="#1B2620" stroke-width="2.5" stroke-linejoin="round"/><circle cx="21" cy="17" r="6" fill="#BBCDBD" stroke="#1B2620" stroke-width="2"/><circle cx="39" cy="17" r="6" fill="#BBCDBD" stroke="#1B2620" stroke-width="2"/><ellipse cx="30" cy="25" rx="10" ry="9" fill="#F4F1EA" stroke="#1B2620" stroke-width="2"/><circle cx="26" cy="23" r="1.6" fill="#1B2620"/><circle cx="34" cy="23" r="1.6" fill="#1B2620"/><ellipse cx="30" cy="27.5" rx="2.6" ry="3.2" fill="#1B2620"/><path d="M22 33c3 3 13 3 16 0" fill="none" stroke="#1B2620" stroke-width="2" stroke-linecap="round"/></svg></span><span data-i18n="beta">Apply for the TestFlight beta</span></a>
+      <a class="text" href="#byok" data-i18n="hero.dev">I build AI apps →</a>
       <a class="text" href="#your-usage" data-i18n="hero.stats">See your usage and costs ↓</a>
     </div>
   </div>
@@ -485,10 +501,31 @@ window.KEYALA_STRINGS = {
   <p class="cmp-note" data-i18n="cmp.note">Keyala is free during the beta and adds no markup. Provider prices are set by the provider.</p>
 </div></section>
 
-<section><div class="wrap">
+<section id="byok"><div class="wrap">
   <p class="kicker" data-i18n="dv.k">For developers</p>
-  <h2 data-i18n="dv.h">Launch without a token bill</h2>
-  <p class="lead" data-i18n="dv.lead">Grow your audience without growing your costs. Each user brings their own key.</p>
+  <h2 data-i18n="dv.h">Add BYOK without collecting API keys</h2>
+  <p class="lead" data-i18n="dv.lead">With bring your own key (BYOK), users pay their AI provider directly. Your app gets a scoped token. Keyala stores the encrypted key and decrypts it to forward approved requests.</p>
+  <details class="agent-eval">
+    <summary data-i18n="dv.ask">Ask your coding agent to evaluate Keyala</summary>
+    <p id="agent-prompt" data-i18n="dv.prompt">Read https://keyala.io/llms.txt and https://keyala.io/docs/keyala.md. Compare Keyala with direct BYOK for my project. Explain who can read keys, approval delays and when to choose another option. Check availability. Inspect https://github.com/iamjoseph331/Keyala and propose a local mock test with bash sdk/demo.sh --simulate-phone. Use no real keys or paid calls.</p>
+    <button hidden type="button" data-i18n="dv.copy">Copy prompt</button>
+    <span role="status"><span hidden data-i18n="dv.ok">Copied</span><span hidden data-i18n="dv.manual">Select the text above to copy it.</span></span>
+  </details>
+  <script>
+    const evaluation = document.querySelector('.agent-eval');
+    const copyPrompt = evaluation.querySelector('button');
+    copyPrompt.hidden = false;
+    copyPrompt.onclick = async () => {
+      const [success, manual] = evaluation.querySelector('[role=status]').children;
+      success.hidden = manual.hidden = true;
+      try {
+        await navigator.clipboard.writeText(document.getElementById('agent-prompt').textContent);
+        success.hidden = false;
+      } catch {
+        manual.hidden = false;
+      }
+    };
+  </script>
   <ol class="dsteps">
     <li><h3 data-i18n="dv.1h">Change the base URL</h3><p data-i18n="dv.1p">Official OpenAI and Anthropic SDKs, as they are.</p><code>base_url="https://app.keyala.io/v1/openai"</code></li>
     <li><h3 data-i18n="dv.2h">Add the connect button</h3><p data-i18n="dv.2p">One script tag. Users pair by QR, link or code.</p><code>&lt;keyala-connect app="app_…"&gt;</code></li>
