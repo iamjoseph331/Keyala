@@ -7,7 +7,7 @@ and account/security settings. The app talks to the existing public contract in
 
 ## Language, appearance and sign-in
 
-Open the palette on the welcome screen or Language and appearance in Settings.
+Open the palette on the welcome screen or choose Language or Appearance in Settings.
 Choose the system language, English, Traditional Chinese or Japanese. System,
 light and dark appearances work with eucalyptus, ocean and plum accents.
 Android 13 and later share the app language with Android Settings.
@@ -53,7 +53,7 @@ Flavors:
 | staging | `io.keyala.android.staging` | `https://staging.keyala.io` |
 | production | `io.keyala.android` | `https://app.keyala.io` |
 
-Use Settings / Server (or the welcome screen) for an explicit self-hosted origin.
+Use Settings / Help and about / Server (or the welcome screen) for an explicit self-hosted origin.
 Only HTTPS is accepted in release. Debug additionally accepts HTTP on localhost,
 127.0.0.1, ::1 and emulator host 10.0.2.2. Paths, credentials, queries and fragments
 are rejected. Inbound links never change the selected server. A link for a different
@@ -179,6 +179,8 @@ with large text/TalkBack, no-network recovery, and Play-signed installation/upda
 
 
 ## Implementation verification
+
+See the [Traditional Chinese Android acceptance checklist](ACCEPTANCE.zh-Hant.md) for device, integration and isolated-account tests.
 
 Local checks cover 9 JVM tests (API origins, links, policies, selection revisions,
 no automatic mutation retries/redirects, cancellation and stale push session tags),
