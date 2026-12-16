@@ -241,12 +241,12 @@
     <string name="wallet_provider_permission_required">選択したキーに、プロバイダーの利用状況を読み取る権限が必要です。</string>
     <string name="wallet_provider_cumulative">このキーの累計利用額と利用上限です。</string>
     <string name="wallet_provider_subscription">現在の契約期間における文字の使用量です。</string>
-    <string name="widget_spending_title">確認できた費用 • UTC の30日間</string>
-    <string name="widget_inbox_title">承認待ちのリクエスト</string>
+    <string name="widget_spending_title">確定費用 • 30日間 (UTC)</string>
+    <string name="widget_inbox_title">承認待ち</string>
     <string name="widget_source">Keyala の利用記録</string>
-    <string name="widget_source_time">Keyala の利用記録 • %1$s UTC</string>
+    <string name="widget_source_time">%1$s UTC</string>
     <string name="widget_open_app">Keyala を開いて更新。</string>
-    <string name="widget_stale">24時間超。アプリで更新。</string>
+    <string name="widget_stale">24時間以上前</string>
     <string name="widget_incomplete">計測なし %1$d • 結果不明 %2$d</string>
     <string name="widget_other_provider">プロバイダー</string>
     <string name="widget_other_total">その他（%1$d）%2$s</string>

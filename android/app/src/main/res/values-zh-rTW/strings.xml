@@ -241,12 +241,12 @@
     <string name="wallet_provider_permission_required">選取的金鑰需要服務商的用量讀取權限。</string>
     <string name="wallet_provider_cumulative">此金鑰的累計用量與支出上限。</string>
     <string name="wallet_provider_subscription">目前訂閱期間的字元用量。</string>
-    <string name="widget_spending_title">已知費用 • 30 個 UTC 日</string>
-    <string name="widget_inbox_title">待核准請求</string>
+    <string name="widget_spending_title">已知費用 • 30 天 (UTC)</string>
+    <string name="widget_inbox_title">待核准</string>
     <string name="widget_source">Keyala 記錄</string>
-    <string name="widget_source_time">Keyala 記錄 • %1$s UTC</string>
+    <string name="widget_source_time">%1$s UTC</string>
     <string name="widget_open_app">開啟 Keyala 更新。</string>
-    <string name="widget_stale">超過 24 小時。開啟 App 更新。</string>
+    <string name="widget_stale">超過 24 小時</string>
     <string name="widget_incomplete">無用量記錄 %1$d • 未確定 %2$d</string>
     <string name="widget_other_provider">服務商</string>
     <string name="widget_other_total">其他（%1$d）%2$s</string>

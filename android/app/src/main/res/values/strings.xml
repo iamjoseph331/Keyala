@@ -241,12 +241,12 @@
     <string name="wallet_provider_permission_required">The selected key needs permission to read usage from this provider.</string>
     <string name="wallet_provider_cumulative">Cumulative usage and spending limits for this key.</string>
     <string name="wallet_provider_subscription">Character usage for the current subscription period.</string>
-    <string name="widget_spending_title">Known spending • 30 UTC days</string>
-    <string name="widget_inbox_title">Pending approvals</string>
+    <string name="widget_spending_title">Known spend • 30 UTC days</string>
+    <string name="widget_inbox_title">Pending</string>
     <string name="widget_source">Keyala records</string>
-    <string name="widget_source_time">Keyala records • %1$s UTC</string>
+    <string name="widget_source_time">%1$s UTC</string>
     <string name="widget_open_app">Open Keyala to update.</string>
-    <string name="widget_stale">Over 24h. Open app to update.</string>
+    <string name="widget_stale">Over 24h old</string>
     <string name="widget_incomplete">Unmetered %1$d • Uncertain %2$d</string>
     <string name="widget_other_provider">Provider</string>
     <string name="widget_other_total">Other (%1$d) %2$s</string>

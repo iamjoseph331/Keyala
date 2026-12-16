@@ -1,25 +1,34 @@
+<!-- Launcher RemoteViews use framework ImageView, not AppCompat tint attributes. -->
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
-    android:id="@+id/widget_root"
-    android:layout_width="match_parent"
-    android:layout_height="match_parent"
-    android:padding="12dp"
-    android:orientation="vertical"
-    android:background="@drawable/widget_background">
-    <TextView android:id="@+id/widget_title" android:layout_width="match_parent" android:layout_height="wrap_content"
-        android:text="@string/widget_spending_title" android:textColor="@color/widget_primary" android:textSize="14sp"
-        android:maxLines="2" android:ellipsize="end" android:accessibilityHeading="true" />
-    <TextView android:id="@+id/widget_value" android:layout_width="match_parent" android:layout_height="wrap_content"
-        android:text="@string/wallet_unknown_cost" android:textColor="@color/widget_primary" android:textSize="24sp"
-        android:maxLines="2" android:ellipsize="end" />
+    xmlns:tools="http://schemas.android.com/tools" tools:ignore="UseAppTint"
+    android:id="@+id/widget_root" android:layout_width="match_parent" android:layout_height="match_parent"
+    android:orientation="vertical" android:paddingHorizontal="16dp" android:paddingVertical="12dp"
+    android:gravity="center_vertical" android:background="@drawable/widget_background">
+    <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:gravity="center_vertical">
+        <ImageView android:layout_width="18dp" android:layout_height="18dp" android:src="@drawable/ic_usage"
+            android:tint="@color/widget_accent" android:importantForAccessibility="no" />
+        <TextView android:id="@+id/widget_title" android:layout_width="0dp" android:layout_weight="1" android:layout_height="wrap_content"
+            android:layout_marginStart="7dp" android:text="@string/widget_spending_title" android:textColor="@color/widget_secondary"
+            android:fontFamily="sans-serif-medium" android:textSize="13sp" android:maxLines="2" android:accessibilityHeading="true" />
+        <ImageView android:layout_width="16dp" android:layout_height="16dp" android:src="@drawable/ic_next"
+            android:tint="@color/widget_secondary" android:importantForAccessibility="no" />
+    </LinearLayout>
+    <LinearLayout android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1" android:gravity="center_vertical">
+        <TextView android:id="@+id/widget_value" android:layout_width="0dp" android:layout_weight="1" android:layout_height="match_parent"
+            android:gravity="center_vertical" android:text="—" android:textColor="@color/widget_primary"
+            android:fontFamily="sans-serif-medium" android:maxLines="1" android:includeFontPadding="false"
+            android:autoSizeTextType="uniform" android:autoSizeMinTextSize="12sp" android:autoSizeMaxTextSize="36sp" android:autoSizeStepGranularity="1sp" />
+        <ImageView android:id="@+id/widget_trend" android:layout_width="92dp" android:layout_height="34dp"
+            android:contentDescription="@string/widget_trend_title" android:scaleType="fitXY" android:visibility="gone" />
+        <ImageView android:id="@+id/widget_mascot" android:layout_width="48dp" android:layout_height="48dp"
+            android:src="@drawable/spot_koala" android:importantForAccessibility="no" />
+    </LinearLayout>
+    <TextView android:id="@+id/widget_breakdown" android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:textColor="@color/widget_primary" android:textSize="12sp" android:layout_marginBottom="4dp"
+        android:maxLines="2" android:ellipsize="end" android:visibility="gone" />
+    <TextView android:id="@+id/widget_notice" android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:textColor="@color/widget_accent" android:textSize="11sp" android:maxLines="2" android:ellipsize="end" android:visibility="gone" />
     <TextView android:id="@+id/widget_source" android:layout_width="match_parent" android:layout_height="wrap_content"
         android:text="@string/widget_source" android:textColor="@color/widget_secondary" android:textSize="11sp"
-        android:maxLines="2" android:ellipsize="end" />
-    <TextView android:id="@+id/widget_notice" android:layout_width="match_parent" android:layout_height="wrap_content"
-        android:text="@string/widget_open_app" android:textColor="@color/widget_secondary" android:textSize="11sp"
-        android:maxLines="2" android:ellipsize="end" />
-    <TextView android:id="@+id/widget_breakdown" android:layout_width="match_parent" android:layout_height="wrap_content"
-        android:text="" android:textColor="@color/widget_secondary" android:textSize="12sp"
-        android:maxLines="2" android:ellipsize="end" android:visibility="gone" />
-    <ImageView android:id="@+id/widget_trend" android:layout_width="match_parent" android:layout_height="20dp"
-        android:contentDescription="@string/widget_trend_title" android:scaleType="fitXY" android:visibility="gone" />
+        android:maxLines="1" android:ellipsize="end" />
 </LinearLayout>
