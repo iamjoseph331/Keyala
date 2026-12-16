@@ -40,4 +40,30 @@ class RedesignTest {
         assertEquals(listOf("openrouter", "openai", "anthropic"), moved.order)
         assertEquals(saved.concealed, moved.concealed)
     }
+
+    @Test fun balanceChangeRequiresFreshConsentOnlyForCurrentReview() = runTest {
+        fun snapshot(balance: Double) = JsonObject(app + ("coupon" to buildJsonObject {
+            put("id", "same"); put("status", "active"); put("remaining_usd", balance)
+        }))
+        val original = snapshot(1.0)
+        val latest = snapshot(0.90)
+        val changes = mutableListOf<JsonObject>()
+        suspend fun decide(verified: Boolean, current: Boolean, response: JsonObject) =
+            requestDecisionSnapshotAfterVerification(original, 1L, { 1L }, true,
+                { verified }, { current }, { response }, { null }, onChanged = { changes.add(it) })
+        assertNull(decide(false, true, latest))
+        assertNull(decide(true, false, latest))
+        assertEquals(original, decide(true, true, original))
+        assertTrue(changes.isEmpty())
+        assertNull(decide(true, true, latest))
+        assertEquals(listOf(latest), changes)
+    }
+
+    @Test fun notificationRequiresMatchingActiveGrant() {
+        val live = json("id" to "live")
+        val revoked = json("id" to "old", "revoked_at" to "2026-01-01")
+        assertNull(activeAlertTarget("old", listOf(live, revoked)))
+        assertNull(activeAlertTarget("missing", emptyList()))
+        assertEquals("live", activeAlertTarget("live", listOf(live, revoked)))
+    }
 }

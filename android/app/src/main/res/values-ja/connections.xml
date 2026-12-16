@@ -31,4 +31,6 @@
     <string name="hub_activity">最近の履歴</string>
     <string name="hub_left">残高</string>
     <string name="hub_refresh">更新</string>
+    <string name="request_changed">リクエストの内容またはクーポンの残高が変わりました。最新の情報をご確認ください。</string>
+    <string name="connection_ended">この接続はすでに終了しています。</string>
 </resources>

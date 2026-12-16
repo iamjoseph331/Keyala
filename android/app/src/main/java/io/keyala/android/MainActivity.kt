@@ -38,7 +38,7 @@ class MainActivity : AppCompatActivity() {
         }
         intent.getStringExtra("alert_grant")?.let {
             intent.removeExtra("alert_grant")
-            if (it.matches(Regex("[A-Za-z0-9_-]{1,128}"))) model.alertGrant.value = it
+            if (it.matches(Regex("[A-Za-z0-9_-]{1,128}"))) model.openGrantAlert(it)
         }
         intent.dataString?.let(model::receive)
         intent.getStringExtra("request_id")?.let {

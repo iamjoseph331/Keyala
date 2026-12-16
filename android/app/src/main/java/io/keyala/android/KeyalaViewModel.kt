@@ -94,6 +94,13 @@ class KeyalaViewModel(application: Application) : AndroidViewModel(application) 
     private var widgetSync: Job? = null
     private var lastWidgetSync: Long? = null
     val alertGrant = MutableStateFlow<String?>(null)
+    private var pendingGrantAlert: String? = null
+
+    fun openGrantAlert(id: String) {
+        if (session.value == null) return
+        pendingGrantAlert = id
+        refresh()
+    }
     val widgetTab = MutableStateFlow<String?>(null)
     private var live: Job? = null
     private var refreshing = false
@@ -136,6 +143,7 @@ class KeyalaViewModel(application: Application) : AndroidViewModel(application) 
         generation++; jobs.cancel(); jobs = SupervisorJob(); live = null; refreshing = false
         clearStatementCache(getApplication())
         pendingAlert = null
+        pendingGrantAlert = null
         alertGrant.value = null
         opened = emptySet()
         inbox.edit { remove("opened") }
@@ -189,6 +197,9 @@ class KeyalaViewModel(application: Application) : AndroidViewModel(application) 
         refreshWidgets()
         if (session.value == null || refreshing) return
         refreshing = true
+        // An alert received mid-refresh needs a grant read started after that tap.
+        val alert = pendingGrantAlert
+        pendingGrantAlert = null
         val revisionAtStart = decisionRevision
         val startedAt = System.currentTimeMillis()
         val epoch = generation
@@ -216,7 +227,11 @@ class KeyalaViewModel(application: Application) : AndroidViewModel(application) 
                     val credentials = async { client.call("GET", "/v1/me/passkeys").objects() }
                     val results = listOf(pending.await(), past.await(), apps.await(), stored.await(), credentials.await())
                     val user = account.await(); val preference = prefs.await()
-                    if (epoch != generation || revisionAtStart != decisionRevision) return@coroutineScope
+                    if (epoch != generation) return@coroutineScope
+                    if (revisionAtStart != decisionRevision) {
+                        if (pendingGrantAlert == null) pendingGrantAlert = alert
+                        return@coroutineScope
+                    }
                     connected.value = true
                     val pendingItems = results[0]
                     val ids = pendingItems.map { it.text("id") }.toSet()
@@ -225,12 +240,20 @@ class KeyalaViewModel(application: Application) : AndroidViewModel(application) 
                     if (requestAlerts.value) getApplication<Application>().syncRequestBadges(ids - opened, startedAt)
                     requests.value = pendingItems
                     updateUnread()
-                    history.value = (results[1] + history.value).distinctBy { it.text("id") }; grants.value = results[2]; keys.value = results[3]; passkeys.value = results[4]; me.value = user; preferences.value = preference
+                    // Route only after loading grants, including a successful empty result.
+                    grants.value = results[2]
+                    if (alert != null && pendingGrantAlert == null) alertGrant.value = alert
+                    history.value = (results[1] + history.value).distinctBy { it.text("id") }; keys.value = results[3]; passkeys.value = results[4]; me.value = user; preferences.value = preference
                 }
                 detail.value?.text("id")?.let { id -> val revision = requestRevision; val result = client.call("GET", "/v1/me/requests/$id").jsonObject; if (requestSelection.matches(id, revision) && revisionAtStart == decisionRevision) detail.value = result }
                 if (link.value != null && link.value?.kind != "connect") loadLink()
                 flowId?.let { oauth.value = client.call("GET", "/v1/me/oauth/openrouter/flows/$it").jsonObject }
-            } finally { if (epoch == generation) refreshing = false }
+            } finally {
+                if (epoch == generation) {
+                    refreshing = false
+                    if (pendingGrantAlert != null) refresh()
+                }
+            }
         }
     }
     fun moreHistory() = action {
@@ -331,6 +354,12 @@ class KeyalaViewModel(application: Application) : AndroidViewModel(application) 
             verify = verify,
             stillCurrent = { connected.value && requestSelection.matches(id, revision) },
             latestRequest = { api.call("GET", "/v1/me/requests/$id").jsonObject },
+            onChanged = { latest ->
+                // Invalidate older refreshes without posting a decision on changed terms.
+                decisionRevision++
+                detail.value = latest
+                error.value = "request_changed"
+            },
             latestAgentGrant = { grantId -> api.call("GET", "/v1/me/grants").objects().firstOrNull { it.text("id") == grantId } },
         ) ?: return@action
         currentCoroutineContext().ensureActive()

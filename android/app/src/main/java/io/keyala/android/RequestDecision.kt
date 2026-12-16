@@ -30,6 +30,7 @@ internal suspend fun requestDecisionSnapshotAfterVerification(
     latestRequest: suspend () -> JsonObject?,
     latestAgentGrant: suspend (String) -> JsonObject?,
     now: () -> Instant = Instant::now,
+    onChanged: (JsonObject) -> Unit = {},
 ): JsonObject? {
     val id = reviewedRequest.text("id")
     if (id.isBlank() || reviewedRequest.text("status") != "pending") return null
@@ -51,7 +52,10 @@ internal suspend fun requestDecisionSnapshotAfterVerification(
     val latest = latestRequest() ?: return null
     currentCoroutineContext().ensureActive()
     if (currentSessionEpoch() != expectedSessionEpoch || !stillCurrent()) return null
-    if (!sameAgentDecisionSnapshot(reviewedRequest, latest)) return null
+    if (!sameAgentDecisionSnapshot(reviewedRequest, latest)) {
+        if (latest.text("id") == id) onChanged(latest)
+        return null
+    }
     if (approve && reviewedAgent && (grant == null || grant.text("id") != reviewedRequest.text("grant_id") || !agentGrantActive(grant, now()))) return null
     return latest
 }

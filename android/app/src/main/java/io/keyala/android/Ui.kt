@@ -253,7 +253,6 @@ import androidx.compose.ui.semantics.contentDescription
         }
         if (passwordLogin) PasswordLogin(vm) { passwordLogin = false }
         val reviewState = androidx.compose.runtime.saveable.rememberSaveableStateHolder()
-        LaunchedEffect(detail?.text("id")) { if (detail != null) tab = 0 }
         if (detail != null && session != null) {
             val item = detail!!
             reviewState.SaveableStateProvider(item.text("id")) {
@@ -275,6 +274,8 @@ import androidx.compose.ui.semantics.contentDescription
     val policyError = parseAgentPolicyError(value)
     val code = policyError?.code ?: value
     val localized = androidx.compose.ui.res.stringResource(when(code) {
+    "request_changed" -> R.string.request_changed
+    "connection_ended" -> R.string.connection_ended
     "coupon_not_found" -> R.string.coupon_error_not_found
     "coupon_revoked" -> R.string.coupon_error_revoked
     "coupon_expired" -> R.string.coupon_error_expired

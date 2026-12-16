@@ -35,6 +35,9 @@ internal fun JsonObject.needsPersonalKey(keys: List<JsonObject>) =
     }
 }
 
+internal fun activeAlertTarget(target: String, grants: List<JsonObject>): String? =
+    target.takeIf { grants.any { it.text("id") == target && it.text("revoked_at").isBlank() } }
+
 @Composable
 internal fun GrantList(vm: KeyalaViewModel, verify: suspend () -> Boolean, scroll: ScrollState, onNested: (Boolean) -> Unit) {
     val grants by vm.grants.collectAsStateWithLifecycle()
@@ -60,10 +63,12 @@ internal fun GrantList(vm: KeyalaViewModel, verify: suspend () -> Boolean, scrol
         modal = ""
         copied = false
     }
-    LaunchedEffect(alert, grants) {
-        if (alert != null && active.any { it.text("id") == alert }) {
-            select(alert)
-            vm.alertGrant.value = null
+    LaunchedEffect(alert) {
+        val target = alert ?: return@LaunchedEffect
+        if (vm.alertGrant.compareAndSet(target, null)) {
+            val id = activeAlertTarget(target, vm.grants.value)
+            select(id)
+            if (id == null) vm.error.value = "connection_ended"
         }
     }
     DisposableEffect(grant != null) {

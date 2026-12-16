@@ -31,4 +31,6 @@
     <string name="hub_activity">Recent activity</string>
     <string name="hub_left">Remaining</string>
     <string name="hub_refresh">Refresh</string>
+    <string name="request_changed">The request details or coupon balance changed. Review the updated request before deciding.</string>
+    <string name="connection_ended">This connection is no longer active.</string>
 </resources>
