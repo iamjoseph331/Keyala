@@ -3,6 +3,11 @@ import Foundation
 @main
 enum ContractTests {
     static func main() throws {
+        precondition(!APIError.shouldShowError(URLError(.cancelled)))
+        precondition(!APIError.shouldShowError(CancellationError()))
+        precondition(APIError.shouldShowError(APIError.http(400, "Bad request")))
+        precondition(APIError.shouldShowError(URLError(.timedOut)))
+
         let enabled = try JSONDecoder().decode(AuthenticationMethods.self, from: Data(#"{"google":true,"passkeys":true,"password":true}"#.utf8))
         let disabled = try JSONDecoder().decode(AuthenticationMethods.self, from: Data(#"{"google":true,"passkeys":true,"password":false}"#.utf8))
         let deployed = try JSONDecoder().decode(AuthenticationMethods.self, from: Data(#"{"google":true,"passkeys":true}"#.utf8))
