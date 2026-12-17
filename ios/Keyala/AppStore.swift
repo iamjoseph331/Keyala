@@ -475,6 +475,8 @@ import WidgetKit
         } catch {
             guard generation == contextGeneration, !Task.isCancelled else { return }
             if case APIError.unauthorized = error { signOut(preservePendingCoupon: true) }
+            // An edge 502/503/504 or a dropped connection on a background poll is retried by the next tick, not shown.
+            if polling, APIError.isTransient(error) { connected = false; return }
             report(error)
         }
     }
