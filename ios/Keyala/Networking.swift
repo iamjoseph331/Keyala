@@ -24,6 +24,11 @@ enum APIError: LocalizedError {
         }
     }
 
+    static func isTransient(_ error: Error) -> Bool {
+        if case APIError.http(let code, _) = error { return [502, 503, 504].contains(code) }
+        return error is URLError
+    }
+
     static func couponMessage(for type: String?) -> String? {
         switch type {
         case "coupon_expired": "This coupon has expired."
