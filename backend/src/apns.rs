@@ -102,16 +102,19 @@ pub async fn deliver(s: &AppState, cfg: &ApnsCfg, targets: &[Target], payload: &
             .send()
             .await;
         match r {
-            Ok(r) if r.status().is_success() => {}
+            Ok(r) if r.status().is_success() => tracing::info!("APNs accepted push"),
             Ok(r) => {
                 let code = r.status().as_u16();
                 let why = reason(&r.text().await.unwrap_or_default());
-                if code == 410
-                    || (code == 400 && matches!(why, "BadDeviceToken" | "DeviceTokenNotForTopic"))
-                {
+                if is_dead_token(code, why) {
+                    tracing::warn!("APNs dropped dead token: {code} {why}");
                     forget(s, t).await;
                 } else {
                     tracing::warn!("APNs rejected push: {code} {why}");
+                }
+                // 410 is an uninstalled app. A 400 bad token is also what a wrong environment (sandbox vs
+                // production) or topic looks like, so it is counted like any other failure.
+                if code != 410 {
                     push_failed(s, &format!("apns_{why}")).await;
                 }
             }
@@ -121,6 +124,10 @@ pub async fn deliver(s: &AppState, cfg: &ApnsCfg, targets: &[Target], payload: &
             }
         }
     }
+}
+
+fn is_dead_token(code: u16, why: &str) -> bool {
+    code == 410 || (code == 400 && matches!(why, "BadDeviceToken" | "DeviceTokenNotForTopic"))
 }
 
 /// APNs' documented `reason` values. Anything else is `other`: provider text never reaches the log.
@@ -239,6 +246,17 @@ mod tests {
         assert_eq!(reason(r#"{"reason":"BadDeviceToken"}"#), "BadDeviceToken");
         assert_eq!(reason(r#"{"reason":"sk-LEAKED secret text"}"#), "other");
         assert_eq!(reason("<html>sk-LEAKED</html>"), "other");
+    }
+
+    #[test]
+    fn only_dead_tokens_are_forgotten() {
+        assert!(is_dead_token(410, "Unregistered"));
+        assert!(is_dead_token(400, "BadDeviceToken"));
+        assert!(is_dead_token(400, "DeviceTokenNotForTopic"));
+        assert!(!is_dead_token(400, "BadTopic"));
+        assert!(!is_dead_token(403, "InvalidProviderToken"));
+        assert!(!is_dead_token(403, "BadEnvironmentKeyIdInToken"));
+        assert!(!is_dead_token(429, "TooManyRequests"));
     }
 
     #[test]

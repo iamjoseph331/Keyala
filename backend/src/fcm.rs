@@ -215,11 +215,12 @@ pub async fn deliver(
             .send()
             .await;
         match r {
-            Ok(r) if r.status().is_success() => {}
+            Ok(r) if r.status().is_success() => tracing::info!("FCM accepted push"),
             Ok(r) => {
                 let code = r.status().as_u16();
                 let reason = error_code(&r.text().await.unwrap_or_default());
                 if reason == Some("UNREGISTERED") {
+                    tracing::warn!("FCM dropped dead token: {code} UNREGISTERED");
                     forget(s, t).await;
                 } else {
                     if code == 401 {
