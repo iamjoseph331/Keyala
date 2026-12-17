@@ -30,9 +30,12 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.serialization.json.*
 
 internal fun JsonObject.billingVendor() = text("billing_vendor").ifBlank { text("vendor") }
-internal fun keyLabel(key: JsonObject) =
-    listOf(key.text("name"), key.text("last4").takeIf(String::isNotBlank)?.let { "••••$it" }.orEmpty())
-        .filter(String::isNotBlank).joinToString(" ").ifBlank { key.text("id") }
+internal fun keyLabel(key: JsonObject): String {
+    val name = key.text("name").trim()
+    val suffix = "••••" + key.text("last4")
+    if (key.text("last4").isBlank() || name.endsWith(suffix)) return name.ifBlank { key.text("id") }
+    return "$name $suffix".trim()
+}
 
 private val fallbackKeyProviders = listOf(
     json("id" to "openai", "name" to "OpenAI"),
@@ -53,7 +56,7 @@ internal fun eligibleKeys(keys: List<JsonObject>, vendor: String) =
 internal data class WalletScope(val type: String, val id: String? = null, val vendor: String? = null)
 
 @OptIn(ExperimentalMaterial3Api::class)
-@Composable internal fun WalletScreen(vm: KeyalaViewModel, verify: suspend () -> Boolean, open: (String) -> Unit, scan: () -> Unit, scroll: ScrollState, snackbar: SnackbarHostState, action: WalletAction?, consumed: () -> Unit, onNested: (Boolean) -> Unit) {
+@Composable internal fun WalletScreen(vm: KeyalaViewModel, verify: suspend () -> Boolean, open: (String) -> Unit, scan: () -> Unit, scroll: ScrollState, snackbar: SnackbarHostState, action: WalletAction?, consumed: () -> Unit, onKeyAdded: () -> Unit, onNested: (Boolean) -> Unit) {
     val keys by vm.keys.collectAsStateWithLifecycle()
     val refresh by vm.walletRefresh.collectAsStateWithLifecycle()
     val providers by vm.providers.collectAsStateWithLifecycle()
@@ -120,6 +123,7 @@ internal data class WalletScope(val type: String, val id: String? = null, val ve
     if (paste || editor == "metadata") {
         FlowTitle(if (paste) stringResource(R.string.shell_add) else t(Text.Edit), back)
         KeyEditor(vm, verify, addable, method, project, if (paste) null else selected ?: return) {
+            if (paste) onKeyAdded()
             paste = false; editor = null; reload++
         }
         return
@@ -251,7 +255,7 @@ internal data class WalletScope(val type: String, val id: String? = null, val ve
                             Text("${period.from} – ${period.to.minusDays(1)}", style = MaterialTheme.typography.labelLarge)
                             val total = summary?.let { metric.formatted(it.obj("totals"), locale) }
                             androidx.compose.animation.Crossfade(total ?: "—", animationSpec = androidx.compose.animation.core.tween(150), label = "metric") {
-                                Text(it, style = MaterialTheme.typography.displaySmall, fontWeight = FontWeight.Bold)
+                                AmountText(it, MaterialTheme.typography.displaySmall)
                             }
                             if (metric == WalletMetric.Usage && total != null) Text(stringResource(R.string.flow_tokens))
                         }

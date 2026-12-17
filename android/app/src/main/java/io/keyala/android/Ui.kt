@@ -130,12 +130,17 @@ import androidx.compose.ui.semantics.contentDescription
         val icons = listOf(R.drawable.ic_inbox, R.drawable.ic_tabs, R.drawable.ic_key, R.drawable.ic_gear)
         var agentConnectDialog by remember { mutableStateOf(false) }
         var agentConnectCode by remember { mutableStateOf("") }
-        var deferLinkForKey by remember { mutableStateOf(false) }
+        var deferredRevision by rememberSaveable { mutableStateOf<Int?>(null) }
+        val deferLinkForKey = deferredRevision == vm.linkRevision && link?.kind == "connect"
+        val resumeConnection = {
+            if (deferredRevision == vm.linkRevision) vm.reloadConnection()
+            deferredRevision = null
+        }
         var passwordLogin by remember { mutableStateOf(false) }
         val snackbarState = remember { SnackbarHostState() }
         val connectedName = connectedAgent.orEmpty().ifBlank { androidx.compose.ui.res.stringResource(R.string.agent_badge) }
         val connectedToast = androidx.compose.ui.res.stringResource(R.string.agent_connected_toast, connectedName)
-        LaunchedEffect(tab) { scroll.scrollTo(0); if (tab != 2) deferLinkForKey = false }
+        LaunchedEffect(tab) { scroll.scrollTo(0); if (tab != 2 && deferLinkForKey) resumeConnection() }
         LaunchedEffect(pendingAgentConnect, session) {
             if (session != null && pendingAgentConnect != null) {
                 agentConnectCode = pendingAgentConnect.orEmpty()
@@ -212,6 +217,11 @@ import androidx.compose.ui.semantics.contentDescription
                     )
                 }.verticalScroll(scroll).padding(horizontal = 16.dp, vertical = 10.dp)
                     .padding(bottom = if (showFab) 80.dp else 0.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    if (deferLinkForKey && tab == 2 && !nested) {
+                        Button(onClick = resumeConnection, enabled = !busy, modifier = Modifier.fillMaxWidth()) {
+                            Text(stringResource(R.string.resume_connection))
+                        }
+                    }
                     if (link != null && preview == null) {
                         if (link?.kind == "connect") {
                             Receipt {
@@ -230,7 +240,7 @@ import androidx.compose.ui.semantics.contentDescription
                     CompositionLocalProvider(LocalDepth provides shift) { when (tab) {
                         0 -> RequestList(vm, past, unread, { walletAction = WalletAction.Add; tab = 2 }) { past = it; vm.recentActivity.value = null }
                         1 -> GrantList(vm, verify, scroll) { nested = it }
-                        2 -> WalletScreen(vm, verify, open, scan, scroll, snackbarState, walletAction, { walletAction = null }) { nested = it }
+                        2 -> WalletScreen(vm, verify, open, scan, scroll, snackbarState, walletAction, { walletAction = null }, resumeConnection) { nested = it }
                         3 -> Settings(vm, identity, verify, notifications, { serverDialog = true }, scroll) { nested = it }
                     } }
                 }
@@ -259,7 +269,7 @@ import androidx.compose.ui.semantics.contentDescription
                 RequestDialog(vm, item, vm.requestRevision, if (item["coupon"] is JsonObject) ({ identity.verifyDevice() }) else verify)
             }
         }
-        if (preview != null && link != null && session != null && !(tab == 2 && deferLinkForKey)) key(vm.linkRevision) { LinkDialog(vm, link!!, preview!!, vm.linkRevision, verify) { deferLinkForKey = true; walletAction = WalletAction.Add; tab = 2 } }
+        if (preview != null && link != null && session != null && !(tab == 2 && deferLinkForKey)) key(vm.linkRevision) { LinkDialog(vm, link!!, preview!!, vm.linkRevision, verify) { deferredRevision = vm.linkRevision; walletAction = WalletAction.Add; tab = 2 } }
         var report by remember(session, server) { mutableStateOf<ReportContext?>(null) }
         report?.let { SupportReport(it, server) { report = null } }
         if (error != null && report == null) AlertDialog(dismissButton = {
@@ -298,6 +308,7 @@ import androidx.compose.ui.semantics.contentDescription
     "request_in_flight" -> R.string.error_request_in_flight
     "no_key" -> R.string.error_no_key
     "route_changed" -> R.string.error_route_changed
+    "coupon_unavailable" -> R.string.connect_coupon_unavailable
     "provider_changed" -> R.string.provider_changed
     "provider_unavailable" -> R.string.wallet_provider_unavailable
     "provider_permission_required" -> R.string.wallet_provider_permission_required
@@ -364,8 +375,11 @@ import androidx.compose.ui.semantics.contentDescription
                             Box(Modifier.sizeIn(minWidth = 38.dp, minHeight = 38.dp), contentAlignment = Alignment.Center) { Text(name.take(1)) }
                         }
                     }
+                    val stacked = androidx.compose.ui.platform.LocalDensity.current.fontScale >= 1.3f
+                    val amount = money(item[if (estimate) "estimated_usd" else "actual_usd"])
                     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         Text(name, style = MaterialTheme.typography.titleMedium)
+                        if (stacked) AmountText(amount)
                         if (agent) AgentSelfReported()
                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                             ProviderLogo(item.text("vendor"), 16.dp)
@@ -374,7 +388,7 @@ import androidx.compose.ui.semantics.contentDescription
                         if (item["coupon"] is JsonObject) RequestChip(stringResource(R.string.flow_coupon), true)
                     }
                     Column(Modifier.widthIn(max = 110.dp), horizontalAlignment = Alignment.End) {
-                        Text(money(item[if (estimate) "estimated_usd" else "actual_usd"]), fontWeight = FontWeight.Bold)
+                        if (!stacked) AmountText(amount)
                         if (estimate) Text(stringResource(R.string.flow_estimate), style = MaterialTheme.typography.labelSmall)
                         if (past) RequestChip(if (status == "completed") stringResource(R.string.flow_done) else statusText(status), status == "completed", status == "uncertain")
                     }
@@ -383,7 +397,7 @@ import androidx.compose.ui.semantics.contentDescription
         } }
         if (rows.any { it.text("status") == "uncertain" }) Text(stringResource(R.string.flow_uncertain), color = MaterialTheme.colorScheme.error)
     }
-    if (past && history.isNotEmpty()) Action(Text.More) { vm.moreHistory() }
+    if (past && vm.hasMoreHistory.collectAsStateWithLifecycle().value) Action(Text.More) { vm.moreHistory() }
     if (!connected) Hint(t(Text.Offline))
 }
 @Composable private fun NotificationSettings(vm: KeyalaViewModel, request: () -> Unit) {
@@ -640,7 +654,7 @@ private fun Modifier.observeReview(seconds: Int, stay: () -> Unit): Modifier =
     LaunchedEffect(Unit) { revealSheet.animateTo(1f, androidx.compose.animation.core.spring(dampingRatio = .82f)) }
     ModalBottomSheet(modifier = Modifier.graphicsLayer { scaleX = revealSheet.value }, onDismissRequest = vm::closeRequest, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
         containerColor = MaterialTheme.colorScheme.background) {
-        BoxWithConstraints(Modifier.fillMaxWidth().fillMaxHeight(.87f)) {
+        BoxWithConstraints(Modifier.fillMaxWidth().imePadding().fillMaxHeight(.87f)) {
             Column(Modifier.fillMaxWidth().observeReview(seconds, stay)
                 .verticalScroll(rememberScrollState()).heightIn(min = maxHeight).padding(horizontal = 18.dp, vertical = 8.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -651,7 +665,7 @@ private fun Modifier.observeReview(seconds: Int, stay: () -> Unit): Modifier =
                     Text(providerTitle(request.text("vendor")) + "  /  " + request.text("model"), style = MaterialTheme.typography.bodyMedium)
                 }
                 if (request.billingVendor() != request.text("vendor")) Field(Text.Billing, providerTitle(request.billingVendor()))
-                Text(money(actual ?: request["estimated_usd"]), style = MaterialTheme.typography.displaySmall, fontWeight = FontWeight.Bold)
+                AmountText(money(actual ?: request["estimated_usd"]), MaterialTheme.typography.displaySmall)
                 Text(t(if (actual != null) Text.Actual else Text.Estimate), style = MaterialTheme.typography.labelMedium)
                 if (coupon != null) CouponCreditCard(coupon, compact = true)
                 if (!pending) {

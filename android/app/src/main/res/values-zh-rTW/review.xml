@@ -26,7 +26,7 @@
     <string name="flow_allow">允許一次</string>
     <string name="flow_calls">允許 %1$d 次</string>
     <string name="flow_limit">允許上限 %1$s</string>
-    <string name="flow_trusted">允許並信任</string>
+    <string name="flow_trusted">允許並信任\n每日提醒 %1$s</string>
     <string name="flow_plus">本次 + %1$d 次</string>
     <string name="flow_coupon">優惠券</string>
     <string name="flow_uncertain">結果未明，可能已計費。未重試。</string>
@@ -37,4 +37,6 @@
     <string name="flow_tokens">詞元</string>
     <string name="flow_less">減少次數</string>
     <string name="flow_more">增加次數</string>
+    <string name="resume_connection">返回連線審閱</string>
+    <string name="connect_coupon_unavailable">這張優惠券已無法使用。請重新確認付款方式再連線。</string>
 </resources>

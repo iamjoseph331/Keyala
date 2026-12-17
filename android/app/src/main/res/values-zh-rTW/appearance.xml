@@ -9,7 +9,7 @@
     <string name="leaf_color">尤加利綠</string>
     <string name="ocean_color">海洋藍</string>
     <string name="plum_color">梅紫</string>
-    <string name="no_passkeys_here">這台伺服器不支援通行密鑰。你仍可開啟「在此裝置驗證」，用螢幕鎖定方式確認操作。</string>
+    <string name="no_passkeys_here">這台伺服器不支援通行密鑰。你仍可開啟「核准前驗證」，用螢幕鎖定方式確認操作。</string>
     <string name="login_password">Keyala 登入密碼</string>
     <string name="proof_password">請輸入登入 Keyala 時使用的密碼。手機解鎖圖形只在 Android 系統提示時繪製。</string>
     <string name="passkey_steps">先驗證 Keyala 帳號，再依照 Android 系統提示儲存通行密鑰。</string>

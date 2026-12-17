@@ -26,7 +26,7 @@
     <string name="flow_allow">今回のみ許可</string>
     <string name="flow_calls">%1$d 回許可</string>
     <string name="flow_limit">%1$s まで許可</string>
-    <string name="flow_trusted">信頼して許可</string>
+    <string name="flow_trusted">信頼して許可\n1日の通知額 %1$s</string>
     <string name="flow_plus">今回 ＋ %1$d 回</string>
     <string name="flow_coupon">クーポン</string>
     <string name="flow_uncertain">結果不明。課金の可能性あり。再試行なし。</string>
@@ -37,4 +37,6 @@
     <string name="flow_tokens">トークン</string>
     <string name="flow_less">回数を減らす</string>
     <string name="flow_more">回数を増やす</string>
+    <string name="resume_connection">接続の確認に戻る</string>
+    <string name="connect_coupon_unavailable">このクーポンは利用できなくなりました。接続する前に支払い方法を再確認してください。</string>
 </resources>

@@ -65,6 +65,8 @@ class KeyalaViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     val requests = MutableStateFlow<List<JsonObject>>(emptyList())
+    private val historyPageSize = 50
+    val hasMoreHistory = MutableStateFlow(false)
     val history = MutableStateFlow<List<JsonObject>>(emptyList())
     val grants = MutableStateFlow<List<JsonObject>>(emptyList())
     val walletRefresh = MutableStateFlow(0)
@@ -151,7 +153,7 @@ class KeyalaViewModel(application: Application) : AndroidViewModel(application) 
         approvedHere.value = false
         recentActivity.value = null
         inboxDestination.value = null
-        requests.value = emptyList(); history.value = emptyList(); grants.value = emptyList(); keys.value = emptyList(); providers.value = emptyList(); passkeys.value = emptyList()
+        requests.value = emptyList(); history.value = emptyList(); hasMoreHistory.value = false; grants.value = emptyList(); keys.value = emptyList(); providers.value = emptyList(); passkeys.value = emptyList()
         requestSelection.select(null); linkSelection.select(null); detail.value = null; preview.value = null; linkLoading.value = false; linkLoadError.value = null; pendingAgentConnectCode.value = null; connectedAgentLabel.value = null; me.value = buildJsonObject {}; preferences.value = buildJsonObject {}; oauth.value = null; flowId = null; busy.value = false; error.value = null
     }
     fun changeServer(raw: String) {
@@ -219,7 +221,7 @@ class KeyalaViewModel(application: Application) : AndroidViewModel(application) 
                         } while (isActive)
                         rows.distinctBy { it.text("id") }
                     }
-                    val past = async { client.call("GET", "/v1/me/requests?limit=50").objects() }
+                    val past = async { client.call("GET", "/v1/me/requests?limit=${historyPageSize + 1}").objects() }
                     val apps = async { client.call("GET", "/v1/me/grants").objects() }
                     val stored = async { client.call("GET", "/v1/me/keys").objects() }
                     val account = async { client.call("GET", "/v1/me").jsonObject }
@@ -243,7 +245,18 @@ class KeyalaViewModel(application: Application) : AndroidViewModel(application) 
                     // Route only after loading grants, including a successful empty result.
                     grants.value = results[2]
                     if (alert != null && pendingGrantAlert == null) alertGrant.value = alert
-                    history.value = (results[1] + history.value).distinctBy { it.text("id") }; keys.value = results[3]; passkeys.value = results[4]; me.value = user; preferences.value = preference
+                    // One extra row distinguishes a full final page from a page with a successor.
+                    val page = results[1]
+                    val previous = history.value
+                    val overlap = page.getOrNull(historyPageSize)?.text("id")
+                    val index = previous.indexOfFirst { it.text("id") == overlap }
+                    if (index < 0) {
+                        history.value = page.take(historyPageSize)
+                        hasMoreHistory.value = overlap != null
+                    } else {
+                        history.value = page.take(historyPageSize) + previous.drop(index)
+                    }
+                    keys.value = results[3]; passkeys.value = results[4]; me.value = user; preferences.value = preference
                 }
                 detail.value?.text("id")?.let { id -> val revision = requestRevision; val result = client.call("GET", "/v1/me/requests/$id").jsonObject; if (requestSelection.matches(id, revision) && revisionAtStart == decisionRevision) detail.value = result }
                 if (link.value != null && link.value?.kind != "connect") loadLink()
@@ -257,9 +270,13 @@ class KeyalaViewModel(application: Application) : AndroidViewModel(application) 
         }
     }
     fun moreHistory() = action {
+        if (!hasMoreHistory.value) return@action
         val cursor = history.value.lastOrNull()?.text("id") ?: return@action
-        val more = api.call("GET", "/v1/me/requests?limit=50&before_id=$cursor").objects()
-        history.value = (history.value + more).distinctBy { it.text("id") }
+        val more = api.call("GET", "/v1/me/requests?limit=${historyPageSize + 1}&before_id=$cursor").objects()
+        currentCoroutineContext().ensureActive()
+        if (history.value.lastOrNull()?.text("id") != cursor) return@action
+        history.value = (history.value + more.take(historyPageSize)).distinctBy { it.text("id") }
+        hasMoreHistory.value = more.size > historyPageSize && history.value.last().text("id") != cursor
     }
     fun showRequest(id: String) {
         if (!Regex("[A-Za-z0-9_-]{1,128}").matches(id)) return
@@ -286,12 +303,16 @@ class KeyalaViewModel(application: Application) : AndroidViewModel(application) 
         openReviewLink(parsed)
     }
     private fun openReviewLink(parsed: ReviewLink) {
-        linkSelection.select(parsed); link.value = parsed; preview.value = null; linkLoadError.value = null; loadLink()
+        linkSelection.select(parsed); linkLoading.value = false; link.value = parsed; preview.value = null; linkLoadError.value = null; loadLink()
     }
     fun code(value: String) {
         if (value.startsWith("KC-")) receive(value) else receive("keyala://connect/${value.trim().uppercase()}")
     }
     private fun linkPath(value: ReviewLink): String = "/v1/me/${if (value.kind == "login") "web-login" else value.kind}/${value.id}"
+    internal fun reloadConnection() {
+        val current = link.value ?: return
+        if (current.kind == "connect") openReviewLink(current)
+    }
     fun loadLink() {
         val selected = link.value ?: return
         if (session.value == null) return
@@ -330,7 +351,16 @@ class KeyalaViewModel(application: Application) : AndroidViewModel(application) 
         currentCoroutineContext().ensureActive()
         if (!connected.value || !linkSelection.matches(selected, revision)) return@action
         val body = if (selected.kind == "connect" && decision == "approve") shown.connectApproval(policy, billingVendor ?: shown.billingVendor(), keyId) else buildJsonObject {}
-        val result = api.call("POST", "${linkPath(selected)}/$decision", body)
+        val result = try {
+            api.call("POST", "${linkPath(selected)}/$decision", body)
+        } catch (e: ApiException) {
+            if (selected.kind != "connect" || e.status != 409 || e.code != "coupon_unavailable") throw e
+            if (linkSelection.matches(selected, revision)) {
+                error.value = "coupon_unavailable"
+                reloadConnection()
+            }
+            return@action
+        }
         if (linkSelection.matches(selected, revision)) {
             if (selected.kind == "connect" && decision == "approve" && shown.isAgent()) connectedAgentLabel.value = shown.text("client_label")
             if (selected.kind == "enroll" && decision == "confirm") {

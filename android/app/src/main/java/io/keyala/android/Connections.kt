@@ -106,7 +106,7 @@ internal fun GrantList(vm: KeyalaViewModel, verify: suspend () -> Boolean, scrol
                     Column(Modifier.widthIn(max = 120.dp), horizontalAlignment = Alignment.End) {
                         if (needs) RequestChip(stringResource(R.string.hub_missing), false, true)
                         else {
-                            Text(money(if (coupon != null) coupon["remaining_usd"] else item["spent_usd"]), fontWeight = FontWeight.Bold)
+                            AmountText(money(if (coupon != null) coupon["remaining_usd"] else item["spent_usd"]))
                             Text(if (coupon != null) stringResource(R.string.hub_left) else policyDescription(item.obj("policy")),
                                 style = MaterialTheme.typography.labelSmall)
                         }
@@ -124,7 +124,7 @@ internal fun GrantList(vm: KeyalaViewModel, verify: suspend () -> Boolean, scrol
     DepthMotion(id + activity, back)
     FlowTitle(if (activity) stringResource(R.string.shell_activity) else t(Text.Apps), back)
     if (activity) {
-        RecentActivity(history.filter { it.text("grant_id") == id }, vm::showRequest, vm::moreHistory)
+        RecentActivity(history.filter { it.text("grant_id") == id }, vm::showRequest, if (vm.hasMoreHistory.collectAsStateWithLifecycle().value) vm::moreHistory else null)
         return
     }
     if (agent) AgentIdentityHeader(grant) else {
@@ -146,7 +146,7 @@ internal fun GrantList(vm: KeyalaViewModel, verify: suspend () -> Boolean, scrol
             Text(label, Modifier.fillMaxWidth().padding(16.dp), fontWeight = FontWeight.Bold)
         }
     }
-    Text(money(grant["spent_usd"]), style = MaterialTheme.typography.displaySmall, fontWeight = FontWeight.Bold)
+    AmountText(money(grant["spent_usd"]), MaterialTheme.typography.displaySmall)
     grant.text("request_count").takeIf(String::isNotBlank)?.let { Field(Text.Requests, it) }
     BlockedSummary(grant)
     if (coupon != null) CouponCreditCard(coupon, compact = true)
@@ -189,14 +189,14 @@ internal fun GrantList(vm: KeyalaViewModel, verify: suspend () -> Boolean, scrol
     }
 }
 
-@Composable internal fun RecentActivity(rows: List<JsonObject>, open: (String) -> Unit, more: () -> Unit) {
+@Composable internal fun RecentActivity(rows: List<JsonObject>, open: (String) -> Unit, more: (() -> Unit)?) {
     Text(stringResource(R.string.hub_activity), style = MaterialTheme.typography.titleMedium)
     if (rows.isEmpty()) Hint(t(Text.Empty))
     Panel { rows.forEach { row ->
         PanelRow(row.text("model"), row.text("created_at").take(16).replace("T", " ") + "  " + statusText(row.text("status")),
             money(row["actual_usd"]), row.text("vendor")) { open(row.text("id")) }
     } }
-    TextButton(onClick = more) { Text(t(Text.More)) }
+    if (more != null) TextButton(onClick = more) { Text(t(Text.More)) }
 }
 
 @Composable

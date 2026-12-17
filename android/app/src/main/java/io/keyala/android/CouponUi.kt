@@ -71,7 +71,7 @@ fun CouponScreens(vm: KeyalaViewModel) {
                 } else if (detail != null) {
                     CouponDetail(detail, state.preview)
                     RecentActivity(history.filter { detail.text("id").isNotBlank() && it.obj("coupon").text("id") == detail.text("id") },
-                        vm::showRequest, vm::moreHistory)
+                        vm::showRequest, if (vm.hasMoreHistory.collectAsStateWithLifecycle().value) vm::moreHistory else null)
                 } else if (state.preview != null) {
                     key(state.code) { CouponPreviewScreen(state.preview!!, state.claiming, state.loading, state.uncertain, controller) }
                 } else {
