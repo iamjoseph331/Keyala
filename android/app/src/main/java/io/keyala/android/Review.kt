@@ -1,6 +1,9 @@
 package io.keyala.android
 
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -111,10 +114,19 @@ internal fun ReviewControls(modes: List<String>, request: JsonObject, ready: Boo
             IconButton(onClick = { count++ }, enabled = count < 1_000_000, modifier = Modifier.semantics { contentDescription = more }) { Text("+") }
         }
     }
+    val actions = remember { BringIntoViewRequester() }
+    var editing by remember(mode) { mutableStateOf(false) }
+    val keyboard = WindowInsets.ime.getBottom(LocalDensity.current)
+    LaunchedEffect(keyboard, editing) {
+        if (editing && keyboard > 0) {
+            withFrameNanos { }
+            actions.bringIntoView()
+        }
+    }
     if (mode == "budget" || mode == "trust") {
         if (mode == "trust") Hint(t(Text.TrustHint))
         OutlinedTextField(if (mode == "trust") alert else budget,
-            { if (mode == "trust") alert = it else budget = it }, Modifier.fillMaxWidth(),
+            { if (mode == "trust") alert = it else budget = it }, Modifier.fillMaxWidth().onFocusChanged { editing = it.isFocused },
             label = { Text(t(if (mode == "trust") Text.Trust else Text.Budget) + " (USD)") },
             singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal))
     }
@@ -132,7 +144,9 @@ internal fun ReviewControls(modes: List<String>, request: JsonObject, ready: Boo
     }
     val label = when (mode) {
         "count" -> stringResource(allowLabel(mode), count)
-        "budget" -> if (result.isSuccess) stringResource(allowLabel(mode), "$" + budget) else t(Text.Allow)
+        "trust", "budget" -> if (result.isSuccess) {
+            stringResource(allowLabel(mode), "$" + if (mode == "trust") alert else budget)
+        } else t(Text.Allow)
         else -> stringResource(allowLabel(mode))
     }
     if (result.isFailure && (if (mode == "budget") budget else alert).isNotBlank()) Hint(t(Text.InvalidAmount))
@@ -143,8 +157,8 @@ internal fun ReviewControls(modes: List<String>, request: JsonObject, ready: Boo
     }
     val allow: @Composable (Modifier) -> Unit = { modifier ->
         Button(onClick = { decide(true, result.getOrThrow()) }, enabled = ready && eligible && mode in modes && result.isSuccess,
-            modifier = modifier.heightIn(min = 52.dp)) {
-            androidx.compose.animation.Crossfade(label, animationSpec = androidx.compose.animation.core.tween(150), label = "scope") { Text(it) }
+            modifier = modifier.heightIn(min = 52.dp).bringIntoViewRequester(actions)) {
+            Text(label)
         }
     }
     if (large) {

@@ -6376,7 +6376,7 @@ async fn auth_methods_reports_what_is_configured() {
     let v = methods(test_cfg()).await;
     assert_eq!(
         v,
-        json!({"google": false, "passkeys": false, "passkey_rp_id": null})
+        json!({"google": false, "passkeys": false, "passkey_rp_id": null, "password": false})
     );
     // Google configured; an http public URL still means no passkeys
     let v = methods(Config {
@@ -6387,7 +6387,7 @@ async fn auth_methods_reports_what_is_configured() {
     .await;
     assert_eq!(
         v,
-        json!({"google": true, "passkeys": false, "passkey_rp_id": null})
+        json!({"google": true, "passkeys": false, "passkey_rp_id": null, "password": false})
     );
     // https public URL whose host is the RP ID
     let v = methods(Config {
@@ -6398,7 +6398,7 @@ async fn auth_methods_reports_what_is_configured() {
     .await;
     assert_eq!(
         v,
-        json!({"google": false, "passkeys": true, "passkey_rp_id": "app.keyala.io"})
+        json!({"google": false, "passkeys": true, "passkey_rp_id": "app.keyala.io", "password": false})
     );
     // https but the RP ID is another host (KEYALA_PASSKEY_RP_ID override): off
     let v = methods(Config {
@@ -6408,6 +6408,13 @@ async fn auth_methods_reports_what_is_configured() {
     })
     .await;
     assert_eq!(v["passkeys"], false);
+    // operator password account configured
+    let v = methods(Config {
+        password_login: Some(("reviewer".into(), [0; 32])),
+        ..test_cfg()
+    })
+    .await;
+    assert_eq!(v["password"], true);
 }
 
 // ---------- Plaza ----------

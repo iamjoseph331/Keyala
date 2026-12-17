@@ -407,6 +407,18 @@ pub(crate) async fn held_batch(
     .await?)
 }
 
+/// Has `user` claimed a coupon of `app`/`vendor`, in whatever state it is now?
+pub(crate) async fn ever_held(s: &AppState, user: &str, app: &str, vendor: &str) -> R<bool> {
+    Ok(sqlx::query_scalar(
+        "SELECT EXISTS(SELECT 1 FROM coupons c JOIN coupon_batches b ON b.id=c.batch_id WHERE c.user_id=? AND b.app_id=? AND b.vendor=?)",
+    )
+    .bind(user)
+    .bind(app)
+    .bind(vendor)
+    .fetch_one(&s.db)
+    .await?)
+}
+
 /// Can `coupon_id` fund a call (or, with `model: None`, a connect) of `user` on `app`/`vendor` right now? The coupon
 /// must be the user's, bound to this app and vendor (anything else is "not found": no information about other
 /// people's coupons), usable, cover the model and the estimate. Nothing is reserved here.

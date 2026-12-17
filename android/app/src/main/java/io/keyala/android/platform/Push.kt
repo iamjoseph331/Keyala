@@ -108,6 +108,7 @@ class KeyalaMessagingService : FirebaseMessagingService() {
         val intent = Intent(this, MainActivity::class.java).apply {
             flags = Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
             action = "io.keyala.android.$category.$target"
+            putExtra("session_tag", message.data["session_tag"])
             putExtra(if (daily) "alert_grant" else "request_id", target)
         }
         val id = target.hashCode()

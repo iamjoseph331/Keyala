@@ -49,9 +49,9 @@ window.KEYALA_STRINGS = {
   "hero.stats": "See your usage and costs ↓",
   "hero.subhead": "Use AI apps without sharing your API key.",
   "_title": "Keyala — Your Key, Your Call",
-  "hero.tag": "Free beta / Open source",
+  "hero.tag": "Invite-only beta / Open source",
   "hero.h1": "Your Key, Your Call",
-  "hero.lead": "Approve what runs. See where your API spend goes. Keep your key out of connected apps, review prompts and estimated costs on your phone, and track usage over time.",
+  "hero.lead": "Review the prompt and estimated cost on your phone. Keyala’s server stores your key encrypted and decrypts it to send approved requests. You pay your AI provider directly. Keyala charges no fee.",
   "beta": "Apply for the TestFlight beta",
   "beta.url": "https://docs.google.com/forms/d/e/1FAIpQLSddMRVhjBQLox1MpTvwVm9EW3-hT8ZfHLHZLMSJdGFO6qSLZA/viewform",
   "hero.dev": "I build AI apps →",
@@ -62,31 +62,16 @@ window.KEYALA_STRINGS = {
   "rc.byv": "you, 12:38",
   "rc.key": "Key shared with app",
   "rc.keyv": "never",
-  "rc.paid": "You paid",
+  "rc.paid": "Estimated cost",
   "rc.fee": "Keyala fee",
   "roles.h": "Who does what",
   "roles.lead": "Your app gets a grant token. Keyala handles your key. You stay in control.",
   "roles.1h": "The builder makes the app",
   "roles.1p": "Connect with a scoped token instead of collecting user keys.",
   "roles.2h": "Keyala asks you first",
-  "roles.2p": "Shows the request and its price, waits for your yes, keeps the receipt.",
+  "roles.2p": "New connections start with a prompt and cost estimate for you to review before each call.",
   "roles.3h": "You decide and pay",
-  "roles.3p": "Approve on your iPhone. Your provider bills only the calls you allowed.",
-  "cmp.h": "Per call, not per month",
-  "cmp.lead": "Two ways to pay for AI apps. Only one of them charges you when you're not using it.",
-  "cmp.ak": "The usual way",
-  "cmp.ah": "A subscription per app",
-  "cmp.a1": "Monthly fee whether you use it or not",
-  "cmp.a2": "Hard to see what you actually used",
-  "cmp.a3": "Cancel flows, renewals, reminders",
-  "cmp.a4": "A new plan for every new tool you try",
-  "cmp.bk": "With Keyala",
-  "cmp.bh": "Your key, billed per call",
-  "cmp.b1": "Your provider bills only what ran, at their price",
-  "cmp.b2": "Every call has a receipt you can open",
-  "cmp.b3": "Set a budget, or stop any app with one tap",
-  "cmp.b4": "One key works across every Keyala-ready app",
-  "cmp.note": "Keyala is free during the beta and adds no markup. Provider prices are set by the provider.",
+  "roles.3p": "Approve or deny on your phone. Your provider bills your account for API usage.",
   "dv.k": "For developers",
   "dv.h": "Add BYOK without collecting API keys",
   "dv.lead": "Users pay their AI provider directly. Your app gets a scoped token. Keyala decrypts the key to forward approved calls.",
@@ -95,17 +80,19 @@ window.KEYALA_STRINGS = {
   "dv.prompt": "Read https://keyala.io/llms.txt and https://keyala.io/byok/alternatives/. Compare Keyala with direct BYOK for my project. Explain who can access keys, when approval is needed and when another approach fits better. Check current availability. Do not run code or make API calls.",
   "dv.copy": "Copy",
   "dv.ok": "Copied",
-  "dv.1h": "Change the base URL",
-  "dv.1p": "Official OpenAI and Anthropic SDKs, as they are.",
+  "dv.1h": "Configure the SDK",
+  "dv.1p": "Use the Keyala base URL and the paired app’s grant token. Handle pending approvals (HTTP 202).",
   "dv.2h": "Add the connect button",
   "dv.2p": "One script tag. Users pair by QR, link or code.",
   "dv.3h": "See how it's used",
   "dv.3p": "Calls, cost and models in your dashboard. Never your users' prompts.",
-  "now.h": "Where Keyala is today",
-  "now.rh": "Ready to use",
-  "now.rp": "Approve calls on iPhone · OpenAI, Anthropic, OpenRouter · ask, count, budget or trust · full history and receipts · revoke anytime · web console · open source and self-hostable",
-  "now.nh": "Coming along",
-  "now.np": "Open TestFlight · <em>exploring</em>: coupons so builders can cover your first try",
+  "now.agent": "Read the agent preview guide →",
+  "dv.mock": "Try the local demo without a key",
+  "now.h": "Two ways to use Keyala",
+  "now.rh": "App integration",
+  "now.rp": "Scan a compatible app’s QR code with Keyala on iPhone. The app gets a scoped token. You approve each call at first and can set limits later. The iPhone beta is invite-only.",
+  "now.nh": "Coding agent (staging preview)",
+  "now.np": "For a second opinion in Claude Code or Codex, pair a local MCP server with the staging app. Agent access expires after 24 hours and starts with approval for each call.",
   "end.h": "Your Key, Your Call",
   "end.p": "Use AI apps without sharing your API key. Approve, understand and control your usage.",
   'nav.agents': 'For Agents', 'nav.dev': 'Developers', 'nav.users': 'Users', 'nav.news': 'News', 'nav.console': 'Console', 'nav.ex': 'Examples',
@@ -174,11 +161,11 @@ window.KEYALA_STRINGS = {
   "value.1p": "批准前，先看完整提示詞與預估費用。",
   "value.1h": "決定要執行什麼",
   "hero.stats": "看看用量與費用能告訴你什麼 ↓",
-  "hero.subhead": "用自己的金鑰，決定每一次呼叫。",
+  "hero.subhead": "用 AI App，無須交出 API 金鑰。",
   "_title": "Keyala — Your Key, Your Call",
-  "hero.tag": "免費測試版 / 開放原始碼",
+  "hero.tag": "邀請制測試 / 開放原始碼",
   "hero.h1": "Your Key, Your Call",
-  "hero.lead": "決定哪些請求可以執行，也看懂 API 費用花在哪裡。應用拿不到你的金鑰；你在手機審閱提示詞與預估費用，並追蹤日常用量。",
+  "hero.lead": "在手機上確認提示詞和預估費用。Keyala 伺服器加密保管你的金鑰，轉送已授權的請求時會解密使用。你直接付費給 AI 供應商，Keyala 不收費。",
   "beta": "申請加入 TestFlight 測試",
   "beta.url": "https://docs.google.com/forms/d/e/1FAIpQLScZ6H3MQPmWKsn67xAm0i98mfkRwOAguFTYtPIQwpgvSNqANw/viewform",
   "hero.dev": "我開發 AI 應用 →",
@@ -189,31 +176,16 @@ window.KEYALA_STRINGS = {
   "rc.byv": "你，12:38",
   "rc.key": "金鑰交給 App",
   "rc.keyv": "從不",
-  "rc.paid": "你支付",
+  "rc.paid": "預估費用",
   "rc.fee": "Keyala 手續費",
   "roles.h": "誰負責什麼",
   "roles.lead": "應用取得授權權杖，Keyala 處理金鑰，決定權留在你手上。",
   "roles.1h": "開發者做出 App",
   "roles.1p": "用限定權限的權杖連接，不必收集使用者的金鑰。",
   "roles.2h": "Keyala 先問你",
-  "roles.2p": "顯示請求內容和價格，等你同意，並保留收據。",
+  "roles.2p": "剛連線時，每次呼叫前都會請你確認提示詞和預估費用。",
   "roles.3h": "你決定，也由你付費",
-  "roles.3p": "在 iPhone 上核准。供應商只會收取你允許的呼叫費用。",
-  "cmp.h": "按次計費，不是按月",
-  "cmp.lead": "付費使用 AI 應用有兩種方式，只有一種會在你沒用的時候也收錢。",
-  "cmp.ak": "常見做法",
-  "cmp.ah": "每個 App 一份訂閱",
-  "cmp.a1": "不管有沒有用，每月照收",
-  "cmp.a2": "很難看出實際用了多少",
-  "cmp.a3": "取消流程、續約、提醒",
-  "cmp.a4": "每試一個新工具就多一份方案",
-  "cmp.bk": "使用 Keyala",
-  "cmp.bh": "你的金鑰，按次計費",
-  "cmp.b1": "供應商只收實際執行的部分，價格由供應商決定",
-  "cmp.b2": "每次呼叫都有收據可以查看",
-  "cmp.b3": "設定預算，或一鍵停用任何 App",
-  "cmp.b4": "一把金鑰，所有支援 Keyala 的 App 都能用",
-  "cmp.note": "測試期間 Keyala 免費，也不另外加價。模型價格由供應商決定。",
+  "roles.3p": "在手機上批准或拒絕。供應商依你的 API 用量計費。",
   "dv.k": "給開發者",
   "dv.h": "支援 BYOK，應用程式不必接收金鑰",
   "dv.lead": "使用者直接付費給 AI 供應商。你的應用只取得限定權限的權杖，Keyala 會解密金鑰以轉送獲准的請求。",
@@ -222,19 +194,21 @@ window.KEYALA_STRINGS = {
   "dv.prompt": "請閱讀 https://keyala.io/llms.txt 和 https://keyala.io/zh-Hant/byok/alternatives/ ，依我的專案比較 Keyala 與直接使用自備金鑰的做法。說明誰能接觸金鑰、何時需要批准、何時其他方案更適合，並確認目前開放狀態。請勿執行程式或呼叫 API。",
   "dv.copy": "複製",
   "dv.ok": "已複製",
-  "dv.1h": "改掉 base URL",
-  "dv.1p": "官方 OpenAI 與 Anthropic SDK 照常使用。",
+  "dv.1h": "設定 SDK",
+  "dv.1p": "使用 Keyala 的 API 網址和配對取得的授權憑證，並處理等待批准的回應（HTTP 202）。",
   "dv.2h": "加上連線按鈕",
   "dv.2p": "一個 script 標籤，使用者用 QR code、連結或代碼配對。",
   "dv.3h": "查看使用情況",
   "dv.3p": "儀表板顯示呼叫次數、費用和模型，但絕不包含使用者的提示詞。",
-  "now.h": "Keyala 目前的進度",
-  "now.rh": "已經可以使用",
-  "now.rp": "在 iPhone 上核准呼叫 · OpenAI、Anthropic、OpenRouter · 每次詢問、限定次數、預算或信任 · 完整紀錄與收據 · 隨時撤銷 · 網頁控制台 · 開放原始碼，可自行架設",
-  "now.nh": "正在進行",
-  "now.np": "公開 TestFlight · <em>探索中</em>：讓開發者替你負擔第一次試用的 Coupon",
+  "now.agent": "查看 Agent 預覽指南 →",
+  "dv.mock": "免金鑰試跑本機示範",
+  "now.h": "兩種使用方式",
+  "now.rh": "串接 App",
+  "now.rp": "用 iPhone 上的 Keyala 掃描合作 App 的 QR Code。App 取得的憑證只能在授權範圍內使用。預設逐次批准，之後可設定額度。iPhone 測試採邀請制。",
+  "now.nh": "程式開發 Agent（staging 預覽）",
+  "now.np": "想在 Claude Code 或 Codex 裡徵詢另一個模型的意見？用 staging 版 Keyala 與本機 MCP 伺服器配對。Agent 授權 24 小時後到期，預設逐次批准。",
   "end.h": "Your Key, Your Call",
-  "end.p": "用自己的金鑰，決定每一次呼叫。批准請求、看懂用量、掌握授權。",
+  "end.p": "用 AI App，無須交出 API 金鑰。批准請求、看懂用量、掌握授權。",
   'nav.agents': '給 Agents', 'nav.dev': '開發者', 'nav.users': '使用者', 'nav.news': '消息', 'nav.console': '控制台', 'nav.ex': '範例',
   'dev.link': '閱讀開發者文件',
   "dev.reg": "登錄你的應用程式（逐步說明）",
@@ -301,11 +275,11 @@ window.KEYALA_STRINGS = {
   "value.1p": "許可する前に、プロンプト全文と見積額を確認。",
   "value.1h": "実行する内容を決める",
   "hero.stats": "利用状況と費用を見る ↓",
-  "hero.subhead": "あなたのAPIキー。使い方は、あなたが決める。",
+  "hero.subhead": "API キーを渡さずに AI アプリを使えます。",
   "_title": "Keyala — Your Key, Your Call",
-  "hero.tag": "無料ベータ / オープンソース",
+  "hero.tag": "招待制ベータ / オープンソース",
   "hero.h1": "Your Key, Your Call",
-  "hero.lead": "実行する内容を決め、APIの費用が何に使われたかを確認できます。キーをアプリに渡さず、スマートフォンでプロンプトと見積額を確認し、日々の利用状況を把握できます。",
+  "hero.lead": "スマホでプロンプトと概算料金を確認できます。Keyala のサーバーは API キーを暗号化して保管し、許可されたリクエストを送る際に復号します。料金は AI 提供元に直接支払います。Keyala は無料です。",
   "beta": "TestFlight テストに申し込む",
   "beta.url": "https://docs.google.com/forms/d/e/1FAIpQLScOsjVCVL7aF0uxFCZnQ1nd2Da1DHQhVUQ3o6Ze7bTOvLDuew/viewform",
   "hero.dev": "AIアプリを作る →",
@@ -316,31 +290,16 @@ window.KEYALA_STRINGS = {
   "rc.byv": "あなた、12:38",
   "rc.key": "アプリへのキー共有",
   "rc.keyv": "なし",
-  "rc.paid": "支払額",
+  "rc.paid": "概算料金",
   "rc.fee": "Keyala手数料",
   "roles.h": "それぞれの役割",
   "roles.lead": "アプリには許可トークン。キーは Keyala が扱い、決定権はあなたに。",
   "roles.1h": "開発者がアプリを作る",
   "roles.1p": "ユーザーのキーを預からず、権限を限定したトークンで接続できます。",
   "roles.2h": "Keyalaがまずあなたに聞く",
-  "roles.2p": "リクエストと料金を見せ、あなたの許可を待ち、レシートを残します。",
+  "roles.2p": "連携直後は毎回、送信前にプロンプトと概算料金を確認できます。",
   "roles.3h": "あなたが決めて、支払う",
-  "roles.3p": "iPhoneで承認。プロバイダーが請求するのは、あなたが許可した呼び出しだけです。",
-  "cmp.h": "月額ではなく、1回ごと",
-  "cmp.lead": "AIアプリの支払い方は2通り。使っていないときにも請求されるのは、片方だけです。",
-  "cmp.ak": "よくある方法",
-  "cmp.ah": "アプリごとのサブスク",
-  "cmp.a1": "使っても使わなくても毎月請求",
-  "cmp.a2": "実際にどれだけ使ったか分かりにくい",
-  "cmp.a3": "解約手続き、更新、リマインダー",
-  "cmp.a4": "新しいツールを試すたびに新しいプラン",
-  "cmp.bk": "Keyalaなら",
-  "cmp.bh": "自分のキーで、1回ごとに",
-  "cmp.b1": "プロバイダーが請求するのは実行した分だけ。料金はプロバイダーの価格",
-  "cmp.b2": "すべての呼び出しにレシート",
-  "cmp.b3": "予算を決める、またはワンタップでアプリを停止",
-  "cmp.b4": "1つのキーで、Keyala対応アプリすべてに",
-  "cmp.note": "ベータ期間中、Keyalaは無料で、上乗せもありません。モデルの料金はプロバイダーが決めます。",
+  "roles.3p": "スマホで承認または拒否します。API の利用料は提供元から請求されます。",
   "dv.k": "開発者向け",
   "dv.h": "APIキーを受け取らずにBYOKを導入",
   "dv.lead": "利用料はユーザーが AI プロバイダーに直接支払います。アプリには権限を限定したトークンが渡り、Keyala がキーを復号して許可されたリクエストを転送します。",
@@ -349,19 +308,21 @@ window.KEYALA_STRINGS = {
   "dv.prompt": "https://keyala.io/llms.txt と https://keyala.io/ja/byok/alternatives/ を読み、このプロジェクトで Keyala と直接 BYOK を使う場合を比較してください。誰がキーを扱うか、いつ承認が必要か、他の方法が向く条件と現在の提供状況を説明してください。コードの実行や API 呼び出しは不要です。",
   "dv.copy": "コピー",
   "dv.ok": "コピーしました",
-  "dv.1h": "base URLを変える",
-  "dv.1p": "公式のOpenAI、Anthropic SDKがそのまま使えます。",
+  "dv.1h": "SDK を設定する",
+  "dv.1p": "Keyala のベース URL とペアリングで取得したトークンを使い、承認待ち（HTTP 202）に対応します。",
   "dv.2h": "接続ボタンを置く",
   "dv.2p": "scriptタグ1つ。ユーザーはQR、リンク、コードでペアリング。",
   "dv.3h": "使われ方を見る",
   "dv.3p": "ダッシュボードに呼び出し数、費用、モデル。ユーザーのプロンプトは含みません。",
-  "now.h": "Keyalaの現在地",
-  "now.rh": "すぐ使えるもの",
-  "now.rp": "iPhoneで呼び出しを承認 · OpenAI、Anthropic、OpenRouter · 毎回確認、回数、予算、信頼 · 履歴とレシート · いつでも取り消し · Webコンソール · オープンソース、セルフホスト可",
-  "now.nh": "準備中",
-  "now.np": "公開TestFlight · <em>検討中</em>：開発者が最初のお試し分を負担できるクーポン",
+  "now.agent": "プレビューの手順を見る →",
+  "dv.mock": "キー不要のローカルデモを試す",
+  "now.h": "Keyala の 2 つの使い方",
+  "now.rh": "アプリ連携",
+  "now.rp": "iPhone の Keyala で対応アプリの QR コードを読み取ると、アプリに権限を限定したトークンが渡ります。最初は毎回承認し、あとから上限を設定できます。iPhone 版は招待制のベータです。",
+  "now.nh": "開発エージェント（ステージング版プレビュー）",
+  "now.np": "Claude Code や Codex から別のモデルに意見を聞くには、ローカルの MCP サーバーをステージング版の Keyala とペアリングします。初期設定では毎回承認が必要で、認可は 24 時間で切れます。",
   "end.h": "Your Key, Your Call",
-  "end.p": "あなたのAPIキー。使い方は、あなたが決める。許可、利用状況、アクセスを自分の手で管理。",
+  "end.p": "API キーを渡さずに AI アプリを使えます。許可、利用状況、アクセスを自分の手で管理。",
   'nav.agents': 'エージェント向け', 'nav.dev': '開発者', 'nav.users': 'ユーザー', 'nav.news': 'ニュース', 'nav.console': 'コンソール', 'nav.ex': 'サンプル',
   'dev.link': '開発者ドキュメントを読む',
   "dev.reg": "アプリを登録する（手順）",
@@ -415,10 +376,10 @@ window.KEYALA_STRINGS = {
 
 <section class="hero"><div class="wrap">
   <div>
-    <span class="pill" data-i18n="hero.tag">Free beta / Open source</span>
+    <span class="pill" data-i18n="hero.tag">Invite-only beta / Open source</span>
     <h1 data-i18n="hero.h1">Your Key, Your Call</h1>
     <p class="hero-subhead" data-i18n="hero.subhead">Use AI apps without sharing your API key.</p>
-    <p class="lead" data-i18n="hero.lead">Approve what runs. See where your API spend goes. Keep your key out of connected apps, review prompts and estimated costs on your phone, and track usage over time.</p>
+    <p class="lead" data-i18n="hero.lead">Review the prompt and estimated cost on your phone. Keyala’s server stores your key encrypted and decrypts it to send approved requests. You pay your AI provider directly. Keyala charges no fee.</p>
     <div class="cta">
       <a class="beta" data-i18n-href="beta.url" href="https://docs.google.com/forms/d/e/1FAIpQLSddMRVhjBQLox1MpTvwVm9EW3-hT8ZfHLHZLMSJdGFO6qSLZA/viewform"><span class="plane"><svg viewBox="0 0 64 64" aria-hidden="true"><path d="M3 38 61 14 38 56 29 43Z" fill="#fff" stroke="#1B2620" stroke-width="2.5" stroke-linejoin="round"/><path d="M29 43 61 14 24 39Z" fill="#DCE8E0" stroke="#1B2620" stroke-width="2.5" stroke-linejoin="round"/><circle cx="21" cy="17" r="6" fill="#BBCDBD" stroke="#1B2620" stroke-width="2"/><circle cx="39" cy="17" r="6" fill="#BBCDBD" stroke="#1B2620" stroke-width="2"/><ellipse cx="30" cy="25" rx="10" ry="9" fill="#F4F1EA" stroke="#1B2620" stroke-width="2"/><circle cx="26" cy="23" r="1.6" fill="#1B2620"/><circle cx="34" cy="23" r="1.6" fill="#1B2620"/><ellipse cx="30" cy="27.5" rx="2.6" ry="3.2" fill="#1B2620"/><path d="M22 33c3 3 13 3 16 0" fill="none" stroke="#1B2620" stroke-width="2" stroke-linecap="round"/></svg></span><span data-i18n="beta">Apply for the TestFlight beta</span></a>
       <a class="text" href="#byok" data-i18n="hero.dev">I build AI apps →</a>
@@ -427,15 +388,31 @@ window.KEYALA_STRINGS = {
   </div>
   <div class="receipt-wrap">
     <svg class="peek" viewBox="0 140 1024 680" aria-hidden="true"><circle cx="265" cy="360" r="160" fill="#fff" stroke="#C9D8C5" stroke-width="10"/><circle cx="759" cy="360" r="160" fill="#fff" stroke="#C9D8C5" stroke-width="10"/><circle cx="265" cy="360" r="94" fill="#C9DBC7"/><circle cx="759" cy="360" r="94" fill="#C9DBC7"/><path d="M247 560C247 323 350 251 512 251s265 72 265 309v260H247Z" fill="#fff"/><circle cx="389" cy="492" r="23" fill="#1F3329"/><circle cx="635" cy="492" r="23" fill="#1F3329"/><circle cx="350" cy="590" r="30" fill="#F7C9B8"/><circle cx="674" cy="590" r="30" fill="#F7C9B8"/><path d="M455 505c0-43 24-71 57-71s57 28 57 71v84c0 34-25 57-57 57s-57-23-57-57Z" fill="#1F3329"/></svg>
-    <div class="receipt" role="img" aria-label="Example receipt: Interview Prepper, approved by you, key never shared, you paid $0.0169, Keyala fee $0.00">
+    <div class="receipt">
       <div class="top"><b data-i18n="rc.h">Receipt</b><span class="ex" data-i18n="rc.ex">example</span></div>
       <hr>
       <div class="row"><span data-i18n="rc.app">App</span><span>Interview Prepper</span></div>
       <div class="row"><span data-i18n="rc.by">Approved by</span><span data-i18n="rc.byv">you, 12:38</span></div>
       <div class="row"><span data-i18n="rc.key">Key shared with app</span><span data-i18n="rc.keyv">never</span></div>
       <hr>
-      <div class="total"><span data-i18n="rc.paid">You paid</span><strong>$0.0169</strong></div>
+      <div class="total"><span data-i18n="rc.paid">Estimated cost</span><strong>$0.0169</strong></div>
       <div class="fee"><span data-i18n="rc.fee">Keyala fee</span><span>$0.00</span></div>
+    </div>
+  </div>
+</div></section>
+
+<section class="paths"><div class="wrap">
+  <h2 data-i18n="now.h">Two ways to use Keyala</h2>
+  <div class="now">
+    <div>
+      <h3 data-i18n="now.rh">App integration</h3>
+      <p data-i18n="now.rp">Scan a compatible app’s QR code with Keyala on iPhone. The app gets a scoped token. You approve each call at first and can set limits later. The iPhone beta is invite-only.</p>
+      <a href="guide/" data-i18n="usr.link">Read the user guide</a>
+    </div>
+    <div>
+      <h3 data-i18n="now.nh">Coding agent (staging preview)</h3>
+      <p data-i18n="now.np">For a second opinion in Claude Code or Codex, pair a local MCP server with the staging app. Agent access expires after 24 hours and starts with approval for each call.</p>
+      <a href="agents/#main" data-i18n="now.agent">Read the agent preview guide →</a>
     </div>
   </div>
 </div></section>
@@ -468,8 +445,8 @@ window.KEYALA_STRINGS = {
   <p class="lead" data-i18n="roles.lead">Your app gets a grant token. Keyala handles your key. You stay in control.</p>
   <div class="roles-line"><ol class="roles">
     <li><div class="dot"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m16 18 6-6-6-6M8 6l-6 6 6 6"/></svg></div><h3 data-i18n="roles.1h">The builder makes the app</h3><p data-i18n="roles.1p">Connect with a scoped token instead of collecting user keys.</p></li>
-    <li><div class="dot"><svg viewBox="0 0 1024 1024" aria-hidden="true"><circle cx="265" cy="360" r="160" fill="#FAF7F2"/><circle cx="759" cy="360" r="160" fill="#FAF7F2"/><circle cx="265" cy="360" r="94" fill="#BBCDBD"/><circle cx="759" cy="360" r="94" fill="#BBCDBD"/><path d="M247 520C247 323 350 251 512 251s265 72 265 269c0 176-104 270-265 270S247 696 247 520Z" fill="#FAF7F2"/><circle cx="389" cy="492" r="23" fill="#1F3329"/><circle cx="635" cy="492" r="23" fill="#1F3329"/><path d="M455 505c0-43 24-71 57-71s57 28 57 71v84c0 34-25 57-57 57s-57-23-57-57Z" fill="#1F3329"/></svg></div><h3 data-i18n="roles.2h">Keyala asks you first</h3><p data-i18n="roles.2p">Shows the request and its price, waits for your yes, keeps the receipt.</p></li>
-    <li><div class="dot"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="6" y="2" width="12" height="20" rx="3"/><path d="M10 18h4"/></svg></div><h3 data-i18n="roles.3h">You decide and pay</h3><p data-i18n="roles.3p">Approve on your iPhone. Your provider bills only the calls you allowed.</p></li>
+    <li><div class="dot"><svg viewBox="0 0 1024 1024" aria-hidden="true"><circle cx="265" cy="360" r="160" fill="#FAF7F2"/><circle cx="759" cy="360" r="160" fill="#FAF7F2"/><circle cx="265" cy="360" r="94" fill="#BBCDBD"/><circle cx="759" cy="360" r="94" fill="#BBCDBD"/><path d="M247 520C247 323 350 251 512 251s265 72 265 269c0 176-104 270-265 270S247 696 247 520Z" fill="#FAF7F2"/><circle cx="389" cy="492" r="23" fill="#1F3329"/><circle cx="635" cy="492" r="23" fill="#1F3329"/><path d="M455 505c0-43 24-71 57-71s57 28 57 71v84c0 34-25 57-57 57s-57-23-57-57Z" fill="#1F3329"/></svg></div><h3 data-i18n="roles.2h">Keyala asks you first</h3><p data-i18n="roles.2p">New connections start with a prompt and cost estimate for you to review before each call.</p></li>
+    <li><div class="dot"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="6" y="2" width="12" height="20" rx="3"/><path d="M10 18h4"/></svg></div><h3 data-i18n="roles.3h">You decide and pay</h3><p data-i18n="roles.3p">Approve or deny on your phone. Your provider bills your account for API usage.</p></li>
   </ol></div>
 </div></section>
 
@@ -481,18 +458,6 @@ window.KEYALA_STRINGS = {
     <figure class="demo"><img src="media/keyala-request-completed.jpg" alt="" data-i18n-alt="see.a2" width="720" height="1565" loading="lazy"></figure>
   </div>
   <p class="muted see-cap" data-i18n="see.cap">Native app demo with a local mock provider.</p>
-</div></section>
-
-<section class="white"><div class="wrap">
-  <div class="center">
-    <h2 data-i18n="cmp.h">Per call, not per month</h2>
-    <p class="lead" data-i18n="cmp.lead">Two ways to pay for AI apps. Only one of them charges you when you're not using it.</p>
-  </div>
-  <div class="cmp">
-    <div class="old"><div class="k" data-i18n="cmp.ak">The usual way</div><h3 data-i18n="cmp.ah">A subscription per app</h3><ul><li data-i18n="cmp.a1">Monthly fee whether you use it or not</li><li data-i18n="cmp.a2">Hard to see what you actually used</li><li data-i18n="cmp.a3">Cancel flows, renewals, reminders</li><li data-i18n="cmp.a4">A new plan for every new tool you try</li></ul></div>
-    <div class="new"><div class="k" data-i18n="cmp.bk">With Keyala</div><h3 data-i18n="cmp.bh">Your key, billed per call</h3><ul><li data-i18n="cmp.b1">Your provider bills only what ran, at their price</li><li data-i18n="cmp.b2">Every call has a receipt you can open</li><li data-i18n="cmp.b3">Set a budget, or stop any app with one tap</li><li data-i18n="cmp.b4">One key works across every Keyala-ready app</li></ul></div>
-  </div>
-  <p class="cmp-note" data-i18n="cmp.note">Keyala is free during the beta and adds no markup. Provider prices are set by the provider.</p>
 </div></section>
 
 <section id="byok"><div class="wrap">
@@ -532,12 +497,12 @@ window.KEYALA_STRINGS = {
     };
   </script>
   <ol class="dsteps">
-    <li><h3 data-i18n="dv.1h">Change the base URL</h3><p data-i18n="dv.1p">Official OpenAI and Anthropic SDKs, as they are.</p><code>base_url="https://app.keyala.io/v1/openai"</code></li>
-    <li><h3 data-i18n="dv.2h">Add the connect button</h3><p data-i18n="dv.2p">One script tag. Users pair by QR, link or code.</p><code>&lt;keyala-connect app="app_…"&gt;</code></li>
+    <li><h3 data-i18n="dv.1h">Configure the SDK</h3><p data-i18n="dv.1p">Use the Keyala base URL and the paired app’s grant token. Handle pending approvals (HTTP 202).</p><code>base_url="https://app.keyala.io/v1/openai"</code></li>
+    <li><h3 data-i18n="dv.2h">Add the connect button</h3><p data-i18n="dv.2p">One script tag. Users pair by QR, link or code.</p><code>&lt;keyala-connect app="app_…" vendor="openai"&gt;&lt;/keyala-connect&gt;</code></li>
     <li><h3 data-i18n="dv.3h">See how it's used</h3><p data-i18n="dv.3p">Calls, cost and models in your dashboard. Never your users' prompts.</p></li>
   </ol>
   <div class="developer-report-showcase"><div><h3 data-i18n="stats.dev.h">Which models get used? When is it used?</h3><p data-i18n="stats.dev.p">Track daily requests, costs by model and usage by country and time of day.</p></div><figure><a href="media/stats/developer-report-demo-en.jpg" title="Open the full-size demo screenshot" data-i18n-title="stats.open"><img src="media/stats/developer-report-demo-en.jpg" width="1280" height="1743" loading="lazy" decoding="async" alt="Paperplane demo developer report with daily requests, model costs, countries and usage heatmap." data-i18n-alt="stats.dev.alt"></a><small data-i18n="stats.badge">Example</small></figure></div>
-  <p class="links"><a href="/byok/alternatives/" data-i18n="dv.compare">Compare BYOK architectures</a><a href="#register" data-i18n="dev.reg">Register your app (step by step)</a><a href="docs/" data-i18n="dev.link">Read the developer docs</a></p>
+  <p class="links"><a href="https://github.com/iamjoseph331/Keyala#-run-it-locally" data-i18n="dv.mock">Try the local demo without a key</a><a href="/byok/alternatives/" data-i18n="dv.compare">Compare BYOK architectures</a><a href="#register" data-i18n="dev.reg">Register your app (step by step)</a><a href="docs/" data-i18n="dev.link">Read the developer docs</a></p>
 </div></section>
 
 <section id="register"><div class="wrap">
@@ -562,15 +527,6 @@ window.KEYALA_STRINGS = {
   </div>
   <a href="privacy/" data-i18n="tr.link">Read the privacy details</a>
 
-</div></section>
-
-<section><div class="wrap">
-  <h2 data-i18n="now.h">Where Keyala is today</h2>
-  <div class="now">
-    <div><h3 data-i18n="now.rh">Ready to use</h3><p data-i18n="now.rp">Approve calls on iPhone · OpenAI, Anthropic, OpenRouter · ask, count, budget or trust · full history and receipts · revoke anytime · web console · open source and self-hostable</p></div>
-    <div><h3 data-i18n="now.nh">Coming along</h3><p data-i18n-html="now.np">Open TestFlight · <em>exploring</em>: coupons so builders can cover your first try</p></div>
-  </div>
-  <p style="margin-top:20px"><a href="guide/" data-i18n="usr.link">Read the user guide</a></p>
 </div></section>
 
 <section class="closing"><div class="wrap"><div class="box">

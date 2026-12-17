@@ -1,20 +1,29 @@
+<!-- Launcher RemoteViews use framework ImageView, not AppCompat tint attributes. -->
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
-    android:id="@+id/widget_root"
-    android:layout_width="match_parent"
-    android:layout_height="match_parent"
-    android:padding="12dp"
-    android:orientation="vertical"
-    android:background="@drawable/widget_background">
-    <TextView android:id="@+id/widget_title" android:layout_width="match_parent" android:layout_height="wrap_content"
-        android:text="@string/widget_inbox_title" android:textColor="@color/widget_primary" android:textSize="14sp"
-        android:maxLines="2" android:ellipsize="end" android:accessibilityHeading="true" />
-    <TextView android:id="@+id/widget_value" android:layout_width="match_parent" android:layout_height="wrap_content"
-        android:text="@string/wallet_unknown_cost" android:textColor="@color/widget_primary" android:textSize="24sp"
-        android:maxLines="2" android:ellipsize="end" />
-    <TextView android:id="@+id/widget_source" android:layout_width="match_parent" android:layout_height="wrap_content"
-        android:text="@string/widget_source" android:textColor="@color/widget_secondary" android:textSize="11sp"
-        android:maxLines="3" android:ellipsize="end" />
+    xmlns:tools="http://schemas.android.com/tools" tools:ignore="UseAppTint"
+    android:id="@+id/widget_root" android:layout_width="match_parent" android:layout_height="match_parent"
+    android:orientation="vertical" android:paddingHorizontal="12dp" android:paddingVertical="12dp"
+    android:gravity="center_vertical" android:background="@drawable/widget_inbox_background">
+    <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:gravity="center_vertical">
+        <ImageView android:layout_width="18dp" android:layout_height="18dp" android:src="@drawable/ic_inbox"
+            android:tint="@color/widget_inbox_ink" android:importantForAccessibility="no" />
+        <TextView android:id="@+id/widget_title" android:layout_width="0dp" android:layout_weight="1" android:layout_height="wrap_content"
+            android:layout_marginStart="7dp" android:text="@string/widget_inbox_title" android:textColor="@color/widget_inbox_detail"
+            android:fontFamily="sans-serif-medium" android:textSize="13sp" android:maxLines="2" android:accessibilityHeading="true" />
+        <ImageView android:layout_width="12dp" android:layout_height="12dp" android:src="@drawable/ic_next"
+            android:tint="@color/widget_inbox_detail" android:importantForAccessibility="no" />
+    </LinearLayout>
+    <LinearLayout android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1" android:gravity="center_vertical">
+        <TextView android:id="@+id/widget_value" android:layout_width="0dp" android:layout_weight="1" android:layout_height="match_parent"
+            android:gravity="center_vertical" android:text="—" android:textColor="@color/widget_inbox_ink"
+            android:fontFamily="sans-serif-medium" android:maxLines="1" android:includeFontPadding="false"
+            android:autoSizeTextType="uniform" android:autoSizeMinTextSize="11sp" android:autoSizeMaxTextSize="44sp" android:autoSizeStepGranularity="1sp" />
+        <ImageView android:id="@+id/widget_mascot" android:layout_width="34dp" android:layout_height="34dp"
+            android:src="@drawable/spot_koala" android:importantForAccessibility="no" />
+    </LinearLayout>
     <TextView android:id="@+id/widget_notice" android:layout_width="match_parent" android:layout_height="wrap_content"
-        android:text="@string/widget_open_app" android:textColor="@color/widget_secondary" android:textSize="11sp"
-        android:maxLines="2" android:ellipsize="end" />
+        android:textColor="@color/widget_inbox_ink" android:textSize="11sp" android:maxLines="2" android:ellipsize="end" android:visibility="gone" />
+    <TextView android:id="@+id/widget_source" android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:text="@string/widget_source" android:textColor="@color/widget_inbox_detail" android:textSize="11sp"
+        android:maxLines="1" android:ellipsize="end" />
 </LinearLayout>

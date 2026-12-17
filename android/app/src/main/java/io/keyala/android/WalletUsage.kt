@@ -165,7 +165,7 @@ internal fun UsagePanel(vm: KeyalaViewModel, scope: WalletScope, metric: WalletM
     val cursorColor = MaterialTheme.colorScheme.onSurface
     val groupColors = listOf(Color(0xFF52A57B), Color(0xFFDC8854), Color(0xFF8288D2), Color(0xFF429AC9), Color(0xFFC85F83), Color(0xFFB19A48))
     val locale = LocalConfiguration.current.locales[0]
-    Text(metric.formatted(data.obj("totals"), locale) ?: "—", style = MaterialTheme.typography.headlineLarge)
+    AmountText(metric.formatted(data.obj("totals"), locale) ?: "—", MaterialTheme.typography.headlineLarge)
     Text("${period.from} – ${period.to.minusDays(1)} UTC", style = MaterialTheme.typography.bodySmall)
     val chartLabel = t(if (metric == WalletMetric.Money) Text.CostChart else Text.TokenChart)
     val stacks = remember(groups, period, metric) { walletChart(groups, period, metric) }

@@ -13,6 +13,11 @@ class RedesignTest {
         put("coupon", json("batch_id" to "batch", "status" to "active"))
     }
 
+    @Test fun defaultKeyNameShowsTheSuffixOnlyOnce() {
+        assertEquals("Gemini ••••1234", keyLabel(json("name" to "Gemini ••••1234", "last4" to "1234")))
+        assertEquals("Work ••••1234", keyLabel(json("name" to "Work", "last4" to "1234")))
+    }
+
     @Test fun scopesAndActionsMatchTheReviewedGrant() {
         assertEquals(listOf("once", "count", "budget", "trust"), app.reviewModes())
         assertEquals(listOf("once", "count", "budget"), json("grant_kind" to "agent").reviewModes())

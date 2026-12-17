@@ -12,6 +12,7 @@ import androidx.browser.customtabs.CustomTabsIntent
 import androidx.appcompat.app.AppCompatActivity
 import androidx.lifecycle.ViewModelProvider
 import io.keyala.android.platform.Identity
+import io.keyala.android.platform.pushSessionMatches
 
 class MainActivity : AppCompatActivity() {
     private lateinit var model: KeyalaViewModel
@@ -35,6 +36,16 @@ class MainActivity : AppCompatActivity() {
         intent.getStringExtra(widgetTabExtra)?.takeIf { it == "wallet" || it == "inbox" }?.let {
             model.widgetTab.value = it
             intent.removeExtra(widgetTabExtra)
+        }
+        // A notification can be tapped after the receiving session has changed.
+        if (intent.hasExtra("alert_grant") || intent.hasExtra("request_id")) {
+            val tag = intent.getStringExtra("session_tag")
+            intent.removeExtra("session_tag")
+            if (!pushSessionMatches(model.session.value, tag)) {
+                intent.removeExtra("alert_grant")
+                intent.removeExtra("request_id")
+                return
+            }
         }
         intent.getStringExtra("alert_grant")?.let {
             intent.removeExtra("alert_grant")

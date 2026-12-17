@@ -62,7 +62,7 @@ HTTPS origin must be opened only after explicitly selecting that server.
 The operator password sign-in is for a configured backend fallback account, and is
 not a public email/password sign-up flow. For local mock testing, run the backend
 with `KEYALA_VENDOR_MOCK=1` and a dedicated `KEYALA_PASSWORD_LOGIN` account, select
-`http://10.0.2.2:<port>` on the emulator, then use Operator sign-in. Fake vendor
+`http://10.0.2.2:<port>` on the emulator, then use Sign in with password. Fake vendor
 keys must only be used on that mock backend. No paid provider call is required.
 
 ## Coupon recipient flow

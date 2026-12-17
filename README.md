@@ -9,18 +9,24 @@
 <h1 align="center">Keyala</h1>
 
 <p align="center">
-  <strong>Your key. Your call.</strong><br>
-  <em>Open-source bring-your-own-key (BYOK) infrastructure for AI apps and coding agents.<br>
-Users pay their AI provider directly. Your app receives a scoped token and never sees their provider key.</em>
+  <strong>Your Key, Your Call</strong><br>
+  Open-source bring-your-own-key (BYOK) for AI apps.
 </p>
 
-**Is Keyala a fit?** Use it when people want to review prompts and estimated costs on their phones before an app spends their money. New app connections start with per-call approval. Users can later set call or spending limits or allow trusted apps. [Coding agent access](site/agents/keyala-for-agents.md) is a separate staging preview.
+Review the prompt and estimated cost on your phone before an app calls a model.
+The Keyala server stores your provider key encrypted and decrypts it to forward authorized calls.
+The connected app gets a scoped token. Your AI provider bills you directly.
+Keyala is a free, non-commercial project. For sponsored calls, the coupon issuer pays.
 
-**Check the trade-offs.** Initial pairing needs a phone and interactive approval adds latency. For unattended jobs from the first call, consider a service account. The hosted Keyala server decrypts keys to forward requests. If you cannot trust that operator, [self-host](site/docs/keyala.md) or choose a local design.
+| What do you want to do? | Start here |
+| --- | --- |
+| Try it without a phone or API key | [Run the local demo](#-run-it-locally) with a simulated phone and a mock provider. |
+| Use a compatible app | [Apply for an iPhone TestFlight invitation](https://keyala.io/) and [follow the user guide](https://keyala.io/guide/). New connections ask every time. You can set limits later. |
+| Build an app for other people | [Register your app and connect users](site/docs/keyala.md). Allow time for phone approval. |
+| Get a second opinion in Claude Code or Codex | [Keyala for Agents](site/agents/keyala-for-agents.md) is a **staging preview**. Pair a local MCP server separately. Each grant expires after 24 hours. |
 
-[Try the mock demo](#-run-it-locally) with a fake key and simulated phone, or [ask your coding agent to evaluate Keyala](https://keyala.io/#byok).
-
-Keyala is a non-commercial concept project: Keyala charges nothing, you pay your providers directly (a coupon is paid by its issuer), and the best part is having fun building it.
+**When to choose another approach.** If your first call must run unattended, consider a service account.
+If you cannot trust a hosted server with keys and prompts, [self-host](site/docs/keyala.md) or keep calls local.
 
 <p align="center">
   <a href="https://keyala.io/"><img src="https://img.shields.io/badge/Website-keyala.io-3D7A57?style=for-the-badge" alt="Website: keyala.io"></a>
@@ -39,7 +45,6 @@ Keyala is a non-commercial concept project: Keyala charges nothing, you pay your
   <img src="https://img.shields.io/badge/Rust-Axum-B7410E?style=flat-square&logo=rust&logoColor=white" alt="Rust + Axum">
   <img src="https://img.shields.io/badge/SQLite-encrypted_at_rest-003B57?style=flat-square&logo=sqlite&logoColor=white" alt="SQLite, encrypted at rest">
   <img src="https://img.shields.io/badge/iOS_17+-SwiftUI-F05138?style=flat-square&logo=swift&logoColor=white" alt="iOS 17+, SwiftUI">
-  <img src="https://img.shields.io/badge/Providers-OpenAI_%7C_Anthropic_%7C_OpenRouter-3D7A57?style=flat-square" alt="Providers: OpenAI, Anthropic, OpenRouter">
   <img src="https://img.shields.io/badge/Web_SDK-keyala.js-1F1B16?style=flat-square&logo=javascript&logoColor=white" alt="Web SDK keyala.js">
   <img src="https://img.shields.io/badge/Hosted_on-Render-46E3B7?style=flat-square&logo=render&logoColor=white" alt="Hosted on Render">
 </p>
@@ -98,7 +103,9 @@ Your AI app             Keyala                     User's iPhone
 
 ## 🛠 For developers
 
-**Easy.** Keep the official OpenAI or Anthropic SDK. Change the base URL, use the grant token as the API key.
+**Server integration.** The [app guide](site/docs/keyala.md) covers OpenAI, Anthropic and OpenRouter.
+After pairing, configure the SDK with the Keyala base URL and grant token.
+If approval takes longer than the initial wait, poll the request ID returned with HTTP 202.
 
 ```python
 from openai import OpenAI
@@ -110,11 +117,11 @@ client = OpenAI(
 )
 ```
 
-**Browser apps need no server.** One script tag, one call:
+**Browser integration.** Register the site origin, replace the App ID and keep the app secret out of the page.
 
 ```html
 <script src="https://app.keyala.io/sdk/keyala.js"></script>
-<script>
+<script type="module">
   const { grant_token } = await Keyala.connect({ app: "app_...", vendor: "anthropic" });
 </script>
 ```
@@ -131,7 +138,7 @@ and the [API contract](docs/PLAN.md).
 
 Claude Code and Codex can call Gemini through [`keyala-agent`](sdk/agent-mcp/), a local MCP
 server. Your API key stays in Keyala. You review each call on your phone by default.
-This preview requires the **staging** app. Production access is disabled.
+Use the **staging** app for this preview. Public production access is unconfirmed.
 
 **1. Install on macOS** (Apple silicon or Intel). The binary is signed and notarized.
 The trust command applies only to this cask.
@@ -187,7 +194,7 @@ for request tracking and [the design](docs/keyala-for-agents.md) for details (�
 - **Intuitive.** Scan a QR code to connect an app. Tap Allow or Deny.
 - **Transparent.** Read the full prompt before it runs and the full response after.
 - **Your limits.** Approve once, a set number of calls, a budget, or trust with alerts. Revoke any time.
-- **Safer by design.** Apps never see your key. A new app starts on ask-every-time. Web sign-ins are read-only.
+- **Safer by design.** Apps never see your key. A new app starts on ask-every-time. Approve requests on your phone.
 
 **Providers.** Add an OpenAI or Anthropic key from your computer at
 [app.keyala.io/add-key](https://app.keyala.io/add-key) (scan, paste, confirm on the phone),
@@ -208,7 +215,7 @@ in English, 繁體中文 and 日本語.
 
 ## 🚀 Run it locally
 
-You need Rust, Node.js 20+, `curl`, `jq` and `openssl` (Xcode for the iOS app).
+You need Rust with Cargo, Node.js 20+ with npm, Bash, `curl`, `jq`, `sqlite3` and `openssl`.
 
 ```sh
 git clone https://github.com/iamjoseph331/Keyala.git
@@ -216,8 +223,14 @@ cd Keyala
 bash sdk/demo.sh --simulate-phone
 ```
 
-This starts a throwaway server with a fake key and a mock provider, so no credits are spent.
-`--simulate-phone` plays the phone's part. To use the real iOS app instead, drop the flag, open
+Leave this terminal running. In a second terminal, run the two commands printed under
+**Run the example in another terminal** to install and start the chat app with its temporary secret.
+Open [localhost:3000](http://localhost:3000), connect Keyala and send a short message.
+Look for the connection and request approvals in the first terminal and a mock reply in the browser.
+Press Ctrl+C in both terminals to stop.
+
+The demo uses a fake key and a mock provider, so no credits are spent.
+`--simulate-phone` plays the phone's part. To try the iOS Simulator with Xcode, drop the flag, open
 [the Xcode project](ios/Keyala/Keyala.xcodeproj), turn on **Settings > Developer options**, point it at
 `http://localhost:8080` and sign in as `demo@keyala.dev`. See [iOS setup](ios/README.md).
 

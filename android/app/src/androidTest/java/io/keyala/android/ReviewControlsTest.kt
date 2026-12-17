@@ -38,6 +38,27 @@ class ReviewControlsTest {
         ui.runOnIdle { org.junit.Assert.assertEquals(0, sent) }
     }
 
+    @Test fun trustReflectsDailyAlertWithoutSubmitting() {
+        val item = json("grant_kind" to "app", "estimated_usd" to "0.01")
+        ui.setContent {
+            MaterialTheme {
+                Column(Modifier.verticalScroll(rememberScrollState())) {
+                    ReviewControls(item.reviewModes(), item, true, true, rememberReviewDraft()) { _, _ -> error("Unexpected submission") }
+                }
+            }
+        }
+        ui.onNodeWithText(context.getString(R.string.flow_trust)).performScrollTo().performClick()
+        val field = ui.onNode(hasSetTextAction())
+        for (amount in listOf("1.25", "0.50")) {
+            field.performTextReplacement(amount)
+            ui.onNodeWithText(context.getString(R.string.flow_trusted, "$" + amount)).performScrollTo().assertIsDisplayed().assertIsEnabled()
+        }
+        for (invalid in listOf("-1", "0", "")) {
+            field.performTextReplacement(invalid)
+            ui.onNodeWithText(context.getString(R.string.allow)).assertIsNotEnabled()
+        }
+    }
+
     @Test fun nextCallsSurvivesRestorationAndLargeText() {
         val restore = StateRestorationTester(ui)
         val item = json("grant_kind" to "app")

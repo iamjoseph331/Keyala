@@ -1,6 +1,52 @@
 {
   "sourceLanguage": "en",
   "strings": {
+    "Verifying with Apple permanently deletes your account.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Verifying with Apple permanently deletes your account."
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "完成 Apple 驗證後，帳號將永久刪除。"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Apple での認証が完了すると、アカウントは完全に削除されます。"
+          }
+        }
+      }
+    },
+    "This permanently deletes your Keyala account, keys, permissions and history. Provider accounts and subscriptions are unaffected.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This permanently deletes your Keyala account, keys, permissions and history. Provider accounts and subscriptions are unaffected."
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "這會永久刪除你的 Keyala 帳號、金鑰、權限和紀錄。供應商帳號和訂閱不受影響。"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Keyala のアカウント、キー、権限、履歴を完全に削除します。プロバイダーのアカウントや契約には影響しません。"
+          }
+        }
+      }
+    },
     "Cost exceeds the limit": {
       "extractionState": "manual",
       "localizations": {

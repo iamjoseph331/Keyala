@@ -105,8 +105,7 @@ import WidgetKit
     @Published private var session: AuthenticatedSession?
     var account: AccountProfile? { session?.user }
     var supportsPasswordSignIn: Bool {
-        let server = AppPreferences.builtInURL(for: serverURL)
-        return server == AppPreferences.stagingURL || server == AppPreferences.reviewURL
+        authenticationMethods?.supportsPasswordSignIn(on: serverURL) == true
     }
     private var demoLoaded = false
     @Published private(set) var contextGeneration = 0
@@ -293,6 +292,8 @@ import WidgetKit
     }
     func signInPassword(username: String, password: String) async {
         guard supportsPasswordSignIn else { return }
+        // Email passwords yield a web-only session, never an app session.
+        guard !username.contains("@") else { reportAuthenticationError(APIError.invalidCredentials); return }
         await signIn { try await $0.passwordLogin(username: username, password: password) }
     }
     private func signIn(using authenticate: (APIClient) async throws -> AuthenticatedSession) async {

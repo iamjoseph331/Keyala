@@ -18,6 +18,8 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
@@ -103,7 +105,7 @@ internal fun ShellActions(
 }
 
 @Composable private fun MenuAction(label: Int, icon: Int, action: () -> Unit) {
-    Surface(onClick = action, shape = RoundedCornerShape(20.dp), shadowElevation = 2.dp) {
+    Surface(onClick = action, modifier = Modifier.semantics { role = Role.Button }, shape = RoundedCornerShape(20.dp), shadowElevation = 2.dp) {
         Row(Modifier.heightIn(min = 52.dp).padding(horizontal = 18.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             Text(stringResource(label), Modifier.weight(1f, fill = false), fontWeight = FontWeight.SemiBold)
@@ -127,18 +129,28 @@ internal fun Panel(content: @Composable ColumnScope.() -> Unit) {
 }
 
 @Composable
+internal fun AmountText(value: String, style: androidx.compose.ui.text.TextStyle = LocalTextStyle.current) {
+    Text(value, Modifier.horizontalScroll(rememberScrollState()), style = style, softWrap = false,
+        maxLines = 1, fontWeight = FontWeight.Bold)
+}
+
+@Composable
 internal fun PanelRow(name: String, sub: String = "", amount: String = "", vendor: String = "",
                       warning: Boolean = false, icon: Int? = null, click: (() -> Unit)? = null) {
     Row(Modifier.fillMaxWidth().then(if (click == null) Modifier else Modifier.clickable(onClick = click))
         .heightIn(min = 62.dp).padding(horizontal = 14.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        val stacked = amount.isNotEmpty() && LocalDensity.current.fontScale >= 1.3f
         if (icon != null) HomeIcon(icon) else if (vendor.isNotEmpty()) ProviderLogo(vendor)
         Column(Modifier.weight(1f)) {
             Text(name, style = MaterialTheme.typography.titleMedium)
             if (sub.isNotBlank()) Text(sub, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            if (stacked) AmountText(amount, MaterialTheme.typography.titleMedium)
         }
         if (warning) Icon(androidx.compose.ui.res.painterResource(R.drawable.ic_info), t(Text.Attention), Modifier.size(18.dp), tint = Color(0xFFC17714))
-        if (amount.isNotEmpty()) Text(amount, Modifier.widthIn(max = 136.dp), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+        if (amount.isNotEmpty()) {
+            if (!stacked) Box(Modifier.widthIn(max = 136.dp)) { AmountText(amount, MaterialTheme.typography.titleMedium) }
+        }
         else if (click != null) HomeIcon(R.drawable.ic_next)
     }
 }

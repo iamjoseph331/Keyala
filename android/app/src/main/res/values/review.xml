@@ -26,7 +26,7 @@
     <string name="flow_allow">Allow once</string>
     <string name="flow_calls">Allow %1$d calls</string>
     <string name="flow_limit">Allow up to %1$s</string>
-    <string name="flow_trusted">Allow and trust</string>
+    <string name="flow_trusted">Allow and trust\nDaily alert %1$s</string>
     <string name="flow_plus">This + %1$d</string>
     <string name="flow_coupon">Coupon</string>
     <string name="flow_uncertain">Uncertain: may be charged. Not retried.</string>
@@ -37,4 +37,6 @@
     <string name="flow_tokens">tokens</string>
     <string name="flow_less">Fewer calls</string>
     <string name="flow_more">More calls</string>
+    <string name="resume_connection">Return to connection review</string>
+    <string name="connect_coupon_unavailable">This coupon is no longer available. Review the updated payment method before connecting.</string>
 </resources>
