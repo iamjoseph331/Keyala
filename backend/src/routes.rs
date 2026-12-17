@@ -537,6 +537,8 @@ pub async fn auth_methods(State(s): State<AppState>) -> Json<Value> {
         "google": !s.cfg.google_client_ids.is_empty(),
         "passkeys": passkeys,
         "passkey_rp_id": passkeys.then(|| s.cfg.passkey_rp_id.clone()),
+        // the operator or staging sample account can sign in with POST /v1/auth/password (web passwords don't count)
+        "password": s.cfg.password_login.is_some() || s.cfg.mock_login.is_some(),
     }))
 }
 
