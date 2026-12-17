@@ -3,6 +3,17 @@ import Foundation
 @main
 enum ContractTests {
     static func main() throws {
+        let enabled = try JSONDecoder().decode(AuthenticationMethods.self, from: Data(#"{"google":true,"passkeys":true,"password":true}"#.utf8))
+        let disabled = try JSONDecoder().decode(AuthenticationMethods.self, from: Data(#"{"google":true,"passkeys":true,"password":false}"#.utf8))
+        let deployed = try JSONDecoder().decode(AuthenticationMethods.self, from: Data(#"{"google":true,"passkeys":true}"#.utf8))
+        for server in [AppPreferences.productionURL, AppPreferences.stagingURL, AppPreferences.reviewURL] {
+            precondition(enabled.supportsPasswordSignIn(on: server))
+            precondition(!disabled.supportsPasswordSignIn(on: server))
+            precondition(deployed.supportsPasswordSignIn(on: server))
+        }
+        precondition(!enabled.supportsPasswordSignIn(on: "https://app.keyala.io.example.org"))
+        precondition(!deployed.supportsPasswordSignIn(on: "http://app.keyala.io"))
+
         let blockedGrant = try JSONDecoder().decode(GrantRecord.self, from: Data(#"{"id":"g","app":{"name":"Test"},"vendor":"openai","policy":{"mode":"ask"},"blocked_30d":{"since":"2026-12-12T01:02:03Z","total":3,"by_reason":{"cost_over_limit":3,"bad":null}}}"#.utf8))
         precondition(blockedGrant.blockedCalls?.since == "2026-12-12T01:02:03Z")
         precondition(blockedGrant.blockedCalls?.total == 3 && blockedGrant.blockedCalls?.byReason["cost_over_limit"] == 3)

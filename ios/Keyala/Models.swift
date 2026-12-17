@@ -963,7 +963,15 @@ struct AuthenticationMethods: Decodable {
     let google: Bool
     let passkeys: Bool
     let passkeyRPID: String?
-    enum CodingKeys: String, CodingKey { case google, passkeys; case passkeyRPID = "passkey_rp_id" }
+    let password: Bool?
+
+    func supportsPasswordSignIn(on server: String) -> Bool {
+        // Deployed built-in servers may still omit the capability flag.
+        guard AppPreferences.builtInURL(for: server) != nil else { return false }
+        return password ?? true
+    }
+
+    enum CodingKeys: String, CodingKey { case google, passkeys, password; case passkeyRPID = "passkey_rp_id" }
 }
 struct PasskeyProof: Encodable {
     let challengeID: String

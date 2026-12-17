@@ -1383,18 +1383,13 @@ struct GrantDetailView: View {
 
 struct AccountView: View {
     @EnvironmentObject private var store: AppStore
-    @State private var stagingUsername = ""
-    @State private var stagingPassword = ""
     @State private var confirmStop = false
     @State private var confirmSessions = false
     @State private var confirmSignOut = false
 
     var body: some View {
         Form {
-            Section {
-                PageHeader(eyebrow: "Keyala", title: "Account", subtitle: "Manage your sign-in.")
-                InfoBanner()
-            }.listRowBackground(KeyalaStyle.navy)
+            InfoBanner()
             Section("Profile") {
                 if store.demoMode {
                     Label("Sample data", systemImage: "person.crop.circle")
@@ -1404,17 +1399,12 @@ struct AccountView: View {
                         LabeledContent("Email", value: email)
                     }
                     LabeledContent("Account ID", value: account.id)
-                    LabeledContent("Server", value: store.serverURL)
-                    if account.authProvider == "google" {
-                        Text("Google manages your sign-in identity. This Keyala account is independent of Sign in with Apple.").font(.footnote).foregroundStyle(KeyalaStyle.muted)
-                    }
-                    if account.authProvider == "apple" {
-                        Text("Apple manages your sign-in identity. Change your email or Apple Account settings with Apple. You can set a separate web password in Account > Web password.").font(.footnote).foregroundStyle(KeyalaStyle.muted)
+                    if store.serverURL != AppPreferences.productionURL {
+                        LabeledContent("Server", value: store.serverURL)
                     }
                     Button("Sign out on this iPhone") { confirmSignOut = true }.disabled(store.busy)
                 } else {
                     AccountAuthenticationButtons(mode: .signIn)
-                    Text("New here? Continuing creates your Keyala account. Returning users sign in to the same account.").font(.footnote).foregroundStyle(KeyalaStyle.muted)
                 }
             }
             if !store.demoMode, store.account != nil {
@@ -1424,25 +1414,9 @@ struct AccountView: View {
                     if store.authenticationMethods?.passkeys == true { NavigationLink("Passkeys") { PasskeysView() } }
                     Button("Sign out other devices") { confirmSessions = true }.disabled(store.busy)
                     Button("Stop all app permissions", role: .destructive) { confirmStop = true }.disabled(store.busy)
-                    Text("Signing out devices does not revoke app permissions. Stop permissions separately if an app or token may be compromised.").font(.footnote).foregroundStyle(KeyalaStyle.muted)
                 }
-                Section("Delete account") {
+                Section {
                     NavigationLink("Delete Keyala account") { DeleteAccountView() }.disabled(store.busy)
-                    Text("Permanently remove your Keyala account, keys, permissions and history. Your provider accounts and subscriptions are separate.").font(.footnote).foregroundStyle(KeyalaStyle.muted)
-                }
-            }
-            if !store.demoMode, store.account == nil, store.supportsPasswordSignIn {
-                Section("Password sign-in") {
-                    TextField("Username", text: $stagingUsername)
-                        .textContentType(.username).textInputAutocapitalization(.never).autocorrectionDisabled()
-                    SecureField("Password", text: $stagingPassword)
-                        .textContentType(.password)
-                    Button("Sign in with password") {
-                        let username = stagingUsername.trimmingCharacters(in: .whitespacesAndNewlines)
-                        let password = stagingPassword
-                        stagingPassword = ""
-                        Task { await store.signInPassword(username: username, password: password) }
-                    }.disabled(store.busy || stagingUsername.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || stagingPassword.isEmpty)
                 }
             }
             if store.developerOptions, !store.demoMode, store.account == nil, !store.supportsPasswordSignIn, store.serverURL != AppPreferences.productionURL {
@@ -1455,8 +1429,10 @@ struct AccountView: View {
                     Text("Available when the server enables development login.").font(.footnote).foregroundStyle(KeyalaStyle.muted)
                 }
             }
-        }.scrollContentBackground(.hidden).background(KeyalaStyle.navy.ignoresSafeArea()).navigationBarTitleDisplayMode(.inline)
-        .task(id: store.serverURL) { await store.loadAuthenticationMethods() }
+        }.scrollContentBackground(.hidden).background(KeyalaStyle.navy.ignoresSafeArea()).localizedNavigationTitle("Account").navigationBarTitleDisplayMode(.inline)
+        .task(id: store.serverURL) {
+            if store.account != nil { await store.loadAuthenticationMethods() }
+        }
         .confirmationDialog("Sign out on this iPhone?", isPresented: $confirmSignOut, titleVisibility: .visible) {
             Button("Sign out", role: .destructive) { Task { await store.signOutRemotely() } }
         } message: { Text("This ends this device’s server session. Other devices and app permissions stay active.") }
@@ -1494,6 +1470,33 @@ struct GoogleAuthenticationButton: View {
     }
 }
 
+private struct PasswordSignIn: View {
+    @EnvironmentObject private var store: AppStore
+    @State private var username = ""
+    @State private var password = ""
+    @State private var expanded = false
+
+    var body: some View {
+        VStack(spacing: 12) {
+            if expanded {
+                TextField("Username", text: $username)
+                    .textContentType(.username).textInputAutocapitalization(.never).autocorrectionDisabled()
+                SecureField("Password", text: $password).textContentType(.password)
+                Button("Sign in") {
+                    let name = username.trimmingCharacters(in: .whitespacesAndNewlines)
+                    let secret = password
+                    password = ""
+                    Task { await store.signInPassword(username: name, password: secret) }
+                }.buttonStyle(.borderedProminent)
+                    .disabled(username.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || password.isEmpty)
+            } else {
+                Button("Sign in with password") { expanded = true }
+                    .buttonStyle(.borderless).frame(minHeight: 44)
+            }
+        }.textFieldStyle(.roundedBorder).disabled(store.busy)
+    }
+}
+
 struct AccountAuthenticationButtons: View {
     @EnvironmentObject private var store: AppStore
     let mode: SignInWithAppleButton.Label
@@ -1502,12 +1505,12 @@ struct AccountAuthenticationButtons: View {
             AppleAuthenticationButton(mode: mode)
             if store.authenticationMethods?.google == true {
                 GoogleAuthenticationButton { Task { await store.signInGoogle() } }.disabled(store.busy)
-                Text("Google creates a separate Keyala account. No Apple account is required.").font(.footnote).foregroundStyle(KeyalaStyle.muted)
             }
             if store.authenticationMethods?.passkeys == true {
                 Button { Task { await store.signInPasskey() } } label: { Label("Sign in with a passkey", systemImage: "person.badge.key") }
                     .frame(maxWidth: .infinity, minHeight: 46).buttonStyle(.bordered).disabled(store.busy)
             }
+            if store.supportsPasswordSignIn { PasswordSignIn().id(store.serverURL) }
             if store.busy { ProgressView("Verifying account…") }
         }.task(id: store.serverURL) { await store.loadAuthenticationMethods() }
     }
@@ -1643,10 +1646,7 @@ struct WelcomeView: View {
                 Label("Review and approve requests", systemImage: "3.circle")
             }.font(.subheadline)
             AccountAuthenticationButtons(mode: .continue)
-            Text("New here? Continuing creates your Keyala account. Returning users sign in to the same account.").font(.footnote).foregroundStyle(KeyalaStyle.muted)
-            Text("An experimental personal project by Joseph Chen, built with care. Provider usage is billed separately.").font(.footnote).foregroundStyle(KeyalaStyle.muted)
             HStack { NavigationLink("Privacy & data") { PrivacyView() }; NavigationLink("Help & contact") { SupportView() } }.font(.footnote)
-            if store.developerOptions { NavigationLink("Other sign-in options") { AccountView() } }
             InfoBanner()
         }.padding(24) }.background(KeyalaStyle.navy.ignoresSafeArea())
     }
@@ -2683,15 +2683,11 @@ struct DeleteAccountView: View {
     @State private var appleReauthGeneration: Int?
     var body: some View {
         Form {
-            Section("What will be deleted") {
-                Text("Your Keyala account, stored provider keys, app permissions, sessions, and request and response history will be permanently removed from this server.")
-                Text("Provider accounts, subscriptions and data already received by providers or apps are separate. Backups can retain older copies until expiration; deletion records must be applied before a restore is served.")
-                Text("If a provider request is being sent, wait for it to finish and try deletion again. Deletion cannot recall a request already sent.")
-            }
-            Section("Confirm account deletion") {
+            Section {
+                Text("This permanently deletes your Keyala account, keys, permissions and history. Provider accounts and subscriptions are unaffected.")
                 TextField("Type DELETE to confirm", text: $confirmation).textInputAutocapitalization(.characters).autocorrectionDisabled()
                 if store.account?.authProvider == "apple" {
-                    Text("Continue with Apple to verify the same account again. Completing verification deletes your Keyala account.").font(.footnote)
+                    Text("Verifying with Apple permanently deletes your account.").font(.footnote)
                     SignInWithAppleButton(.continue, onRequest: { request in
                         appleReauthGeneration = store.contextGeneration
                         request.requestedScopes = []
@@ -2699,7 +2695,6 @@ struct DeleteAccountView: View {
                         .signInWithAppleButtonStyle(colorScheme == .dark ? .white : .black).frame(height: 46)
                         .disabled(confirmation != "DELETE" || store.busy)
                 } else if store.account?.authProvider == "google" {
-                    Text("Verify the same Google account again to permanently delete this Keyala account.").font(.footnote)
                     GoogleAuthenticationButton(title: "Verify with Google and delete") { Task { await store.deleteWithGoogle() } }
                         .disabled(confirmation != "DELETE" || store.busy || store.authenticationMethods?.google != true)
                 } else if store.account?.authProvider == "password" {
