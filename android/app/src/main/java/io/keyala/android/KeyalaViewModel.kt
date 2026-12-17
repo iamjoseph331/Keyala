@@ -121,12 +121,14 @@ class KeyalaViewModel(application: Application) : AndroidViewModel(application) 
         launch { methods.value = api.call("GET", "/v1/auth/methods").jsonObject }; if (session.value != null) refresh()
         viewModelScope.launch { PushTokens.flow.collect { if (it != null && session.value != null) registerPush() } }
     }
-    private fun launch(block: suspend () -> Unit) {
+    private fun launch(quietTransient: Boolean = false, block: suspend () -> Unit) {
         val epoch = generation
         viewModelScope.launch(jobs) {
             try { block() } catch (e: CancellationException) { throw e } catch (e: Exception) {
                 if (epoch == generation && e !is GetCredentialCancellationException && e !is CreateCredentialCancellationException) {
                     if (e is IOException && e !is ApiException) connected.value = false
+                    // An edge 502/503/504 or a dropped connection on a background refresh is retried by the next tick, not shown.
+                    if (quietTransient && isTransient(e)) { connected.value = false; return@launch }
                     if (e is ApiException && e.status == 401 && e.code == "unauthorized" && session.value != null) clearSession()
                     error.value = if (e is ApiException) encodeAgentPolicyError(e.code, e.message) ?: e.code.takeIf { it in listOf("trust_not_allowed", "policy_not_allowed_yet", "reauth_failed", "invalid_key", "request_in_flight", "no_key", "route_changed", "invalid_password", "provider_unavailable", "provider_permission_required", "coupon_not_found", "coupon_revoked", "coupon_expired", "coupon_exhausted", "coupon_claim_limit", "coupon_model_not_allowed", "coupon_policy_required", "mock_account_restricted") } ?: "http_${e.status}" else if (e is NoCredentialException) "no_credentials" else if (e.message == "passkey_association") "passkey_association" else if (e.message == "google_not_configured") "google_not_configured" else "network_error"
                 }
@@ -205,7 +207,7 @@ class KeyalaViewModel(application: Application) : AndroidViewModel(application) 
         val revisionAtStart = decisionRevision
         val startedAt = System.currentTimeMillis()
         val epoch = generation
-        launch {
+        launch(quietTransient = true) {
             try {
                 val client = api
                 coroutineScope {

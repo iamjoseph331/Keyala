@@ -13,6 +13,8 @@ import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
 
 class ApiException(val status: Int, val code: String, message: String) : IOException(message)
+
+internal fun isTransient(e: Exception) = if (e is ApiException) e.status in 502..504 else e is IOException
 class ApiClient(origin: String, private val token: String? = null, private val http: OkHttpClient = client) {
     val origin = canonicalOrigin(origin, BuildConfig.DEBUG)
     suspend fun call(method: String, path: String, body: JsonObject? = null): JsonElement {
