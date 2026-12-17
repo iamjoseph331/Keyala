@@ -9,7 +9,7 @@
     <string name="tagline">Use AI apps. Pay only for what you use.</string>
     <string name="google_sign_in">Sign in with Google</string>
     <string name="passkey_sign_in">Sign in with a passkey</string>
-    <string name="operator_login">Operator sign-in</string>
+    <string name="operator_login">Sign in with password</string>
     <string name="username">Username</string>
     <string name="password">Password</string>
     <string name="sign_in">Sign in</string>
@@ -69,7 +69,7 @@
     <string name="revoke_sessions">Sign out other devices</string>
     <string name="logout">Sign out</string>
     <string name="delete_account">Delete account</string>
-    <string name="delete_hint">Permanently delete your account and its data. This cannot be undone.</string>
+    <string name="delete_hint">This permanently deletes your Keyala account, keys, permissions and history. Provider accounts and subscriptions are unaffected.</string>
     <string name="confirm_delete">Type DELETE to confirm</string>
     <string name="confirm">Confirm</string>
     <string name="confirm_hint">Only allow this if you started the action and recognize the app and website.</string>

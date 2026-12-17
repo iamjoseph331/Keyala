@@ -9,6 +9,14 @@ import okhttp3.Request
 import java.net.URI
 import java.security.MessageDigest
 
+internal fun supportsPasswordSignIn(origin: String, methods: JsonObject): Boolean {
+    if ("password" in methods) return methods["password"] == JsonPrimitive(true)
+    // Current hosted servers still omit the flag. Keep local debug testing available.
+    return methods.isNotEmpty() && (origin == "https://app.keyala.io" ||
+        origin == "https://staging.keyala.io" || origin == "https://keyala-review.onrender.com" ||
+        (BuildConfig.DEBUG && origin.startsWith("http://10.0.2.2:")))
+}
+
 internal fun supportedPasskeys(origin: String, methods: JsonObject): Boolean {
     val server = runCatching { URI(origin) }.getOrNull() ?: return false
     return server.scheme == "https" && methods.flag("passkeys") &&

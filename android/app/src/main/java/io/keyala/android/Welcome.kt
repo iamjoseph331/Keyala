@@ -32,7 +32,7 @@ internal fun Welcome(
     val busy by vm.busy.collectAsStateWithLifecycle()
     val google = methods.flag("google") && BuildConfig.GOOGLE_WEB_CLIENT_ID.isNotBlank()
     val passkey = supportedPasskeys(server, methods)
-    val showOperator = !google && (BuildConfig.DEBUG || (!passkey && methods.isNotEmpty()))
+    val showOperator = supportsPasswordSignIn(server, methods)
     var settings by rememberSaveable { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
     val info = stringResource(R.string.google_independent)
@@ -88,7 +88,7 @@ internal fun Welcome(
                         vm.signIn("passkey") { api -> identity.passkey(api.call("POST", "/v1/auth/passkey/options").jsonObject) }
                     }
                     if (showOperator) {
-                        WelcomeButton(t(Text.OperatorLogin), !busy, operator)
+                        TextButton(onClick = operator, enabled = !busy, modifier = Modifier.fillMaxWidth()) { Text(t(Text.OperatorLogin)) }
                     }
                     if (methods.isEmpty()) LinearProgressIndicator(Modifier.fillMaxWidth())
                     Spacer(Modifier.weight(1f))
@@ -140,7 +140,6 @@ internal fun Welcome(
                 }
                 HorizontalDivider()
                 TextButton(onClick = { settings = false; serverPicker() }) { Text(t(Text.Server) + "  " + server) }
-                if (!showOperator) TextButton(onClick = { settings = false; operator() }) { Text(t(Text.OperatorLogin)) }
             }
             Spacer(Modifier.height(16.dp))
         }

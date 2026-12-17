@@ -9,7 +9,7 @@
     <string name="tagline">AIアプリを、使った分だけ。</string>
     <string name="google_sign_in">Googleでログイン</string>
     <string name="passkey_sign_in">パスキーでログイン</string>
-    <string name="operator_login">運営者ログイン</string>
+    <string name="operator_login">パスワードでログイン</string>
     <string name="username">ユーザー名</string>
     <string name="password">パスワード</string>
     <string name="sign_in">ログイン</string>
@@ -69,7 +69,7 @@
     <string name="revoke_sessions">ほかの端末をログアウト</string>
     <string name="logout">ログアウト</string>
     <string name="delete_account">アカウントを削除</string>
-    <string name="delete_hint">アカウントとそのデータを完全に削除します。この操作は取り消せません。</string>
+    <string name="delete_hint">Keyala のアカウント、キー、権限、履歴を完全に削除します。プロバイダーのアカウントや契約には影響しません。</string>
     <string name="confirm_delete">確認のためDELETEと入力</string>
     <string name="confirm">確認</string>
     <string name="confirm_hint">自分で始めた操作で、アプリとウェブサイトに心当たりがある場合のみ許可してください。</string>

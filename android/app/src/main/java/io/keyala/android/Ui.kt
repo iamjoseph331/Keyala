@@ -516,7 +516,6 @@ private enum class PrefPage { Home, Account, Passkeys, Appearance, Language, Not
                     methods.isEmpty() -> Hint(t(Text.Loading))
                     !canRegister -> Hint(stringResource(R.string.no_passkeys_here))
                     else -> {
-                        Hint(stringResource(R.string.passkey_steps))
                         val busy by vm.busy.collectAsStateWithLifecycle()
                         val context = LocalContext.current.applicationContext
                         Action(Text.AddPasskey, !busy) {
@@ -530,10 +529,8 @@ private enum class PrefPage { Home, Account, Passkeys, Appearance, Language, Not
             }
             if (page == PrefPage.Account) {
                 Panel { ToggleRow(stringResource(R.string.hub_verify), deviceAuth, toggleAuth) }
-                Hint(stringResource(R.string.device_hint))
                 Receipt {
                     Headline(t(Text.WebPassword))
-                    Hint(t(Text.PasswordHint))
                     Action(if (me.flag("has_password")) Text.ResetPassword else Text.Save) { password = true }
                     if (me.flag("has_password")) {
                         Hint(t(Text.ResetHint))
@@ -790,8 +787,32 @@ private fun Modifier.observeReview(seconds: Int, stay: () -> Unit): Modifier =
     } }, confirmButton = { TextButton(onClick = { val result = runCatching { if (mode == "once") null else { require(mode != "trust" || allowsTrust); policy(mode, amount) } }; if (result.isSuccess) confirm(result.getOrNull()) else invalid = true }) { androidx.compose.material3.Text(t(Text.Allow)) } }, dismissButton = { TextButton(onClick = dismiss) { androidx.compose.material3.Text(t(Text.Cancel)) } })
 }
 @Composable private fun PasswordLogin(vm: KeyalaViewModel, dismiss: () -> Unit) {
-    var username by remember { mutableStateOf("") }; var password by remember { mutableStateOf("") }
-    AlertDialog(onDismissRequest = dismiss, title = { androidx.compose.material3.Text(t(Text.OperatorLogin)) }, text = { Column { OutlinedTextField(username, { username = it }, label = { androidx.compose.material3.Text(t(Text.Username)) }, singleLine = true); OutlinedTextField(password, { password = it }, label = { androidx.compose.material3.Text(t(Text.Password)) }, visualTransformation = PasswordVisualTransformation(), singleLine = true) } }, confirmButton = { TextButton(onClick = { val user = username; val secret = password; password = ""; vm.signIn("password") { json("username" to user, "password" to secret) }; dismiss() }, enabled = username.isNotBlank() && password.isNotEmpty()) { androidx.compose.material3.Text(t(Text.SignIn)) } }, dismissButton = { TextButton(onClick = dismiss) { androidx.compose.material3.Text(t(Text.Cancel)) } })
+    val origin by vm.server.collectAsStateWithLifecycle()
+    val methods by vm.methods.collectAsStateWithLifecycle()
+    var username by remember(origin) { mutableStateOf("") }
+    var password by remember(origin) { mutableStateOf("") }
+    AlertDialog(
+        onDismissRequest = dismiss,
+        title = { Text(t(Text.OperatorLogin)) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedTextField(username, { username = it }, label = { Text(t(Text.Username)) }, singleLine = true)
+                OutlinedTextField(password, { password = it }, label = { Text(t(Text.Password)) },
+                    visualTransformation = PasswordVisualTransformation(), singleLine = true)
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = {
+                val user = username.trim()
+                val secret = password
+                password = ""
+                vm.signIn("password") { json("username" to user, "password" to secret) }
+                dismiss()
+            }, enabled = supportsPasswordSignIn(origin, methods) && username.isNotBlank() &&
+                '@' !in username && password.isNotEmpty()) { Text(t(Text.SignIn)) }
+        },
+        dismissButton = { TextButton(onClick = dismiss) { Text(t(Text.Cancel)) } }
+    )
 }
 @Composable private fun FreshDialog(vm: KeyalaViewModel, identity: Identity, delete: Boolean, dismiss: () -> Unit, submit: (suspend (ApiClient) -> JsonObject) -> Unit) {
     val me by vm.me.collectAsStateWithLifecycle(); val session by vm.session.collectAsStateWithLifecycle()
@@ -802,9 +823,7 @@ private fun Modifier.observeReview(seconds: Int, stay: () -> Unit): Modifier =
     val enabled = !delete || confirmation == "DELETE"
     AlertDialog(onDismissRequest = dismiss, title = { androidx.compose.material3.Text(t(if (delete) Text.DeleteAccount else Text.FreshIdentity)) }, text = { Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         if (delete) {
-            listOf(Text.Keys, Text.Apps, Text.Statements).forEach { Text("•  " + t(it)) }
             Text(t(Text.DeleteHint), color = MaterialTheme.colorScheme.error)
-            Text(stringResource(R.string.hub_verify_delete), style = MaterialTheme.typography.titleMedium)
         } else Hint(stringResource(R.string.passkey_steps))
         if (delete) OutlinedTextField(confirmation, { confirmation = it }, label = { androidx.compose.material3.Text(t(Text.ConfirmDelete)) }, singleLine = true)
         if (canUsePasskey) Action(Text.Passkey, enabled) { submit { api -> buildJsonObject { put("passkey", identity.passkey(api.call("POST", "/v1/auth/passkey/options").jsonObject)) } } }
@@ -812,7 +831,7 @@ private fun Modifier.observeReview(seconds: Int, stay: () -> Unit): Modifier =
             "google" -> if (methods.flag("google") && BuildConfig.GOOGLE_WEB_CLIENT_ID.isNotBlank()) {
                 Action(Text.Google, enabled) { submit { json("id_token" to identity.google()) } }
             } else if (!canUsePasskey) Hint(stringResource(R.string.no_account_proof))
-            "password" -> { Hint(stringResource(R.string.proof_password)); OutlinedTextField(password, { password = it }, visualTransformation = PasswordVisualTransformation(), label = { androidx.compose.material3.Text(stringResource(R.string.login_password)) }); Action(Text.Confirm, enabled && password.isNotEmpty()) { val secret = password; password = ""; submit { json("password" to secret) } } }
+            "password" -> { if (!delete) Hint(stringResource(R.string.proof_password)); OutlinedTextField(password, { password = it }, visualTransformation = PasswordVisualTransformation(), label = { androidx.compose.material3.Text(stringResource(R.string.login_password)) }); Action(Text.Confirm, enabled && password.isNotEmpty()) { val secret = password; password = ""; submit { json("password" to secret) } } }
             "dev" -> Action(Text.Confirm, enabled) { submit { json("email" to session!!.user.email) } }
             else -> if (!canUsePasskey) Hint(stringResource(R.string.no_account_proof))
         }

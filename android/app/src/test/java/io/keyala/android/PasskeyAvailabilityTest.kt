@@ -11,6 +11,18 @@ class PasskeyAvailabilityTest {
         put("passkey_rp_id", "sample.test")
     }
 
+    @Test fun reviewLoginIsIndependentOfGoogleAndPasskeys() {
+        val prod = "https://app.keyala.io"
+        val current = buildJsonObject { put("google", true); put("passkeys", true) }
+        assertTrue(supportsPasswordSignIn(prod, current))
+        assertTrue(supportsPasswordSignIn("https://staging.keyala.io", current))
+        assertFalse(supportsPasswordSignIn(prod, buildJsonObject {}))
+        assertFalse(supportsPasswordSignIn(prod, buildJsonObject { put("password", false) }))
+        assertFalse(supportsPasswordSignIn(prod, buildJsonObject { put("password", "true") }))
+        assertFalse(supportsPasswordSignIn("https://sample.test", current))
+        assertTrue(supportsPasswordSignIn("https://sample.test", buildJsonObject { put("password", true) }))
+    }
+
     @Test fun passkeysRequireMatchingSecureOriginAndExplicitSupport() {
         assertTrue(supportedPasskeys("https://sample.test", methods))
         assertFalse(supportedPasskeys("https://other.test", methods))
