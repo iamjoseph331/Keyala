@@ -30,6 +30,7 @@ internal suspend fun requestDecisionSnapshotAfterVerification(
     latestRequest: suspend () -> JsonObject?,
     latestAgentGrant: suspend (String) -> JsonObject?,
     now: () -> Instant = Instant::now,
+    onChanged: (JsonObject) -> Unit = {},
 ): JsonObject? {
     val id = reviewedRequest.text("id")
     if (id.isBlank() || reviewedRequest.text("status") != "pending") return null
@@ -51,7 +52,10 @@ internal suspend fun requestDecisionSnapshotAfterVerification(
     val latest = latestRequest() ?: return null
     currentCoroutineContext().ensureActive()
     if (currentSessionEpoch() != expectedSessionEpoch || !stillCurrent()) return null
-    if (!sameAgentDecisionSnapshot(reviewedRequest, latest)) return null
+    if (!sameAgentDecisionSnapshot(reviewedRequest, latest)) {
+        if (latest.text("id") == id) onChanged(latest)
+        return null
+    }
     if (approve && reviewedAgent && (grant == null || grant.text("id") != reviewedRequest.text("grant_id") || !agentGrantActive(grant, now()))) return null
     return latest
 }
@@ -61,4 +65,5 @@ private fun sameAgentDecisionSnapshot(reviewed: JsonObject, latest: JsonObject):
         latest.text("grant_id") == reviewed.text("grant_id") && latest.text("grant_kind") == reviewed.text("grant_kind") &&
         latest.text("vendor") == reviewed.text("vendor") && latest.text("model") == reviewed.text("model") &&
         latest["estimated_usd"] == reviewed["estimated_usd"] && latest["payload"] == reviewed["payload"] &&
+        latest["coupon"] == reviewed["coupon"] && latest["billing_vendor"] == reviewed["billing_vendor"] &&
         latest["purged"] == reviewed["purged"] && latest["client_label"] == reviewed["client_label"]

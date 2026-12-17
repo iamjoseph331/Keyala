@@ -537,6 +537,8 @@ pub async fn auth_methods(State(s): State<AppState>) -> Json<Value> {
         "google": !s.cfg.google_client_ids.is_empty(),
         "passkeys": passkeys,
         "passkey_rp_id": passkeys.then(|| s.cfg.passkey_rp_id.clone()),
+        // the operator or staging sample account can sign in with POST /v1/auth/password (web passwords don't count)
+        "password": s.cfg.password_login.is_some() || s.cfg.mock_login.is_some(),
     }))
 }
 
@@ -791,10 +793,17 @@ pub async fn preview_connect(
         None => Value::Null,
     };
     let sp: Value = serde_json::from_str(&c.suggested_policy).unwrap_or(Value::Null);
-    let keys = if sponsored {
+    // a held coupon is billed to the vendor itself, but opting out of it follows ordinary routing
+    let auto = sponsored && c.coupon_batch_id.is_none();
+    let key_billing = if auto {
+        billing_for(&s, &u, &c.vendor).await?
+    } else {
+        billing.clone()
+    };
+    let keys = if c.coupon_batch_id.is_some() {
         vec![]
     } else {
-        crate::keys::keys_of_vendor(&s, &u, &billing).await?
+        crate::keys::keys_of_vendor(&s, &u, &key_billing).await?
     };
     let has_prior_grant: bool =
         sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM grants WHERE user_id=? AND app_id=?)")
@@ -808,12 +817,15 @@ pub async fn preview_connect(
         .await?;
     Ok(Json(
         json!({"app": app_json(&c.app_id, &c.app_name, &c.app_homepage, &c.app_icon_url), "vendor": c.vendor, "billing_vendor": billing, "suggested_policy": sp, "expires_at": c.expires_at, "origin": c.origin, "requires_ask": sponsored || agent || !has_prior_grant, "coupon": coupon, "keys": keys,
+               "coupon_auto_applied": auto, "key_billing_vendor": key_billing,
                "kind": c.kind, "client_label": c.client_label}),
     ))
 }
 
 #[derive(Deserialize)]
 pub struct ApproveConnect {
+    /// the batch the phone showed as paying; if it no longer would, approval is refused (409 coupon_unavailable)
+    coupon_batch_id: Option<String>,
     policy: Option<PolicyIn>,
     /// the route the phone showed in the preview; if the setting changed since, approval is refused (409 route_changed)
     billing_vendor: Option<String>,
@@ -843,6 +855,28 @@ pub async fn approve_connect(
         p
     };
     let sponsored = coupon_batch(&s, &u, &c, b.key_id.as_deref()).await?;
+    if let Some(expected) = b.coupon_batch_id.as_deref() {
+        if b.key_id.is_some() || sponsored.as_deref() != Some(expected) {
+            return Err(api(
+                409,
+                "coupon_unavailable",
+                "this coupon no longer pays for this connection; review it again",
+            ));
+        }
+    }
+    // Apps that predate `coupon_batch_id` cannot say what they showed. If this user has ever held a coupon here, the
+    // preview may have promised it: a personal key is then only used when named, never implied.
+    if sponsored.is_none()
+        && !agent
+        && b.key_id.is_none()
+        && crate::coupons::ever_held(&s, &u, &c.app_id, &c.vendor).await?
+    {
+        return Err(api(
+            409,
+            "coupon_unavailable",
+            "your coupon no longer pays for this app; review the connection and choose a key (key_id)",
+        ));
+    }
     if sponsored.is_some() && p.mode != "ask" {
         return Err(sponsored_ask_only());
     }

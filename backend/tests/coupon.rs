@@ -687,6 +687,8 @@ async fn sponsored_connect_needs_no_key_and_every_call_waits_for_the_phone() {
     assert_eq!(p["requires_ask"], true);
     assert_eq!(p["billing_vendor"], "openai");
     assert_eq!(p["coupon"]["claimable"], true);
+    assert_eq!(p["coupon_auto_applied"], false);
+    assert_eq!(p["keys"], json!([]));
     let (s, v) = e
         .post(
             &u,
@@ -3058,6 +3060,7 @@ async fn a_claimed_coupon_funds_a_plain_connect_unless_a_key_is_named() {
     let (_, p) = e.get(&u, &format!("/v1/me/connect/{cc}")).await;
     assert_eq!(p["coupon"]["batch_id"], b["id"]);
     assert_eq!(p["requires_ask"], true);
+    assert_eq!(p["coupon_auto_applied"], true);
     assert_eq!(p["keys"], json!([]));
     let (s, g) = e
         .post(
@@ -3079,6 +3082,32 @@ async fn a_claimed_coupon_funds_a_plain_connect_unless_a_key_is_named() {
         .await;
     assert_eq!(s, 201, "{k}");
     let cc = plain().await;
+    let (_, p) = e.get(&u, &format!("/v1/me/connect/{cc}")).await;
+    assert_eq!(p["coupon_auto_applied"], true);
+    assert_eq!(p["key_billing_vendor"], "openai");
+    assert_eq!(p["keys"][0]["id"], k["id"]);
+    let (s, v) = e
+        .post(
+            &u,
+            &format!("/v1/me/connect/{cc}/approve"),
+            json!({"policy":{"mode":"ask"}, "coupon_batch_id":b["id"], "key_id":k["id"]}),
+        )
+        .await;
+    assert_eq!(
+        (s, v["error"]["type"].clone()),
+        (409, json!("coupon_unavailable"))
+    );
+    let (s, g) = e
+        .post(
+            &u,
+            &format!("/v1/me/connect/{cc}/approve"),
+            json!({"policy":{"mode":"ask"}, "coupon_batch_id":b["id"]}),
+        )
+        .await;
+    assert_eq!(s, 200, "{g}");
+    assert_eq!(g["coupon"]["id"], c["id"]);
+    assert_eq!(g["key_id"], Value::Null);
+    let cc = plain().await;
     let (s, g) = e
         .post(
             &u,
@@ -3089,10 +3118,253 @@ async fn a_claimed_coupon_funds_a_plain_connect_unless_a_key_is_named() {
     assert_eq!(s, 200, "{g}");
     assert_eq!(g["coupon"], Value::Null);
     assert_eq!(g["key_id"], k["id"]);
+    // A personal opt-out follows routing even though the coupon is direct.
+    let (s, router_key) = e
+        .post(
+            &u,
+            "/v1/me/keys",
+            json!({"vendor":"openrouter","name":"routed","api_key":"sk-or-v1-testORKEY9999"}),
+        )
+        .await;
+    assert_eq!(s, 201, "{router_key}");
+    sqlx::query("UPDATE users SET openrouter_for_direct=1 WHERE email='plain@x.co'")
+        .execute(&e.st.db)
+        .await
+        .unwrap();
+    let cc = plain().await;
+    let (_, p) = e.get(&u, &format!("/v1/me/connect/{cc}")).await;
+    assert_eq!(p["billing_vendor"], "openai");
+    assert_eq!(p["key_billing_vendor"], "openrouter");
+    assert_eq!(p["keys"][0]["id"], router_key["id"]);
+    let (s, g) = e.post(&u, &format!("/v1/me/connect/{cc}/approve"),
+        json!({"policy":{"mode":"ask"},"billing_vendor":"openrouter","key_id":router_key["id"]})).await;
+    assert_eq!(s, 200, "{g}");
+    assert_eq!(g["coupon"], Value::Null);
+    assert_eq!(g["key_id"], router_key["id"]);
     // a used-up or expired coupon is no longer picked up
+    let stale = plain().await;
     e.expire_coupon(c["id"].as_str().unwrap()).await;
+    let (s, v) = e
+        .post(
+            &u,
+            &format!("/v1/me/connect/{stale}/approve"),
+            json!({"policy":{"mode":"ask"}, "coupon_batch_id":b["id"]}),
+        )
+        .await;
+    assert_eq!(
+        (s, v["error"]["type"].clone()),
+        (409, json!("coupon_unavailable"))
+    );
     let cc = plain().await;
     let (_, p) = e.get(&u, &format!("/v1/me/connect/{cc}")).await;
     assert_eq!(p["coupon"], Value::Null);
     e.invariant(b["id"].as_str().unwrap()).await;
+}
+
+/// Ways a shown coupon can stop paying between the preview and the approval, with an app that names the batch and
+/// one that predates it: the user's only key must never be charged instead.
+#[tokio::test]
+async fn a_coupon_that_ends_after_the_preview_never_falls_back_to_the_users_key() {
+    for end in ["expired", "exhausted", "revoked", "stopped"] {
+        let e = env().await;
+        let b = e.create_batch(1.0, 3.0).await;
+        let bid = b["id"].as_str().unwrap();
+        let u = sess(&e.c, &e.base, "r@x.co").await;
+        let (_, k) = e
+            .post(
+                &u,
+                "/v1/me/keys",
+                json!({"vendor": "openai", "name": "own", "api_key": "sk-test-OWNKEY0000"}),
+            )
+            .await;
+        let (s, c) = e.claim(&u, b["coupon_code"].as_str().unwrap()).await;
+        assert_eq!(s, 200, "{c}");
+        let cid = c["id"].as_str().unwrap();
+        let (_, cc) = e
+            .post(&e.app_secret, "/v1/connect", json!({"vendor": "openai"}))
+            .await;
+        let cc = cc["connect_code"].as_str().unwrap();
+        let url = format!("/v1/me/connect/{cc}");
+        let (_, p) = e.get(&u, &url).await;
+        assert_eq!(p["coupon_auto_applied"], true, "{end}");
+        match end {
+            "expired" => e.expire_coupon(cid).await,
+            "revoked" => {
+                let (s, v) = e
+                    .delete(&e.owner, &format!("/v1/me/apps/{}/coupons/{bid}", e.app_id))
+                    .await;
+                assert_eq!(s, 200, "{v}");
+            }
+            sql => {
+                let q = if sql == "stopped" {
+                    "UPDATE coupon_batches SET stopped_at='2026-01-01T00:00:00.000Z' WHERE id=?"
+                } else {
+                    "UPDATE coupons SET remaining_micro=0 WHERE batch_id=?"
+                };
+                sqlx::query(q).bind(bid).execute(&e.st.db).await.unwrap();
+            }
+        }
+        for body in [
+            json!({"policy": {"mode": "ask"}, "billing_vendor": "openai", "coupon_batch_id": bid}),
+            json!({"policy": {"mode": "ask"}, "billing_vendor": "openai"}),
+        ] {
+            let (s, v) = e.post(&u, &format!("{url}/approve"), body).await;
+            assert_eq!(
+                (s, v["error"]["type"].clone()),
+                (409, json!("coupon_unavailable")),
+                "{end}"
+            );
+        }
+        assert_eq!(
+            e.q::<i64>("SELECT COUNT(*) FROM grants", "").await,
+            0,
+            "{end}"
+        );
+        // the code is still good: the refreshed preview shows the key, and naming it connects
+        let (_, p) = e.get(&u, &url).await;
+        assert_eq!(p["coupon"], Value::Null, "{end}");
+        assert_eq!(p["coupon_auto_applied"], false);
+        assert_eq!(p["keys"][0]["id"], k["id"]);
+        let (s, g) = e
+            .post(
+                &u,
+                &format!("{url}/approve"),
+                json!({"policy": {"mode": "ask"}, "billing_vendor": "openai", "key_id": k["id"]}),
+            )
+            .await;
+        assert_eq!(
+            (s, g["key_id"].clone()),
+            (200, k["id"].clone()),
+            "{end} {g}"
+        );
+    }
+}
+
+#[tokio::test]
+async fn a_double_approval_creates_one_grant_and_an_own_key_grant_never_spends_the_coupon() {
+    let e = env().await;
+    let b = e.create_batch(1.0, 3.0).await;
+    let u = sess(&e.c, &e.base, "r@x.co").await;
+    let (_, k) = e
+        .post(
+            &u,
+            "/v1/me/keys",
+            json!({"vendor": "openai", "name": "own", "api_key": "sk-test-OWNKEY0000"}),
+        )
+        .await;
+    e.claim(&u, b["coupon_code"].as_str().unwrap()).await;
+    let code = || async {
+        let (_, c) = e
+            .post(&e.app_secret, "/v1/connect", json!({"vendor": "openai"}))
+            .await;
+        c["connect_code"].as_str().unwrap().to_string()
+    };
+    // coupon and own key approved at the same moment for one code: exactly one choice wins
+    let cc = code().await;
+    let url = format!("/v1/me/connect/{cc}/approve");
+    let (x, y) = tokio::join!(
+        e.post(
+            &u,
+            &url,
+            json!({"policy": {"mode": "ask"}, "coupon_batch_id": b["id"]})
+        ),
+        e.post(
+            &u,
+            &url,
+            json!({"policy": {"mode": "ask"}, "key_id": k["id"]})
+        ),
+    );
+    assert_eq!(
+        [x.0, y.0].iter().filter(|s| **s == 200).count(),
+        1,
+        "{x:?} {y:?}"
+    );
+    assert_eq!(e.q::<i64>("SELECT COUNT(*) FROM grants", "").await, 1);
+    // own-key grant: the call carries the key and leaves the coupon's balance and ledger alone
+    let cc = code().await;
+    let (s, _) = e
+        .post(
+            &u,
+            &format!("/v1/me/connect/{cc}/approve"),
+            json!({"policy": {"mode": "ask"}, "key_id": k["id"]}),
+        )
+        .await;
+    assert_eq!(s, 200);
+    let (_, p) = e.get(&e.app_secret, &format!("/v1/connect/{cc}")).await;
+    let (s, _, rid) = e
+        .chat(p["grant_token"].as_str().unwrap(), "mine", None)
+        .await;
+    assert_eq!(s, 202);
+    e.post(&u, &format!("/v1/me/requests/{rid}/approve"), json!({}))
+        .await;
+    let r = e.wait(&u, &rid, "completed").await;
+    assert_eq!(
+        (r["coupon"].clone(), r["key_id"].clone()),
+        (Value::Null, k["id"].clone())
+    );
+    assert_eq!(
+        e.q::<i64>(
+            "SELECT remaining_micro+held_micro FROM coupons WHERE batch_id=?",
+            b["id"].as_str().unwrap()
+        )
+        .await,
+        1_000_000
+    );
+    assert_eq!(
+        e.q::<i64>(
+            "SELECT COUNT(*) FROM coupon_ledger WHERE request_id IS NOT NULL",
+            ""
+        )
+        .await,
+        0
+    );
+    e.invariant(b["id"].as_str().unwrap()).await;
+}
+
+#[tokio::test]
+async fn an_agent_never_sees_or_uses_a_held_coupon() {
+    let e = env().await;
+    let b = e.create_batch(1.0, 3.0).await;
+    let u = sess(&e.c, &e.base, "r@x.co").await;
+    let (_, k) = e
+        .post(
+            &u,
+            "/v1/me/keys",
+            json!({"vendor": "openai", "name": "own", "api_key": "sk-test-OWNKEY0000"}),
+        )
+        .await;
+    e.claim(&u, b["coupon_code"].as_str().unwrap()).await;
+    let (_, c) = e
+        .post(&e.app_secret, "/v1/connect", json!({"vendor": "openai"}))
+        .await;
+    let cc = c["connect_code"].as_str().unwrap();
+    sqlx::query("UPDATE connect_codes SET kind='agent', client_label='cli' WHERE code=?")
+        .bind(cc)
+        .execute(&e.st.db)
+        .await
+        .unwrap();
+    let (_, p) = e.get(&u, &format!("/v1/me/connect/{cc}")).await;
+    assert_eq!(
+        (p["coupon"].clone(), p["coupon_auto_applied"].clone()),
+        (Value::Null, json!(false))
+    );
+    assert_eq!(p["keys"][0]["id"], k["id"]);
+    let url = format!("/v1/me/connect/{cc}/approve");
+    let (s, v) = e
+        .post(
+            &u,
+            &url,
+            json!({"policy": {"mode": "ask"}, "coupon_batch_id": b["id"]}),
+        )
+        .await;
+    assert_eq!(
+        (s, v["error"]["type"].clone()),
+        (409, json!("coupon_unavailable"))
+    );
+    let (s, g) = e.post(&u, &url, json!({"policy": {"mode": "ask"}})).await;
+    assert_eq!(
+        (s, g["key_id"].clone(), g["coupon"].clone()),
+        (200, k["id"].clone(), Value::Null),
+        "{g}"
+    );
 }

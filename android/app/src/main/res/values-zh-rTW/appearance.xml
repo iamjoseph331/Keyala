@@ -1,0 +1,20 @@
+<resources>
+    <string name="display_options">語言與外觀</string>
+    <string name="app_language">語言</string>
+    <string name="app_theme">外觀</string>
+    <string name="follow_device">跟隨系統</string>
+    <string name="mode_light">淺色</string>
+    <string name="mode_dark">深色</string>
+    <string name="app_accent">主題色</string>
+    <string name="leaf_color">尤加利綠</string>
+    <string name="ocean_color">海洋藍</string>
+    <string name="plum_color">梅紫</string>
+    <string name="no_passkeys_here">這台伺服器不支援通行密鑰。你仍可開啟「核准前驗證」，用螢幕鎖定方式確認操作。</string>
+    <string name="login_password">Keyala 登入密碼</string>
+    <string name="proof_password">請輸入登入 Keyala 時使用的密碼。手機解鎖圖形只在 Android 系統提示時繪製。</string>
+    <string name="passkey_steps">先驗證 Keyala 帳號，再依照 Android 系統提示儲存通行密鑰。</string>
+    <string name="device_hint">使用指紋、臉部辨識或螢幕鎖定方式確認重要操作。</string>
+    <string name="no_account_proof">這部裝置目前沒有可用的帳號驗證方式。請改用可驗證此帳號的裝置。</string>
+    <string name="google_independent">Google 與 Apple 登入會使用不同的 Keyala 帳號。</string>
+    <string name="passkey_association">伺服器尚未將通行密鑰連結到這個 Android 版本。請改用其他登入方式，無須變更手機的解鎖設定。</string>
+</resources>

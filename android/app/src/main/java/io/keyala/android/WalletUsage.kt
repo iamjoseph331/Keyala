@@ -10,7 +10,10 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.graphics.Color
+import androidx.compose.material3.IconButton
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.semantics.contentDescription
@@ -50,7 +53,7 @@ internal fun parseStatementPeriod(from: String, through: String): WalletPeriod? 
 
 internal fun JsonObject.decimal(key: String): BigDecimal? = text(key).toBigDecimalOrNull()
 
-private fun JsonObject.tokens(field: String): BigDecimal? =
+internal fun JsonObject.tokens(field: String): BigDecimal? =
     text(field).toLongOrNull()?.takeIf { it >= 0L }?.toBigDecimal()
 
 private val maxTokenTotal = Long.MAX_VALUE.toBigDecimal()
@@ -120,7 +123,7 @@ internal fun JsonObject.cost(field: String = "cost_micro"): BigDecimal? = decima
 @Composable internal fun WalletMetricFields(metric: WalletMetric, stats: JsonObject, daily: Boolean = false) {
     val locale = LocalConfiguration.current.locales[0]
     if (metric == WalletMetric.Money) {
-        Field(if (daily) Text.Actual else Text.KnownCost, metric.formatted(stats, locale) ?: t(Text.UnknownCost))
+        Field(if (daily) Text.Actual else Text.KnownCost, metric.formatted(stats, locale) ?: "—")
     } else {
         val format = NumberFormat.getIntegerInstance(locale)
         Field(Text.TotalTokens, metric.formatted(stats, locale) ?: "—")
@@ -130,17 +133,8 @@ internal fun JsonObject.cost(field: String = "cost_micro"): BigDecimal? = decima
     }
 }
 
-@Composable internal fun UsagePanel(
-    vm: KeyalaViewModel,
-    scope: WalletScope,
-    metric: WalletMetric,
-    reload: Int,
-    refresh: Int,
-    updateSummary: (JsonObject) -> Unit,
-) {
-    var range by remember { mutableIntStateOf(1) }
-    val period = remember(range, refresh) { walletPeriod(range) }
-    var day by remember(period, scope) { mutableStateOf(period.to.minusDays(1)) }
+@Composable
+internal fun usageData(vm: KeyalaViewModel, scope: WalletScope, period: WalletPeriod, reload: Int, refresh: Int): JsonObject? {
     var data by remember(period, scope) { mutableStateOf<JsonObject?>(null) }
     var failed by remember(period, scope) { mutableStateOf(false) }
     var retry by remember { mutableIntStateOf(0) }
@@ -152,88 +146,82 @@ internal fun JsonObject.cost(field: String = "cost_micro"): BigDecimal? = decima
                 "group_by" to when (scope.type) { "all" -> "vendor"; "vendor", "project" -> "key"; else -> "app" },
                 "vendor" to scope.vendor, "key_id" to scope.id.takeIf { scope.type == "key" },
                 "project" to scope.id.takeIf { scope.type == "project" },
-            )).jsonObject.also(updateSummary)
+            )).jsonObject
         } catch (e: CancellationException) { throw e } catch (_: Exception) { failed = true }
     }
-    val groups = remember(data) { data?.dailySeries().orEmpty() }
+    if (failed) TextButton(onClick = { retry++ }) { Text(t(Text.Refresh)) }
+    else if (data == null) androidx.compose.material3.LinearProgressIndicator(Modifier.fillMaxWidth())
+    return data
+}
+
+@Composable
+internal fun UsagePanel(vm: KeyalaViewModel, scope: WalletScope, metric: WalletMetric, reload: Int, refresh: Int) {
+    var range by androidx.compose.runtime.saveable.rememberSaveable { mutableIntStateOf(1) }
+    val period = remember(range, refresh) { walletPeriod(range) }
+    var day by remember(period, scope) { mutableStateOf(period.to.minusDays(1)) }
+    ShellSegments(listOf(t(Text.Last7), t(Text.Last30), t(Text.Last6Months)), range) { range = it }
+    val data = usageData(vm, scope, period, reload, refresh) ?: return
+    val groups = remember(data) { data.dailySeries() }
     val cursorColor = MaterialTheme.colorScheme.onSurface
-    val groupColors = listOf(MaterialTheme.colorScheme.primary, MaterialTheme.colorScheme.tertiary,
-        MaterialTheme.colorScheme.secondary, MaterialTheme.colorScheme.error)
-    Receipt {
-        Headline(t(Text.Usage))
-        Hint(t(Text.UsageSource))
-        if (scope.type != "all" || data == null) WalletMetricFields(metric, data?.obj("totals") ?: buildJsonObject {})
-        listOf(Text.Last7, Text.Last30, Text.Last6Months).forEachIndexed { i, text -> Choice(t(text), range == i) { range = i } }
-        if (failed) {
-            Hint(t(Text.Error))
-            TextButton(onClick = { retry++ }) { Text(t(Text.Refresh)) }
-        } else if (data == null) {
-            Hint(t(Text.Loading))
-        } else {
-            val chartLabel = t(if (metric == WalletMetric.Money) Text.CostChart else Text.TokenChart)
-            val stacks = remember(groups, period, metric) { walletChart(groups, period, metric) }
-            Text(chartLabel, style = MaterialTheme.typography.titleSmall)
-            if (stacks.none { points -> points.any { it != null } }) {
-                Hint(t(if (metric == WalletMetric.Money) Text.NoChartCost else Text.NoChartTokens))
-            } else Canvas(Modifier.fillMaxWidth().height(130.dp).semantics { contentDescription = chartLabel }
-                .pointerInput(period) { detectTapGestures { tap -> day = period.from.plusDays((tap.x / size.width * period.days).toInt().coerceIn(0, period.days - 1).toLong()) } }) {
-                val max = stacks.flatten().maxOfOrNull { it?.top ?: 0f }?.takeIf { it > 0 } ?: 1f
-                val width = size.width / period.days
-                val height = size.height * 0.96f
-                fun x(i: Int) = (i + 0.5f) * width
-                fun y(amount: Float) = size.height - amount / max * height
-                stacks.forEachIndexed { index, points ->
-                    val color = groupColors[index % groupColors.size].copy(alpha = 0.78f)
-                    var start = 0
-                    while (start < points.size) {
-                        if (points[start] == null) { start++; continue }
-                        var end = start
-                        while (end + 1 < points.size && points[end + 1] != null) end++
-                        if (start == end) {
-                            val point = points[start]!!
-                            drawRect(color, Offset(start * width, y(point.top)), Size(width, y(point.base) - y(point.top)))
-                        } else {
-                            val path = Path().apply {
-                                moveTo(x(start), y(points[start]!!.top))
-                                for (i in start + 1..end) lineTo(x(i), y(points[i]!!.top))
-                                for (i in end downTo start) lineTo(x(i), y(points[i]!!.base))
-                                close()
-                            }
-                            drawPath(path, color)
-                        }
-                        start = end + 1
-                    }
-                    if (metric == WalletMetric.Usage) points.forEachIndexed { i, point ->
-                        if (point != null && point.zero) {
-                            val line = 1.dp.toPx()
-                            val zeroY = y(point.base).coerceAtMost(size.height - line / 2)
-                            drawLine(color, Offset(i * width, zeroY), Offset((i + 1) * width, zeroY), line)
-                        }
-                    }
-                }
-                val selectedX = x(ChronoUnit.DAYS.between(period.from, day).toInt())
-                drawLine(cursorColor, Offset(selectedX, 0f), Offset(selectedX, size.height), 1.dp.toPx())
+    val groupColors = listOf(Color(0xFF52A57B), Color(0xFFDC8854), Color(0xFF8288D2), Color(0xFF429AC9), Color(0xFFC85F83), Color(0xFFB19A48))
+    val locale = LocalConfiguration.current.locales[0]
+    AmountText(metric.formatted(data.obj("totals"), locale) ?: "—", MaterialTheme.typography.headlineLarge)
+    Text("${period.from} – ${period.to.minusDays(1)} UTC", style = MaterialTheme.typography.bodySmall)
+    val chartLabel = t(if (metric == WalletMetric.Money) Text.CostChart else Text.TokenChart)
+    val stacks = remember(groups, period, metric) { walletChart(groups, period, metric) }
+    if (stacks.none { points -> points.any { it != null } }) {
+        Hint(t(if (metric == WalletMetric.Money) Text.NoChartCost else Text.NoChartTokens))
+    } else Canvas(Modifier.fillMaxWidth().height(130.dp).semantics { contentDescription = chartLabel }
+        .pointerInput(period) { detectTapGestures { tap -> day = period.from.plusDays((tap.x / size.width * period.days).toInt().coerceIn(0, period.days - 1).toLong()) } }) {
+        val max = stacks.flatten().maxOfOrNull { it?.top ?: 0f }?.takeIf { it > 0 } ?: 1f
+        val width = size.width / period.days
+        val height = size.height * 0.96f
+        fun x(i: Int) = (i + 0.5f) * width
+        fun y(amount: Float) = size.height - amount / max * height
+        stacks.forEachIndexed { index, points ->
+            val color = groupColors[index % groupColors.size].copy(alpha = 0.78f)
+            points.forEachIndexed { i, point ->
+                if (point != null) drawRect(color, Offset(i * width + width * .06f, y(point.top)),
+                    Size(width * .88f, y(point.base) - y(point.top)))
             }
-            Text(day.toString(), style = MaterialTheme.typography.titleMedium)
-            TextButton(onClick = { day = day.minusDays(1) }, enabled = day > period.from) { Text(t(Text.PreviousDay)) }
-            TextButton(onClick = { day = day.plusDays(1) }, enabled = day < period.to.minusDays(1)) { Text(t(Text.NextDay)) }
-            val dayRows = groups.mapNotNull { series -> series.points[day]?.let { series.label to it } }
-            if (dayRows.isEmpty()) Hint(t(Text.NoDailyUsage))
-            dayRows.forEach { (name, point) ->
-                Text(name.ifBlank { t(Text.Unattributed) }, style = MaterialTheme.typography.titleSmall)
-                WalletMetricFields(metric, point, daily = true)
-                listOf("requests" to Text.Requests, "completed" to Text.Completed, "failed" to Text.Failed,
-                    "denied" to Text.Denied, "expired" to Text.Expired, "uncertain" to Text.Uncertain,
-                    "unmetered" to Text.Unmetered, "pending" to Text.Pending).forEach { (field, label) ->
-                    Field(label, point.text(field).ifBlank { "—" })
+            if (metric == WalletMetric.Usage) points.forEachIndexed { i, point ->
+                if (point != null && point.zero) {
+                    val line = 1.dp.toPx()
+                    val zeroY = y(point.base).coerceAtMost(size.height - line / 2)
+                    drawLine(color, Offset(i * width, zeroY), Offset((i + 1) * width, zeroY), line)
                 }
-                if (metric == WalletMetric.Money) {
-                    Field(Text.InputTokens, point.text("input_tokens").ifBlank { "—" })
-                    Field(Text.OutputTokens, point.text("output_tokens").ifBlank { "—" })
+            }
+        }
+        val selectedX = x(ChronoUnit.DAYS.between(period.from, day).toInt())
+        drawLine(cursorColor, Offset(selectedX, 0f), Offset(selectedX, size.height), 1.dp.toPx())
+    }
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
+        IconButton(onClick = { day = day.minusDays(1) }, enabled = day > period.from) { HomeIcon(R.drawable.ic_back, t(Text.PreviousDay)) }
+        Text(day.toString(), style = MaterialTheme.typography.titleMedium)
+        IconButton(onClick = { day = day.plusDays(1) }, enabled = day < period.to.minusDays(1)) { HomeIcon(R.drawable.ic_next, t(Text.NextDay)) }
+    }
+    val total = data["series"]?.objects()?.find { it.text("date") == day.toString() }
+    if (total != null) WalletMetricFields(metric, total, daily = true)
+    if (groups.none { day in it.points }) Hint(t(Text.NoDailyUsage))
+    Panel {
+        groups.forEachIndexed { index, group ->
+            val point = group.points[day]
+            var expanded by remember(day, group.label) { mutableStateOf(false) }
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("●", Modifier.padding(start = 12.dp), color = groupColors[index % groupColors.size])
+                PanelRow(group.label.ifBlank { t(Text.Unattributed) }, point?.let { t(Text.Requests) + "  " + it.text("requests") }.orEmpty(),
+                    point?.let { metric.formatted(it, locale) } ?: "—", click = if (point != null) ({ expanded = !expanded }) else null)
+            }
+            if (expanded && point != null) Column(Modifier.padding(16.dp)) {
+                listOf("completed" to Text.Completed, "failed" to Text.Failed, "denied" to Text.Denied, "expired" to Text.Expired,
+                    "uncertain" to Text.Uncertain, "unmetered" to Text.Unmetered, "pending" to Text.Pending,
+                    "input_tokens" to Text.InputTokens, "output_tokens" to Text.OutputTokens).forEach { (field, label) ->
+                    Field(label, point.text(field).ifBlank { "—" })
                 }
             }
         }
     }
+    Hint(t(Text.UsageSource))
 }
 
 internal data class ChartBand(val base: Float, val top: Float, val zero: Boolean = top == base)

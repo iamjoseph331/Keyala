@@ -5,6 +5,20 @@ Java 17, Gradle 8.11.1. Four tabs provide requests/history, connected apps, keys
 and account/security settings. The app talks to the existing public contract in
 `docs/PLAN.md`. Google accounts remain separate from Apple accounts with the same email.
 
+## Language, appearance and sign-in
+
+Open the palette on the welcome screen or choose Language or Appearance in Settings.
+Choose the system language, English, Traditional Chinese or Japanese. System,
+light and dark appearances work with eucalyptus, ocean and plum accents.
+Android 13 and later share the app language with Android Settings.
+
+Passkey setup requires an HTTPS server advertising a matching RP ID. Before
+registration or passkey sign-in the app checks for an Android association.
+Credential Manager and server verification remain authoritative. The operator
+account uses its Keyala sign-in password for fresh account verification.
+Device unlock stays in the system prompt. An HTTP development server can still
+use device authentication for sensitive actions without registering passkeys.
+
 ## Keys usage display
 
 Keys starts in Money mode. Choose Usage to show Keyala's reported input and
@@ -39,7 +53,7 @@ Flavors:
 | staging | `io.keyala.android.staging` | `https://staging.keyala.io` |
 | production | `io.keyala.android` | `https://app.keyala.io` |
 
-Use Settings / Server (or the welcome screen) for an explicit self-hosted origin.
+Use Settings / Help and about / Server (or the welcome screen) for an explicit self-hosted origin.
 Only HTTPS is accepted in release. Debug additionally accepts HTTP on localhost,
 127.0.0.1, ::1 and emulator host 10.0.2.2. Paths, credentials, queries and fragments
 are rejected. Inbound links never change the selected server. A link for a different
@@ -48,7 +62,7 @@ HTTPS origin must be opened only after explicitly selecting that server.
 The operator password sign-in is for a configured backend fallback account, and is
 not a public email/password sign-up flow. For local mock testing, run the backend
 with `KEYALA_VENDOR_MOCK=1` and a dedicated `KEYALA_PASSWORD_LOGIN` account, select
-`http://10.0.2.2:<port>` on the emulator, then use Operator sign-in. Fake vendor
+`http://10.0.2.2:<port>` on the emulator, then use Sign in with password. Fake vendor
 keys must only be used on that mock backend. No paid provider call is required.
 
 ## Coupon recipient flow
@@ -125,8 +139,10 @@ has an explicit notice. Stop-all cannot recall requests already sent to provider
 
 English, Traditional Chinese and Japanese resources follow the system language.
 The layout supports dark mode, scrolling, system font scaling and labeled controls.
-QR uses the Google code scanner UI; there is no custom camera or camera permission.
-On devices without supported Google Play Services use a code or incoming link.
+The QR scanner uses bundled ZXing and requests camera access when opened.
+It decodes frames on-device and releases the camera when paused or closed.
+Camera hardware is optional. Enter a code manually if permission is denied.
+Scanned links use the same origin and review checks as incoming links.
 
 ## Beta scope and acceptance
 
@@ -163,6 +179,8 @@ with large text/TalkBack, no-network recovery, and Play-signed installation/upda
 
 
 ## Implementation verification
+
+See the [Traditional Chinese Android acceptance checklist](ACCEPTANCE.zh-Hant.md) for device, integration and isolated-account tests.
 
 Local checks cover 9 JVM tests (API origins, links, policies, selection revisions,
 no automatic mutation retries/redirects, cancellation and stale push session tags),

@@ -60,6 +60,10 @@
       "feed": "RSS feed"
     },
     "socialAlt": "Keyala: Use AI Apps Without Sharing Your API Key. A koala peeks over an example receipt showing the app never receives your key.",
+    "byok/alternatives": [
+      "BYOK architecture comparison | Keyala",
+      "Compare browser, backend and proxy BYOK with developer-funded access and Keyala. See who handles keys, pays and approves requests."
+    ],
     "agents": [
       "Keyala For Agents — Use APIs Without Receiving the API Key",
       "Let AI agents request API calls without receiving your provider key. Phone approvals, scoped grants and request tracking. KFA experimental preview."
@@ -130,6 +134,10 @@
       "feed": "RSS 訂閱"
     },
     "socialAlt": "Keyala：使用 AI 工具，不需將 API 金鑰交出去。無尾熊從範例收據後探頭，收據顯示金鑰從不交給 App。",
+    "byok/alternatives": [
+      "BYOK 架構比較 | Keyala",
+      "比較瀏覽器、後端、代理服務、Keyala 與開發者付費模式，了解誰保管 API 金鑰、誰付費、何時需要批准。"
+    ],
     "agents": [
       "Keyala For Agents — Agent 使用 API，不必取得你的金鑰",
       "讓 AI agents 透過 Keyala 請求 API 呼叫，供應商金鑰留在伺服器。手機批准、授權範圍與請求追蹤。KFA 實驗預覽。"
@@ -200,6 +208,10 @@
       "feed": "RSS フィード"
     },
     "socialAlt": "Keyala：API キーを渡さずに、その AI を利用。コアラがサンプルの利用明細から顔を出し、アプリへのキー共有がないことを示す。",
+    "byok/alternatives": [
+      "BYOK の構成を比較 | Keyala",
+      "ブラウザ、サーバー、プロキシ、Keyala と開発者負担の方式で、API キーの管理、費用、承認の違いを比較します。"
+    ],
     "agents": [
       "Keyala For Agents — APIキーを渡さずにエージェントとAPIを使う",
       "Keyalaを通してAIエージェントがAPIを利用。スマートフォンでの許可、範囲を限定したgrant、リクエスト追跡。KFA実験プレビュー。"

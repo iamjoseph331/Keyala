@@ -1,5 +1,10 @@
 package io.keyala.android
 
+import androidx.compose.foundation.ScrollState
+import androidx.compose.foundation.clickable
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.Alignment
+import androidx.compose.material3.Text
 import android.content.ClipData
 import android.content.Context
 import android.content.Intent
@@ -46,7 +51,7 @@ internal fun statementBody(
     if (label.isNotBlank()) put("user_label", label.trim())
 }
 
-@Composable internal fun StatementScreen(vm: KeyalaViewModel, walletScope: WalletScope) {
+@Composable internal fun StatementScreen(vm: KeyalaViewModel, walletScope: WalletScope, back: () -> Unit, snackbar: SnackbarHostState, scroll: ScrollState) {
     val busy by vm.busy.collectAsStateWithLifecycle()
     val refreshAll by vm.walletRefresh.collectAsStateWithLifecycle()
     var compose by remember { mutableStateOf(false) }
@@ -58,7 +63,12 @@ internal fun statementBody(
     var refresh by remember { mutableIntStateOf(0) }
     var cursor by remember { mutableStateOf<String?>(null) }
     val close = { compose = false; detail = null }
-    BackHandler(compose || detail != null, close)
+    val jobs = rememberCoroutineScope()
+    val readyLabel = stringResource(R.string.flow_ready)
+    val openLabel = stringResource(R.string.flow_open)
+    var info by remember { mutableStateOf(false) }
+    LaunchedEffect(compose, detail) { scroll.scrollTo(0) }
+    DepthMotion(compose to detail?.text("id"), if (compose || detail != null) close else back)
     LaunchedEffect(refresh, cursor, refreshAll) {
         error = false
         try {
@@ -71,16 +81,18 @@ internal fun statementBody(
     }
     when {
         compose -> {
-            TextButton(onClick = close) { Text(t(Text.Cancel)) }
+            FlowTitle(t(Text.NewStatement), close)
             StatementForm(vm, walletScope) { item ->
                 compose = false
-                detail = item
+                jobs.launch {
+                    if (snackbar.showSnackbar(readyLabel, openLabel, duration = SnackbarDuration.Short) == SnackbarResult.ActionPerformed) detail = item
+                }
                 cursor = null
                 refresh++
             }
         }
         detail != null -> {
-            TextButton(onClick = close) { Text(t(Text.History)) }
+            FlowTitle(t(Text.Statements), close)
             StatementDetail(vm, detail!!) {
                 detail = null
                 cursor = null
@@ -88,25 +100,23 @@ internal fun statementBody(
             }
         }
         else -> {
-            Headline(t(Text.Statements))
-            Hint(t(Text.StatementRetention))
-            Action(Text.NewStatement, !busy) { compose = true }
-            Headline(t(Text.History))
+            FlowTitle(t(Text.Statements), back) {
+                IconButton(onClick = { info = !info }) { HomeIcon(R.drawable.ic_info, stringResource(R.string.flow_kept)) }
+                IconButton(onClick = { compose = true }, enabled = !busy) { HomeIcon(R.drawable.ic_plus, t(Text.NewStatement)) }
+            }
+            if (info) Hint(stringResource(R.string.flow_kept))
             if (!loaded && !error) Hint(t(Text.Loading))
-            if (loaded && history.isEmpty()) Hint(t(Text.Empty))
+            if (loaded && history.isEmpty() && !error) Guide(R.drawable.ic_history, R.string.no_history, R.string.no_reports)
             if (error) {
                 Hint(t(Text.Error))
                 TextButton(onClick = { refresh++ }) { Text(t(Text.Refresh)) }
             }
-            history.forEach { item ->
-                Receipt {
-                    Text(statementName(item), style = MaterialTheme.typography.titleMedium)
-                    val period = item.obj("period")
-                    Hint("${period.text("from")} – ${inclusiveEnd(period)}")
-                    TextButton(onClick = {
+            Panel {
+                history.forEach { item -> key(item.text("id")) {
+                    StatementDetail(vm, item, openRow = {
                         vm.action { detail = vm.walletGet("$statementRoot/${item.text("id")}").jsonObject }
-                    }, enabled = !busy) { Text(t(Text.Review)) }
-                }
+                    }) {}
+                } }
             }
             next?.let { page -> Action(Text.More, page != cursor) { cursor = page } }
         }
@@ -119,8 +129,10 @@ internal fun statementBody(
     val providers by vm.providers.collectAsStateWithLifecycle()
     val grants by vm.grants.collectAsStateWithLifecycle()
     val today = remember { LocalDate.now(ZoneOffset.UTC) }
-    var from by remember { mutableStateOf(today.withDayOfMonth(1).toString()) }
-    var through by remember { mutableStateOf(today.toString()) }
+    val first = today.withDayOfMonth(1)
+    var preset by remember { mutableIntStateOf(0) }
+    var from by remember { mutableStateOf(first.minusMonths(1).toString()) }
+    var through by remember { mutableStateOf(first.minusDays(1).toString()) }
     var scope by remember { mutableStateOf(walletScope) }
     val locale = LocalConfiguration.current.locales[0].language
     var language by remember { mutableStateOf(when (locale) { "zh" -> "zh-Hant"; "ja" -> "ja"; else -> "en" }) }
@@ -150,6 +162,7 @@ internal fun statementBody(
         } catch (e: CancellationException) { throw e } catch (_: Exception) { historicalApps = emptyList() }
     }
 
+    LaunchedEffect(optionInput) { requestOptions = optionInput }
     LaunchedEffect(requestOptions, retry) {
         val (window, filter) = requestOptions ?: return@LaunchedEffect
         failed = false
@@ -157,6 +170,7 @@ internal fun statementBody(
             options = vm.walletGet(walletPath("$statementRoot/options", "from" to window.from.toString(),
                 "to" to window.to.toString(), "scope_type" to filter.type, "scope_id" to filter.id
             )).jsonObject["apps"]?.objects().orEmpty().filter { it.appId().isNotBlank() }
+            selected = options.orEmpty().map { it.appId() }.toSet()
         } catch (e: CancellationException) { throw e } catch (_: Exception) { failed = true }
     }
 
@@ -190,10 +204,18 @@ internal fun statementBody(
             }
         }
     }
-    Headline(t(Text.NewStatement))
-    WalletInput(from, { from = it; requestOptions = null }, Text.StatementFrom)
-    WalletInput(through, { through = it; requestOptions = null }, Text.StatementTo)
-    Headline(t(Text.StatementScope))
+    Text(stringResource(R.string.flow_period))
+    ShellSegments(listOf(stringResource(R.string.flow_last), stringResource(R.string.flow_this), stringResource(R.string.flow_custom)), preset) {
+        preset = it
+        if (it != 2) {
+            from = (if (it == 0) first.minusMonths(1) else first).toString()
+            through = (if (it == 0) first.minusDays(1) else today).toString()
+        }
+    }
+    if (preset == 2) {
+        WalletInput(from, { from = it }, Text.StatementFrom)
+        WalletInput(through, { through = it }, Text.StatementTo)
+    } else Hint("$from – $through UTC")
     val proxyProviders = providers.filter { it.hasCapability("proxy") }
     val usageOnlyProviders = providers.filter { it.hasCapability("usage_connection") && !it.hasCapability("proxy") }
         .map { it.text("id") }.toSet()
@@ -210,49 +232,57 @@ internal fun statementBody(
         }
     }
     fun scopeName() = scopeChoices.find { (candidate, _) -> candidate.type == scope.type && candidate.id == scope.id }?.second ?: scope.id.orEmpty()
-    Text(scopeName())
-    TextButton(onClick = { chooseScope = true }) { Text(t(Text.Edit)) }
+    var picker by remember { mutableStateOf("") }
+    Panel {
+        PanelRow(t(Text.Keys), scopeName()) { chooseScope = true }
+        PanelRow(t(Text.Apps), if (active && options != null) "${selected.size} / ${apps.size}" else "—") { picker = "apps" }
+        PanelRow(t(Text.StatementLanguage), when (language) { "zh-Hant" -> "繁體中文"; "ja" -> "日本語"; else -> "English" }) { picker = "language" }
+        PanelRow(t(Text.StatementGranularity), t(when (granularity) {
+            "day" -> Text.StatementByDay
+            "request" -> Text.StatementByRequest
+            else -> Text.StatementByGroup
+        })) { picker = "detail" }
+    }
     if (chooseScope) ReviewDialog(t(Text.StatementScope), { chooseScope = false }) {
         scopeChoices.forEach { (choice, name) ->
             Choice(name, choice.type == scope.type && choice.id == scope.id) {
                 scope = choice
-                requestOptions = null
                 chooseScope = false
             }
         }
     }
     if (period == null) Hint(t(Text.InvalidPeriod))
-    Action(Text.FindApps, optionInput != null) {
-        if (requestOptions == optionInput) retry++ else requestOptions = optionInput
+    if (failed) Action(Text.FindApps) { retry++ }
+    if (active && !failed && options == null) LinearProgressIndicator(Modifier.fillMaxWidth())
+    if (active && options != null && apps.isEmpty()) Hint(t(Text.Empty))
+    if (selected.size > 100) Hint(t(Text.StatementAppLimit))
+    if (picker == "apps") ReviewDialog(t(Text.StatementApps), { picker = "" }) {
+        TextButton(onClick = { selected = appNames.keys }) { Text(t(Text.AllApps)) }
+        TextButton(onClick = { selected = emptySet() }) { Text(t(Text.NoApps)) }
+        apps.forEach { item ->
+            val id = item.appId()
+            val checked = id in selected
+            CheckChoice(item.appName(), checked) { selected = if (checked) selected - id else selected + id }
+        }
+        Action(Text.Okay) { picker = "" }
     }
-    if (active) {
-        when {
-            failed -> Hint(t(Text.Error))
-            options == null -> Hint(t(Text.Loading))
-            apps.isEmpty() -> Hint(t(Text.Empty))
-            else -> {
-                Headline(t(Text.StatementApps))
-                TextButton(onClick = { selected = appNames.keys }) { Text(t(Text.AllApps)) }
-                TextButton(onClick = { selected = emptySet() }) { Text(t(Text.NoApps)) }
-                if (selected.size > 100) Hint(t(Text.StatementAppLimit))
-                apps.forEach { item ->
-                    val id = item.appId()
-                    val checked = id in selected
-                    CheckChoice(item.appName(), checked) { selected = if (checked) selected - id else selected + id }
-                }
-            }
+    if (picker == "language") ReviewDialog(t(Text.StatementLanguage), { picker = "" }) {
+        listOf("en" to "English", "zh-Hant" to "繁體中文", "ja" to "日本語").forEach { (id, name) ->
+            Choice(name, language == id) { language = id; picker = "" }
         }
     }
-    Headline(t(Text.StatementLanguage))
-    listOf("en" to "English", "zh-Hant" to "繁體中文", "ja" to "日本語").forEach { (id, name) ->
-        Choice(name, language == id) { language = id }
+    if (picker == "detail") ReviewDialog(t(Text.StatementGranularity), { picker = "" }) {
+        listOf("key_app_model" to Text.StatementByGroup, "day" to Text.StatementByDay, "request" to Text.StatementByRequest).forEach { (id, name) ->
+            Choice(t(name), granularity == id) { granularity = id }
+        }
+        WalletInput(label, { label = it }, Text.StatementLabel)
+        Action(Text.Okay) { picker = "" }
     }
-    Headline(t(Text.StatementGranularity))
-    listOf("key_app_model" to Text.StatementByGroup, "day" to Text.StatementByDay, "request" to Text.StatementByRequest).forEach { (id, name) ->
-        Choice(t(name), granularity == id) { granularity = id }
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Checkbox(true, null, enabled = false)
+        Text("PDF", Modifier.weight(1f))
+        Box(Modifier.weight(1f)) { CheckChoice("CSV", csv) { csv = !csv } }
     }
-    WalletInput(label, { label = it }, Text.StatementLabel)
-    CheckChoice(t(Text.StatementCsv), csv) { csv = !csv }
     Action(Text.StatementPreview, active && !failed && selected.size in 1..100 && selected.all { it in appNames } && !busy && label.trim().length <= 80) { preview = true }
 }
 
@@ -271,7 +301,7 @@ private fun statementName(value: JsonObject) =
 private fun inclusiveEnd(period: JsonObject) =
     runCatching { LocalDate.parse(period.text("to")).minusDays(1).toString() }.getOrDefault(period.text("to"))
 
-@Composable private fun StatementDetail(vm: KeyalaViewModel, item: JsonObject, deleted: () -> Unit) {
+@Composable private fun StatementDetail(vm: KeyalaViewModel, item: JsonObject, openRow: (() -> Unit)? = null, deleted: () -> Unit) {
     val busy by vm.busy.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -337,6 +367,28 @@ private fun inclusiveEnd(period: JsonObject) =
                 }
             } catch (e: CancellationException) { throw e } catch (_: Exception) { error = true } finally { loading = false }
         }
+    }
+    if (openRow != null) {
+        val period = item.obj("period")
+        var operation by remember { mutableStateOf("") }
+        val both = (item["formats"] as? JsonArray)?.contains(JsonPrimitive("csv")) == true
+        fun choose(op: String) { if (both) operation = op else file("pdf", op) }
+        Row(Modifier.fillMaxWidth().padding(8.dp), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f).clickable(onClick = openRow).padding(8.dp)) {
+                Text("${period.text("from")} – ${inclusiveEnd(period)}", style = MaterialTheme.typography.titleSmall)
+                Hint(name + if (both) "  PDF / CSV" else "  PDF")
+            }
+            IconButton(onClick = { choose("save") }, enabled = !loading && saveBytes == null) { HomeIcon(R.drawable.ic_download, stringResource(R.string.flow_download)) }
+            IconButton(onClick = { choose("share") }, enabled = !loading) { HomeIcon(R.drawable.ic_share, stringResource(R.string.flow_share)) }
+        }
+        if (operation.isNotBlank()) ReviewDialog(name, { operation = "" }) {
+            listOf("pdf", "csv").forEach { format ->
+                TextButton(onClick = { file(format, operation); operation = "" }) { Text(format.uppercase()) }
+            }
+        }
+        if (loading) LinearProgressIndicator(Modifier.fillMaxWidth())
+        if (error) Hint(t(Text.Error))
+        return
     }
     Headline(name)
     item.text("user_label").takeIf(String::isNotBlank)?.let { Text(it) }

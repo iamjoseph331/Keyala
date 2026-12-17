@@ -2,6 +2,8 @@
 
 Keyala 讓你的應用使用個人自己的 OpenAI、Anthropic 或 OpenRouter API 金鑰，卻不會收到該金鑰。使用者配對一次後，應用取得限定範圍的授權權杖；使用者在手機批准呼叫，或設定用量上限。保留官方 SDK，只需修改 base URL。這份 Markdown 包含完整開發文件，也可直接提供給 AI 程式助理作為整合參考。
 
+**選擇 BYOK 整合方式。** 本文介紹讓使用者自備金鑰（BYOK）的應用程式整合方式。Keyala 伺服器會解密金鑰以轉送請求，因此使用者必須信任營運者。首次連線請預留等待批准的時間。若要串接 Claude Code 或 Codex，請參閱 [AI 助手預覽版說明（英文）](https://keyala.io/agents/keyala-for-agents.md)。
+
 代管服務：正式環境 `https://app.keyala.io`，測試環境 `https://staging.keyala.io`。包含 Coupon 在內，以下操作皆適用兩者。註冊、配對、呼叫與報表務必使用同一伺服器。Keyala 是免費的實驗性 beta，限制請見最後一節。
 
 ## 贊助 Coupon

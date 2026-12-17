@@ -1,0 +1,31 @@
+<resources>
+    <string name="camera_unavailable">無法開啟相機。請到系統設定允許相機權限，或直接輸入代碼。</string>
+    <string name="hero_title">你的金鑰，你決定。</string>
+    <string name="first_key">先新增金鑰</string>
+    <string name="caught_up">都處理好了</string>
+    <string name="no_history">還沒有活動紀錄</string>
+    <string name="history_hint">你可以在這裡查看過去的請求與回覆。</string>
+    <string name="no_reports">建立用量明細後，就能在這裡查看與下載。</string>
+    <string name="inbox_title">收件匣</string>
+    <string name="access_settings">安全性與通知</string>
+    <string name="provider_section">供應商</string>
+    <string name="shell_keys">金鑰</string>
+    <string name="shell_scan">掃描</string>
+    <string name="shell_code">代碼</string>
+    <string name="shell_google">使用 Google 繼續</string>
+    <string name="shell_passkey">使用通行密鑰</string>
+    <string name="shell_pending">1 筆請求</string>
+    <string name="shell_review">登入後審閱</string>
+    <string name="shell_help">說明</string>
+    <string name="shell_menu">更多操作</string>
+    <string name="shell_add">新增金鑰</string>
+    <string name="shell_statements">用量明細</string>
+    <string name="shell_empty_apps">尚未連結應用程式</string>
+    <string name="shell_wait">待審核</string>
+    <string name="shell_activity">活動紀錄</string>
+    <string name="shell_coupons">優惠券</string>
+    <string name="shell_appearance">外觀</string>
+    <string name="shell_auto">自動</string>
+    <string name="shell_enter">輸入代碼</string>
+    <string name="shell_scan_qr">掃描 QR 碼</string>
+</resources>

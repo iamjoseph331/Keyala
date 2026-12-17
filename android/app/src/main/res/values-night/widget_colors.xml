@@ -1,5 +1,11 @@
 <resources>
-    <color name="widget_background">#1C2820</color>
-    <color name="widget_primary">#C4EBCE</color>
-    <color name="widget_secondary">#B4BFB5</color>
+    <color name="widget_background">#153D33</color>
+    <color name="widget_end">#0B231F</color>
+    <color name="widget_primary">#F1FAF0</color>
+    <color name="widget_secondary">#BBD7CA</color>
+    <color name="widget_accent">#9EDCB7</color>
+    <color name="widget_inbox_bg">#293E34</color>
+    <color name="widget_inbox_end">#162C25</color>
+    <color name="widget_inbox_ink">#E3F5DC</color>
+    <color name="widget_inbox_detail">#B0CFB9</color>
 </resources>
