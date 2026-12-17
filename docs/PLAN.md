@@ -467,7 +467,10 @@ stored. Definitions: Notion "Keyala Logs 與紀錄設計" §6-7 and docs/keyala-
   `stop_all`, or `app_deleted` (the developer deleted the app; no audit id).
 - **Counters** (`counters`, 30 days, hourly rows counted up): a proxy call refused before a request row exists
   (`kind=rejected`, reason = the response's error type, server faults not counted) and push failures (`push_failed`,
-  `apns_*`/`fcm_*` reason codes, no user, device or token). Refusals before the grant token is verified have no user
+  `apns_*`/`fcm_*` reason codes, no user, device or token; an APNs `400 BadDeviceToken`/`DeviceTokenNotForTopic`
+  counts too, since a wrong APNs environment or topic looks the same, while APNs 410 and FCM `UNREGISTERED`
+  (app removed) do not). The server log has one line per push attempt: accepted, dead token dropped, or rejected
+  with the bounded reason. Refusals before the grant token is verified have no user
   or grant. `GET /v1/me/grants` adds `blocked_30d: {since, total, by_reason}` to every grant: refusals for that grant
   since `since` = the latest of 30 days ago, the grant's `created_at` and when counting started (migration 0029). The
   total is complete from `since`; an absent field (older servers) means unknown, never 0.
