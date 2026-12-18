@@ -38,6 +38,9 @@
     <string name="ask">Ask each time</string>
     <string name="amount">Amount</string>
     <string name="policy">Approval policy</string>
+    <string name="revoke_hint">This ends the connection. To use it again, you will need to reconnect.</string>
+    <string name="request_expired">This request expired before your decision could be applied.</string>
+    <string name="request_updated">The request changed. Review the latest details.</string>
     <string name="revoke">Revoke access</string>
     <string name="edit">Edit</string>
     <string name="vendor">Provider</string>

@@ -38,6 +38,9 @@
     <string name="ask">毎回確認</string>
     <string name="amount">金額</string>
     <string name="policy">承認ルール</string>
+    <string name="revoke_hint">この接続を終了します。再び利用するには、接続し直す必要があります。</string>
+    <string name="request_expired">リクエストの期限が切れたため、操作は反映されませんでした。</string>
+    <string name="request_updated">リクエストが変更されました。最新の内容をご確認ください。</string>
     <string name="revoke">アクセスを取り消す</string>
     <string name="edit">編集</string>
     <string name="vendor">プロバイダー</string>
