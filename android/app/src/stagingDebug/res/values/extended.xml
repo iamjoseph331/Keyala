@@ -1,0 +1,30 @@
+<resources>
+    <string name="extended_title">Extended Access</string>
+    <string name="extended_enable">Turn on</string>
+    <string name="extended_disable">Turn off</string>
+    <string name="extended_unlock">Off → On. This only unlocks options. Existing deadlines and budgets stay the same.</string>
+    <string name="extended_warning">Requests may be out of date. Check them again before approval. Anyone with a stolen agent token could use your permissions for longer. Connections over 24 hours require approval for every request. Revoke access anytime.</string>
+    <string name="extended_cancel">Cancel</string>
+    <string name="extended_agree">I understand the risks. Continue</string>
+    <string name="extended_confirm">Confirm</string>
+    <string name="extended_wait">Approval window</string>
+    <string name="extended_pair">New agent connection</string>
+    <string name="extended_scope">New app and agent requests only, from creation until the grant expires at the latest. Coupons and pairing codes stay at 10 minutes.</string>
+    <string name="extended_once">Only this pairing, from phone approval. Approve each request. No automatic renewal or budget increase.</string>
+    <string name="extended_estimate">If started now, expires by %1$s</string>
+    <string name="extended_reset">Reset to 10 minutes and 24 hours. Standard grants stay active. Forwarded requests cannot be recalled.</string>
+    <string name="extended_revoke">Revoke connections</string>
+    <string name="extended_stop">Cancel pending requests</string>
+    <string name="extended_times">Created %1$s\nExpires %2$s</string>
+    <string name="extended_remaining">Time left %1$s</string>
+    <string name="extended_old">This request is at least 10 minutes old. Review it again before approving.</string>
+    <string name="extended_expired">Expired</string>
+    <string name="extended_reject">Reject</string>
+    <string name="extended_stale">Refresh to check the latest details.</string>
+    <string name="extended_failed">Could not save. Refresh to check the status.</string>
+    <string name="extended_auth">Verification failed or was cancelled. Nothing changed.</string>
+    <string name="extended_minutes">%1$d min</string>
+    <string name="extended_hours">%1$d h</string>
+    <string name="extended_days">%1$d days</string>
+    <string name="extended_refresh">Refresh</string>
+</resources>
