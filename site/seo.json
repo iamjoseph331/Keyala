@@ -71,6 +71,14 @@
     "account-deletion": [
       "Delete your Keyala account",
       "Request deletion of your Keyala account and associated data, in the app or by email."
+    ],
+    "byok": [
+      "Add BYOK without collecting users’ API keys | Keyala",
+      "Connect an app to a user’s provider account with a revocable grant. Follow a summary request from phone approval to a 202 response and polling."
+    ],
+    "agents/api-keys": [
+      "How agents can call APIs without provider keys | Keyala",
+      "Use a scoped grant for a coding agent. Walk through a second opinion with phone approval, request tracking and a 24-hour expiry in the KFA staging preview."
     ]
   },
   "zh-Hant": {
@@ -145,6 +153,14 @@
     "account-deletion": [
       "刪除你的 Keyala 帳號",
       "在 App 內或透過 Email，要求刪除 Keyala 帳號與相關資料。"
+    ],
+    "byok": [
+      "應用如何導入 BYOK，免收使用者的 API 金鑰 | Keyala",
+      "用可撤銷的授權串接使用者的供應商帳戶。以文章摘要為例，了解手機核准、HTTP 202 與查詢結果的流程。"
+    ],
+    "agents/api-keys": [
+      "如何讓 Agent 呼叫 API，無須交出供應商金鑰 | Keyala",
+      "以程式碼複查為例，了解 KFA 測試環境的限時授權、手機核准與請求追蹤，以及授權的 24 小時期限。"
     ]
   },
   "ja": {
@@ -219,6 +235,14 @@
     "account-deletion": [
       "Keyalaアカウントの削除",
       "アプリまたはメールで、Keyalaアカウントと関連データの削除を依頼できます。"
+    ],
+    "byok": [
+      "ユーザーの API キーを預からずに BYOK を導入する方法 | Keyala",
+      "取り消し可能なトークンを使ってアプリを接続します。文章の要約を例に、スマホでの承認から HTTP 202 受信後の結果取得までを解説します。"
+    ],
+    "agents/api-keys": [
+      "プロバイダーのキーを渡さずにエージェントから API を呼び出す方法 | Keyala",
+      "コードレビューを例に、KFA のステージング環境でのスマホ承認、結果の取得、24 時間で失効する権限について解説します。"
     ]
   }
 }

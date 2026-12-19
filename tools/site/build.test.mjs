@@ -252,3 +252,16 @@ test('homepage statistics captures stay visible, localized and linked to full-si
     }
   }
 });
+
+test('static integration guides link to local comparisons, setup and each other', () => {
+  for (const lang of LANGS) for (const page of ['byok', 'agents/api-keys']) {
+    const app = page === 'byok';
+    const article = one(read(route(page, lang)), n => n.tagName === 'article');
+    assert.equal(attr(article, 'data-language'), lang);
+    assert.equal(attr(article, 'hidden'), undefined);
+    one(article, n => n.tagName === 'h1');
+    for (const target of ['byok/alternatives', app ? 'docs' : 'agents', app ? 'agents/api-keys' : 'byok'])
+      one(article, n => n.tagName === 'a' && attr(n, 'href') === route(target, lang));
+    assert.match(text(article), app ? /grant_token[\s\S]*202/ : /Staging preview[\s\S]*keyala_get/);
+  }
+});

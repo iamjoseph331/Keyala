@@ -9,7 +9,7 @@ import { marked } from 'marked';
 export const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 export const SITE = 'https://keyala.io';
 export const LANGS = ['en', 'zh-Hant', 'ja'];
-export const PAGES = ['home', 'byok/alternatives', 'guide', 'docs', 'privacy', 'support', 'news', 'testflight', 'examples', 'agents', 'account-deletion'];
+export const PAGES = ['home', 'byok', 'agents/api-keys', 'byok/alternatives', 'guide', 'docs', 'privacy', 'support', 'news', 'testflight', 'examples', 'agents', 'account-deletion'];
 export const NOINDEX_PAGES = ['privacy', 'support', 'testflight', 'account-deletion'];
 const names = { en: 'English', 'zh-Hant': '繁體中文', ja: '日本語' };
 const locale = { en: 'en_US', 'zh-Hant': 'zh_TW', ja: 'ja_JP' };
