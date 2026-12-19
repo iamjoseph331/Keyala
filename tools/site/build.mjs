@@ -173,10 +173,6 @@ export function render(source, page, lang, sourcePath, urls) {
   }
   const skip = first(doc, n => attr(n, 'class') === 'skip');
   if (skip) content(skip, {en:'Skip to content', 'zh-Hant':'跳到內容', ja:'本文へ移動'}[lang]);
-  if (page === 'home') {
-    const receipt = first(doc, n => attr(n, 'class') === 'receipt');
-    if (receipt) set(receipt, 'aria-label', {en:'Example receipt: Interview Prepper, key not shared with the app, provider cost $0.0169, Keyala fee $0.00', 'zh-Hant':'範例收據：Interview Prepper，金鑰未交給應用，服務商費用 $0.0169，Keyala 費用 $0.00', ja:'利用明細の例：Interview Prepper、アプリへのキー共有なし、プロバイダー費用 $0.0169、Keyala 手数料 $0.00'}[lang]);
-  }
   links(doc, sourcePath, lang);
   let title, desc;
   if (page === 'article') {

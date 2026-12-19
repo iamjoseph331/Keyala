@@ -43,9 +43,9 @@ test('every locale has static content, matching metadata and reciprocal language
     else assert.equal(all(doc,n=>n.tagName==='meta' && attr(n,'name')==='robots' && attr(n,'content').includes('noindex')).length,0);
     assert.equal(all(doc,n=>n.tagName==='a' && attr(n,'data-language-link')!==undefined).length,3);
     if(page==='home') {
-      assert.equal(text(one(doc, n=>n.tagName==='h1')), 'Your Key, Your Call');
+      assert.equal(text(one(doc, n=>n.tagName==='h1')), 'Your key, your call.');
       assert.equal(title, 'Keyala — Your Key, Your Call');
-      one(doc, n=>attr(n,'id')==='your-usage');
+      one(doc, n=>attr(n,'id')==='main');
     }
     if(page==='docs') {
       assert.equal(all(doc,n=>n.tagName==='h2').length,9);
@@ -221,35 +221,34 @@ test('KFA offers a static agent brief and makes release limits visible in every 
     assert(all(article, n => n.tagName === 'a' && attr(n, 'href') === '/agents/keyala-for-agents.md').length >= 2);
     assert.equal(all(article, n => n.tagName === 'li').length, 4);
     assert(!all(article, n => n.tagName === 'script').length);
-    one(read(route('home', lang)), n => n.tagName === 'a' && attr(n, 'href') === route('agents', lang));
   }
 });
 
-test('homepage statistics captures stay visible, localized and linked to full-size demo images', () => {
+test('homepage renders three localized paths, an idle receipt and trust details without scripts', () => {
   for (const lang of LANGS) {
     const doc = read(route('home', lang));
-    const personal = one(doc, n => attr(n, 'class') === 'usage-showcase');
-    const developer = one(doc, n => attr(n, 'class') === 'developer-report-showcase');
-    assert.equal(all(personal, n => n.tagName === 'img').length, 2);
-    assert.equal(all(developer, n => n.tagName === 'img').length, 1);
-    for (const section of [personal, developer]) for (const img of all(section, n => n.tagName === 'img')) {
-      assert(attr(img, 'alt').length > 30);
-      assert.equal(attr(img, 'loading'), 'lazy');
-      assert.equal(attr(img.parentNode, 'href'), attr(img, 'src'));
-      assert(fs.existsSync(path.join(out, attr(img, 'src'))));
+    const main = one(doc, n => n.tagName === 'main');
+    const tickets = all(main, n => n.tagName === 'article');
+    assert.equal(tickets.length, 3);
+    for (const [i, page] of ['guide', 'docs', 'agents'].entries()) {
+      const title = text(one(tickets[i], n => n.tagName === 'h3'));
+      assert(title.length > 5);
+      if (lang === 'en') assert.equal(title, [
+        'Use AI apps with my own key', 'Add BYOK to my app', 'Give my coding agent a second opinion'
+      ][i]);
+      one(tickets[i], n => n.tagName === 'a' && attr(n, 'href') === route(page, lang));
     }
-    for (const section of [personal, developer]) {
-      assert.equal(all(section, n => attr(n, 'class') === 'tag').length, 0);
-      for (const figure of all(section, n => n.tagName === 'figure')) {
-        assert.equal(text(one(figure, n => n.tagName === 'small')), {en:'Example', 'zh-Hant':'範例', ja:'表示例'}[lang]);
-      }
+    assert.doesNotMatch(text(doc), /preview|experimental|staging|coming soon/i);
+    one(doc, n => attr(n, 'href') === 'https://app.keyala.io/console');
+    const form = one(main, n => attr(n, 'target') === '_blank');
+    assert.equal(attr(form, 'href'), 'https://docs.google.com/forms/d/e/1FAIpQLSddMRVhjBQLox1MpTvwVm9EW3-hT8ZfHLHZLMSJdGFO6qSLZA/viewform?usp=sharing&ouid=111024711440171315161');
+    const live = one(main, n => attr(n, 'aria-live') === 'polite');
+    for (const [state, cost] of Object.entries({idle:'$0.0030', allowed:'$0.0029', denied:'$0.00'})) {
+      const receipt = one(live, n => attr(n, 'data-state') === state);
+      assert.equal(attr(receipt, 'hidden') === undefined, state === 'idle');
+      assert(text(receipt).includes(cost));
     }
-    assert(text(one(doc, n => attr(n, 'id') === 'agent-prompt')).includes(SITE + route('byok/alternatives', lang)));
-    const ordered = all(doc, n => ['value-summary', 'film', 'dsteps', 'developer-report-showcase'].some(c => attr(n, 'class')?.split(' ').includes(c)));
-    assert.deepEqual(ordered.map(n => attr(n,'class')), ['value-summary', 'film', 'dsteps', 'developer-report-showcase']);
-    for (const section of [personal, developer]) for (const link of all(section, n => n.tagName === 'a')) {
-      assert.equal(attr(link, 'title'), {en:'Open the full-size demo screenshot', 'zh-Hant':'開啟 demo 截圖原尺寸', ja:'デモ画像を元のサイズで開く'}[lang]);
-    }
+    for (const tag of ['dt', 'dd']) assert.equal(all(main, n => n.tagName === tag).length, 7);
   }
 });
 
