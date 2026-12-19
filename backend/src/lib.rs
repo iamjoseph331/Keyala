@@ -5,6 +5,7 @@ mod apple;
 mod console;
 mod coupons;
 mod enroll;
+mod extended;
 pub mod fcm;
 mod keys;
 mod mockseed;
@@ -63,6 +64,9 @@ pub struct Config {
     /// Keyala For Agents on (KEYALA_AGENTS=1). Off: agent and Gemini routes are 404, Gemini is not offered or
     /// storable, and existing agent grants are refused (403 agents_disabled).
     pub agents: bool,
+    /// Extended Access (KEYALA_EXTENDED_ACCESS=1): longer approval waits and agent connections an account opts in
+    /// to. Only honoured when KEYALA_PUBLIC_URL is staging or local (`mock_host_ok`); production is always off.
+    pub extended_access: bool,
     pub apple_bundle_id: String,
     /// Apple developer team, for the universal-link association file (KEYALA_APPLE_TEAM_ID)
     pub apple_team_id: String,
@@ -227,6 +231,14 @@ impl Config {
             vendor_mock: env("KEYALA_VENDOR_MOCK").as_deref() == Some("1"),
             prices_verified: env("KEYALA_PRICES_VERIFIED").as_deref() == Some("1"),
             agents: env("KEYALA_AGENTS").as_deref() == Some("1"),
+            extended_access: env("KEYALA_EXTENDED_ACCESS").as_deref() == Some("1")
+                && {
+                    let ok = mock_host_ok(&public_url);
+                    if !ok {
+                        eprintln!("KEYALA_EXTENDED_ACCESS ignored: only staging or local hosts may turn it on");
+                    }
+                    ok
+                },
             apple_bundle_id: env("KEYALA_APPLE_BUNDLE_ID")
                 .unwrap_or_else(|| "app.sorevan.masterkey".into()),
             apple_team_id: env("KEYALA_APPLE_TEAM_ID").unwrap_or_else(|| "83APHP8F76".into()),
@@ -388,6 +400,7 @@ pub async fn build_state(cfg: Config) -> Result<AppState, Box<dyn std::error::Er
         mail_mock: Default::default(),
     });
     proxy::recover_sending(&state, true).await?;
+    extended::clamp_when_off(&state).await?;
     coupons::startup(&state).await?;
     // retention first (nothing to encrypt that is due anyway), then encrypt rows written before 0013
     proxy::purge_expired_content(&state).await?;
@@ -506,6 +519,18 @@ pub fn router(state: AppState) -> Router {
             .route("/v1/agent/grant", get(agent::grant_info))
             .route("/v1/agent/requests", get(agent::find_request));
     }
+    let mut extended = Router::new();
+    if state.cfg.extended_access {
+        extended = extended
+            .route(
+                "/v1/me/extended-access",
+                get(extended::get).post(extended::change),
+            )
+            .route(
+                "/v1/me/extended-access/challenge",
+                post(extended::challenge),
+            );
+    }
     let developer = developer
         .route("/v1/connect", post(create_connect))
         .route("/v1/connect/{code}", get(poll_connect))
@@ -532,6 +557,7 @@ pub fn router(state: AppState) -> Router {
         .layer(middleware::from_fn(cors));
     Router::new()
         .merge(developer)
+        .merge(extended)
         .route("/healthz", get(|| async { "ok" }))
         .route(
             "/",
@@ -1162,6 +1188,13 @@ pub async fn auth_grant(s: &AppState, h: &HeaderMap, x_api_key: bool) -> R<Grant
                 "this agent connection expired; pair again",
             ));
         }
+        if g.long() && !s.cfg.extended_access {
+            return Err(api(
+                403,
+                "extended_access_disabled",
+                "longer agent connections are turned off on this server; pair again",
+            ));
+        }
     } else if g.revoked_at.is_some() {
         return Err(unauthorized());
     }
@@ -1308,8 +1341,8 @@ macro_rules! key_label_sql {
     };
 }
 
-pub const GRANT_SELECT: &str = concat!("SELECT g.id, g.user_id, g.app_id, g.vendor, COALESCE(g.billing_vendor, g.vendor) AS billing_vendor, g.mode, g.remaining_count, g.remaining_micro, g.alert_micro, g.expires_at, g.created_at, g.last_used_at, g.spent_micro, g.request_count, g.coupon_id, g.key_id, g.kind, g.client_label, g.revoked_at, g.created_audit_id, g.revoked_source, g.revoked_audit_id, ", key_label_sql!("gk"), " AS key_json, a.name AS app_name, a.homepage AS app_homepage, a.icon_url AS app_icon_url, ", coupon_json_sql!(), " AS coupon_json FROM grants g JOIN apps a ON a.id=g.app_id LEFT JOIN keys gk ON gk.id=g.key_id LEFT JOIN coupons c ON c.id=g.coupon_id LEFT JOIN coupon_batches b ON b.id=c.batch_id");
-pub const REQUEST_SELECT: &str = concat!("SELECT r.id, r.grant_id, r.user_id, r.app_id, r.vendor, COALESCE(r.billing_vendor, r.vendor) AS billing_vendor, r.upstream_model, r.model, r.endpoint, r.status, r.estimated_micro, r.actual_micro, r.reserved_micro, r.reserved_count, r.policy_gen, r.payload, r.response, r.http_status, r.purged, r.created_at, r.decided_at, r.completed_at, r.coupon_id, r.key_id, r.key_version, r.input_tokens, r.output_tokens, r.unit, r.est_qty, r.actual_qty, r.qty_method, r.computed_micro, r.decided_source, r.decided_audit_id, r.sending_at, r.outcome_reason, r.upstream_status, r.upstream_request_id, r.uncertain_reason, r.uncertain_at, r.review_verdict, r.reviewed_at, r.price_version, ", key_label_sql!("rk"), " AS key_json, a.name AS app_name, a.homepage AS app_homepage, a.icon_url AS app_icon_url, ", coupon_json_sql!(), " AS coupon_json, rg.kind AS grant_kind, rg.client_label AS client_label FROM requests r JOIN apps a ON a.id=r.app_id JOIN grants rg ON rg.id=r.grant_id LEFT JOIN keys rk ON rk.id=r.key_id LEFT JOIN coupons c ON c.id=r.coupon_id LEFT JOIN coupon_batches b ON b.id=c.batch_id");
+pub const GRANT_SELECT: &str = concat!("SELECT g.id, g.user_id, g.app_id, g.vendor, COALESCE(g.billing_vendor, g.vendor) AS billing_vendor, g.mode, g.remaining_count, g.remaining_micro, g.alert_micro, g.expires_at, g.created_at, g.last_used_at, g.spent_micro, g.request_count, g.coupon_id, g.key_id, g.kind, g.client_label, g.connection_secs, g.revoked_at, g.created_audit_id, g.revoked_source, g.revoked_audit_id, ", key_label_sql!("gk"), " AS key_json, a.name AS app_name, a.homepage AS app_homepage, a.icon_url AS app_icon_url, ", coupon_json_sql!(), " AS coupon_json FROM grants g JOIN apps a ON a.id=g.app_id LEFT JOIN keys gk ON gk.id=g.key_id LEFT JOIN coupons c ON c.id=g.coupon_id LEFT JOIN coupon_batches b ON b.id=c.batch_id");
+pub const REQUEST_SELECT: &str = concat!("SELECT r.id, r.grant_id, r.user_id, r.app_id, r.vendor, COALESCE(r.billing_vendor, r.vendor) AS billing_vendor, r.upstream_model, r.model, r.endpoint, r.status, r.estimated_micro, r.actual_micro, r.reserved_micro, r.reserved_count, r.policy_gen, r.payload, r.response, r.http_status, r.purged, r.created_at, r.decided_at, r.completed_at, r.coupon_id, r.key_id, r.key_version, r.input_tokens, r.output_tokens, r.unit, r.est_qty, r.actual_qty, r.qty_method, r.computed_micro, r.decided_source, r.decided_audit_id, r.sending_at, r.outcome_reason, r.upstream_status, r.upstream_request_id, r.uncertain_reason, r.uncertain_at, r.review_verdict, r.reviewed_at, r.price_version, r.expires_at, r.wait_secs, ", key_label_sql!("rk"), " AS key_json, a.name AS app_name, a.homepage AS app_homepage, a.icon_url AS app_icon_url, ", coupon_json_sql!(), " AS coupon_json, rg.kind AS grant_kind, rg.client_label AS client_label FROM requests r JOIN apps a ON a.id=r.app_id JOIN grants rg ON rg.id=r.grant_id LEFT JOIN keys rk ON rk.id=r.key_id LEFT JOIN coupons c ON c.id=r.coupon_id LEFT JOIN coupon_batches b ON b.id=c.batch_id");
 
 pub fn app_json(id: &str, name: &str, homepage: &Option<String>, icon: &Option<String>) -> Value {
     json!({"id": id, "name": name, "homepage": homepage, "icon_url": icon})
@@ -1339,6 +1372,8 @@ pub struct GrantRow {
     pub kind: String,
     /// what the agent said it is when pairing; never verified
     pub client_label: Option<String>,
+    /// agent only: connection length chosen at pairing (None = 24 h)
+    pub connection_secs: Option<i64>,
     pub revoked_at: Option<String>,
     created_audit_id: Option<String>,
     revoked_source: Option<String>,
@@ -1361,6 +1396,10 @@ impl GrantRow {
     pub fn expires_at(&self) -> Option<&str> {
         self.expires_at.as_deref()
     }
+    /// an agent connection longer than the fixed 24 h (Extended Access): ask-only, refused while the feature is off
+    pub fn long(&self) -> bool {
+        self.connection_secs.unwrap_or(0) > extended::DEFAULT_CONNECTION
+    }
     pub fn json(&self) -> Value {
         json!({"id": self.id, "app": app_json(&self.app_id, &self.app_name, &self.app_homepage, &self.app_icon_url),
                "vendor": self.vendor, "billing_vendor": self.billing_vendor,
@@ -1369,7 +1408,7 @@ impl GrantRow {
                "spent_usd": usd(self.spent_micro), "request_count": self.request_count,
                "coupon": coupon_value(&self.coupon_json),
                "key_id": self.key_id, "key": coupon_value(&self.key_json),
-               "kind": self.kind, "client_label": self.client_label,
+               "kind": self.kind, "client_label": self.client_label, "connection_secs": self.connection_secs,
                "created_audit_id": self.created_audit_id, "revoked_at": self.revoked_at,
                "revoked_source": self.revoked_source, "revoked_audit_id": self.revoked_audit_id})
     }
@@ -1424,6 +1463,9 @@ pub struct RequestRow {
     review_verdict: Option<String>,
     reviewed_at: Option<String>,
     pub price_version: Option<String>,
+    /// absolute approval deadline (server time), already capped by the agent connection or coupon end
+    pub expires_at: String,
+    wait_secs: Option<i64>,
     key_json: Option<String>,
     app_name: String,
     app_homepage: Option<String>,
@@ -1455,7 +1497,8 @@ impl RequestRow {
             "upstream_status": self.upstream_status, "upstream_request_id": self.upstream_request_id,
             "uncertain_reason": self.uncertain_reason, "uncertain_at": self.uncertain_at,
             "review": self.review_verdict.as_ref().map(|v| json!({"verdict": v, "reviewed_at": self.reviewed_at})),
-            "price_version": self.price_version});
+            "price_version": self.price_version,
+            "expires_at": self.expires_at, "wait_secs": self.wait_secs.unwrap_or(extended::DEFAULT_WAIT)});
         if detail && self.purged != 0 {
             // content removed by the retention sweep; only metadata is left
             v["payload"] = Value::Null;

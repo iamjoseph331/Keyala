@@ -642,6 +642,67 @@ secret and submits calls through the ordinary proxy; the phone approves each one
   and the other Logs Phase 1 fields, app UI for agent grants.
 - **Tests.** `backend/tests/flow.rs` (Keyala For Agents block), mock vendor only.
 
+### Extended Access (KEYALA-67, migration `0030_extended_access.sql`)
+CONTRACT CHANGE (additive). An account may opt in to longer approval waits and, per agent pairing, a longer agent
+connection. Spec of record: Notion KEYALA-64. Dev only; not a 1.0 gate. The server is the only authority for values,
+deadlines and permissions.
+- **Switch and capability.** `KEYALA_EXTENDED_ACCESS=1`, honoured only when `KEYALA_PUBLIC_URL` is staging or a local
+  address (production is always off). Off: `/v1/me/extended-access*` is 404, every new request waits 600 s, a pairing
+  with `connection_secs` other than 86400 is 400 `extended_access_unavailable`, an existing long agent grant is refused
+  (403 `extended_access_disabled`, and an approved-unsent call of it is denied at the send claim), and at startup
+  pending requests created with a longer wait are clamped to `created_at + 600 s`. **Clients show any entry point only
+  when `GET /v1/me/extended-access` answers 200 with `capability: "extended_access_v1"`**; 404, any other answer, an
+  old server or no network = hidden.
+- **`GET /v1/me/extended-access`** (app or web session) →
+  `{capability, server_time, enabled, wait_secs, revision, wait_options: [600,1800,3600,86400],
+  connection_options: [86400,604800,1209600,2592000], defaults: {wait_secs: 600, connection_secs: 86400},
+  affected_on_disable: {connections: [{grant_id, client_label, expires_at}], requests: [{request_id, app_name,
+  client_label, created_at, expires_at}]}}`. `revision` is an opaque string that changes on every change; send it back
+  with every change. `server_time` lets a client run its countdown from server time (sample it with a monotonic clock).
+  Defaults: off, 600 s. Account-level, kept across devices.
+- **`POST /v1/me/extended-access/challenge`** (app session) `{op, value?, code?, revision}` →
+  `{challenge_id, expires_at, op, value, revision}`. Only for changes that lengthen a deadline: `enable` (while off),
+  `wait` with a value longer than now, `pair` with `value` > 86400 and `code` = the agent connect code. 5 minutes,
+  single use, bound to the account, **the session that asked** (another phone or a session from before a device change
+  cannot use it), the op, the value, the code and the revision. 409 `extended_access_stale` if the revision is old;
+  400 `invalid_request` if no proof is needed or allowed for that change now; 10 per 10 minutes.
+- **`POST /v1/me/extended-access`** (app session) `{op: enable|disable|wait, value?, revision, challenge_id?, ...proof}`
+  → the GET object plus `revoked_connections`, `cancelled_requests`. `enable` and a longer `wait` need `challenge_id`
+  plus a fresh owner proof in the same body (the fields of account deletion: `passkey` assertion — user verification
+  required — or an Apple/Google `id_token` at most 5 minutes old, or the operator `password`; `email` on dev servers).
+  The challenge is deleted by the first attempt that names it, whatever the outcome. `disable` and a shorter `wait`
+  need only the revision (no added friction). Errors: 401 `proof_required` / `challenge_invalid` / `reauth_failed`,
+  409 `extended_access_stale` (revision or state changed: reload, never retry blindly), 400 `invalid_request` for
+  unknown ops or values. `enable` only unlocks the options (wait stays as it was, 600 s from off). A new `wait` applies
+  only to requests created afterwards.
+- **Disable is atomic.** One transaction: off, wait 600 s, revision +1; every agent grant with `connection_secs` >
+  86400 revoked (`revoked_source` `extended_access_off`); every pending request created with a wait > 600 s and every
+  pending or approved-unsent request of those grants denied (`decided_source` `extended_access_off`, reservations
+  refunded). Ordinary grants and 24 h agent grants stay. A request already `sending` cannot be recalled.
+- **Request deadline.** A new request's `expires_at` = creation + the account's wait (600 s when off for the server or
+  the account, always 600 s for coupon calls), never later than the agent connection's end or the coupon's
+  `expires_at`. Approving checks `expires_at` > server time in the deciding statement; the sweeper expires it after.
+  Requests (user and developer JSON) now carry `expires_at` and `wait_secs`; the developer `202` body,
+  `GET /v1/requests/{id}` and `GET /v1/agent/requests?idempotency_key=` carry `expires_at`. Pairing codes stay 10
+  minutes; login, push, vendor and stall timeouts are unchanged.
+- **Long agent connection.** `POST /v1/me/connect/{code}/approve` on an agent code takes `connection_secs` (one of
+  `connection_options`, default 86400). Longer needs Extended Access on, `revision`, `challenge_id` (op `pair`, this
+  code, this value) and a fresh proof in the same body; the revision and `enabled` are re-checked under the write lock
+  of the approval (409 `extended_access_stale`). The grant's `expires_at` is approval + `connection_secs` (grant JSON
+  has `connection_secs`, null = 24 h). It never auto-approves: policy stays `ask` (400 `ask_only` on approve-with-policy
+  or `PATCH`) and a stored count/budget is ignored. Existing connections never lengthen; a longer one needs a new
+  pairing. The 3-pending, rate and per-call limits are unchanged.
+- **Recovery.** Keep the `request_id` (or the `Idempotency-Key`) and look it up later instead of holding the HTTP
+  connection or resubmitting: `GET /v1/requests/{id}` with the grant token, or for agents `GET /v1/agent/requests?
+  idempotency_key=`. A repeat POST with the same key returns the same request, never a second one. `sdk/web/README.md`
+  and `keyala-agent` (`keyala_get`, which now reports `expires_at` while pending) document this.
+- **Audit.** `users.ext_updated_at` / `ext_updated_audit_id` (session audit id); grants and requests use the existing
+  `revoked_*` / `decided_*` fields. No prompt, proof or credential is stored.
+- **Tests.** `backend/tests/flow.rs` (Extended Access block): off by default, consent and bound one-time proof
+  (wrong proof, other session, other account, other value, stale revision), shortening without proof, request
+  deadlines and caps, ask-only long connection, atomic disable, disable-vs-approve and revoke-vs-approve races,
+  deadline boundary on server time, recovery by id without a second request, restart with the switch on and off.
+
 ### Staging sample account (`KEYALA_MOCK_LOGIN`, migrations `0025_mock_transport.sql`, `0028_mock_fixtures.sql`)
 CONTRACT CHANGE (additive; inert unless configured). One account that is always there lets a phone or tester see
 history, usage, key, coupon and Plaza screens without a real key. It is a separate account, not a mode of any real one.

@@ -831,6 +831,13 @@ pub struct ApproveConnect {
     billing_vendor: Option<String>,
     /// which of the user's keys of the billing vendor funds this grant; optional only when exactly one exists
     key_id: Option<String>,
+    /// agent only, Extended Access: connection length in seconds (default 86400). Longer needs `revision`,
+    /// `challenge_id` (op `pair`, this code) and a fresh owner proof, and keeps the connection at ask.
+    connection_secs: Option<i64>,
+    revision: Option<String>,
+    challenge_id: Option<String>,
+    #[serde(flatten)]
+    proof: crate::ops::FreshIdentity,
 }
 
 pub async fn approve_connect(
@@ -848,9 +855,43 @@ pub async fn approve_connect(
             .map_err(|_| bad("bad suggested policy"))?
             .parse()?,
     };
-    // agent: no trust, and the connection ends 24 h after this approval (set here, never by the client)
+    // Extended Access: only the account owner, on this phone, with a fresh proof, chooses a longer agent connection
+    let secs = b
+        .connection_secs
+        .unwrap_or(crate::extended::DEFAULT_CONNECTION);
+    let long = secs != crate::extended::DEFAULT_CONNECTION;
+    let mut ext_rev = None;
+    if long {
+        if !agent || !s.cfg.extended_access {
+            return Err(crate::extended::unavailable());
+        }
+        if !crate::extended::CONNECTIONS.contains(&secs) {
+            return Err(bad(
+                "connection_secs must be one of 86400, 604800, 1209600, 2592000",
+            ));
+        }
+        let rev = b
+            .revision
+            .as_deref()
+            .and_then(|r| r.parse::<i64>().ok())
+            .ok_or_else(|| bad("a longer connection needs the Extended Access revision"))?;
+        crate::extended::prove(
+            &s,
+            &u,
+            &h,
+            b.challenge_id.as_deref(),
+            "pair",
+            Some(secs),
+            Some(&code),
+            rev,
+            &b.proof,
+        )
+        .await?;
+        ext_rev = Some(rev);
+    }
+    // agent: no trust, and the connection ends 24 h (or the chosen length) after this approval, set here
     let p = if agent {
-        crate::agent::fit(p, None)?
+        crate::agent::fit(p, None, Some(secs))?
     } else {
         p
     };
@@ -917,6 +958,23 @@ pub async fn approve_connect(
             "connect code already used or expired",
         ));
     }
+    if let Some(rev) = ext_rev {
+        // under the write lock: still on, and nothing changed since the proof was given
+        let ok: Option<i64> = sqlx::query_scalar(
+            "SELECT 1 FROM users WHERE id=? AND ext_enabled=1 AND ext_revision=?",
+        )
+        .bind(&u)
+        .bind(rev)
+        .fetch_optional(&mut *tx)
+        .await?;
+        if ok.is_none() {
+            return Err(api(
+                409,
+                "extended_access_stale",
+                "Extended Access changed since this screen was loaded; check the latest state and try again",
+            ));
+        }
+    }
     let has_prior_grant: bool =
         sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM grants WHERE user_id=? AND app_id=?)")
             .bind(&u)
@@ -957,7 +1015,7 @@ pub async fn approve_connect(
             return Err(not_found("key"));
         }
     }
-    sqlx::query("INSERT INTO grants (id,user_id,app_id,vendor,mode,created_at,country,billing_vendor,coupon_id,key_id,kind,client_label,created_audit_id) VALUES (?,?,?,?,'ask',?,?,?,?,?,?,?,?)").bind(&gid).bind(&u).bind(&c.app_id).bind(&c.vendor).bind(now()).bind(country(&s, &h)).bind(frozen).bind(&coupon_id).bind(&key_id).bind(&c.kind).bind(&c.client_label).bind(&audit).execute(&mut *tx).await?;
+    sqlx::query("INSERT INTO grants (id,user_id,app_id,vendor,mode,created_at,country,billing_vendor,coupon_id,key_id,kind,client_label,created_audit_id,connection_secs) VALUES (?,?,?,?,'ask',?,?,?,?,?,?,?,?,?)").bind(&gid).bind(&u).bind(&c.app_id).bind(&c.vendor).bind(now()).bind(country(&s, &h)).bind(frozen).bind(&coupon_id).bind(&key_id).bind(&c.kind).bind(&c.client_label).bind(&audit).bind(long.then_some(secs)).execute(&mut *tx).await?;
     set_policy(&mut tx, &gid, &p).await?;
     tx.commit().await?;
     if coupon_id.is_some() {
@@ -1327,7 +1385,7 @@ pub async fn patch_grant(
     let g = grant_for_user(&s, &u, &id).await?;
     let mut p = b.policy.parse()?;
     if g.kind == "agent" {
-        p = crate::agent::fit(p, g.expires_at())?;
+        p = crate::agent::fit(p, g.expires_at(), g.connection_secs)?;
     }
     if g.coupon_id.is_some() && p.mode != "ask" {
         return Err(sponsored_ask_only());

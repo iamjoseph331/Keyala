@@ -59,7 +59,7 @@ SQL
   echo "DELETE FROM request_audio WHERE user_id='$id'; DELETE FROM requests WHERE user_id='$id'; DELETE FROM grants WHERE user_id='$id';"
   has_table counters && echo "DELETE FROM counters WHERE user_id='$id';"
   has_table coupons && echo "DELETE FROM coupons WHERE user_id='$id';"
-  for tb in usage_snapshots usage_connections statement_files statements statement_counters keys api_keys devices sessions enrollments oauth_flows web_logins passkeys passkey_challenges; do
+  for tb in usage_snapshots usage_connections statement_files statements statement_counters keys api_keys devices sessions enrollments oauth_flows web_logins passkeys passkey_challenges ext_challenges; do
     has_table "$tb" && echo "DELETE FROM $tb WHERE user_id='$id';"
   done
   # an app outlives its owner but loses any Plaza listing, as ops.rs delete_account does (Plaza = migration 0017)
