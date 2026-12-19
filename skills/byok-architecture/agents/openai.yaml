@@ -1,0 +1,4 @@
+interface:
+  display_name: "BYOK Architecture"
+  short_description: "Compare AI key custody, billing and consent options"
+  default_prompt: "Use $byok-architecture to choose a BYOK design for my AI app and test its trust boundaries offline."
