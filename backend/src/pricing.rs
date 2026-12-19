@@ -76,6 +76,16 @@ pub static MODELS: &[Model] = &[
     m("openai", "gpt-4o-mini", 150_000, 600_000),
     m("openai", "gpt-4.1", 2_000_000, 8_000_000),
     m("openai", "gpt-4.1-mini", 400_000, 1_600_000),
+    // gpt-6.1-terra, verified 2026-12-19 at https://developers.openai.com/api/docs/models/gpt-6.1-terra: $1 / $5;
+    // prompts over 272K bill 2x input and 1.5x output for the whole request (LONG_PROMPT is 100K: conservative).
+    // Reasoning model: reasoning tokens bill as output. Gated until a live call confirms the Chat Completions
+    // parameters and that completion_tokens includes reasoning.
+    Model {
+        long_in: 2_000_000,
+        long_out: 7_500_000,
+        gated: true,
+        ..m("openai", "gpt-6.1-terra", 1_000_000, 5_000_000)
+    },
     m("anthropic", "claude-opus-5-5", 4_000_000, 20_000_000),
     m("anthropic", "claude-sonnet-5-5", 2_000_000, 10_000_000),
     // Haiku 5.5 bills prompts over 100K tokens at $0.50 / $2.50.
@@ -88,6 +98,13 @@ pub static MODELS: &[Model] = &[
     m("openrouter", "openai/gpt-4o-mini", 150_000, 600_000),
     m("openrouter", "openai/gpt-4.1", 2_000_000, 8_000_000),
     m("openrouter", "openai/gpt-4.1-mini", 400_000, 1_600_000),
+    // https://openrouter.ai/api/v1/models, checked 2026-12-19: $1 / $5, same as OpenAI
+    Model {
+        long_in: 2_000_000,
+        long_out: 7_500_000,
+        gated: true,
+        ..m("openrouter", "openai/gpt-6.1-terra", 1_000_000, 5_000_000)
+    },
     m(
         "openrouter",
         "anthropic/claude-opus-5.5",
@@ -292,6 +309,7 @@ pub fn or_slug(vendor: &str, name: &str) -> Option<&'static str> {
         ("openai", "gpt-4o-mini") => "openai/gpt-4o-mini",
         ("openai", "gpt-4.1") => "openai/gpt-4.1",
         ("openai", "gpt-4.1-mini") => "openai/gpt-4.1-mini",
+        ("openai", "gpt-6.1-terra") => "openai/gpt-6.1-terra",
         ("anthropic", "claude-opus-5-5") => "anthropic/claude-opus-5.5",
         ("anthropic", "claude-sonnet-5-5") => "anthropic/claude-sonnet-5.5",
         ("anthropic", "claude-haiku-5-5") => "anthropic/claude-haiku-5.5",
@@ -305,8 +323,14 @@ pub fn check_routable(vendor: &str, body: &Value) -> Result<(), ApiError> {
     let obj = body
         .as_object()
         .ok_or_else(|| api(400, "invalid_request", "body must be a JSON object"))?;
+    // gpt-6 models are reasoning models: OpenRouter lists max_completion_tokens for them (checked 2026-12-19)
+    let reasoning = obj["model"]
+        .as_str()
+        .is_some_and(|m| m.starts_with("gpt-6"));
     let banned: &[&str] = if vendor == "anthropic" {
         &["metadata", "top_k"]
+    } else if reasoning {
+        &["n"]
     } else {
         &["max_completion_tokens", "n"]
     };
@@ -521,7 +545,13 @@ pub fn validate(vendor: &str, body: &mut Value, allow_unpriced: bool) -> Result<
     let max_tokens = match max_tokens {
         Some(t) => t,
         None => {
-            obj.insert("max_tokens".into(), model.default_max.into());
+            // OpenAI reasoning models take max_completion_tokens, not max_tokens
+            let k = if model.name.starts_with("gpt-6") {
+                "max_completion_tokens"
+            } else {
+                "max_tokens"
+            };
+            obj.insert(k.into(), model.default_max.into());
             model.default_max
         }
     };
@@ -733,6 +763,28 @@ pub fn actual_cost(vendor: &str, model: &Model, resp: &Value) -> Option<i64> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn terra_is_priced_gated_and_capped_with_max_completion_tokens() {
+        let m = lookup("openai", "gpt-6.1-terra").unwrap();
+        assert!(m.verified && m.gated);
+        let mut b = serde_json::json!({"model": "gpt-6.1-terra", "messages": [{"role": "user", "content": "hi"}]});
+        let c = validate("openai", &mut b, false).unwrap();
+        assert_eq!(
+            (c.max_tokens, b["max_completion_tokens"].as_i64()),
+            (1024, Some(1024))
+        );
+        assert!(b.get("max_tokens").is_none());
+        // 1,024 output tokens at $5 / 1M = 5,120 micro-USD of the ceiling
+        assert!(c.estimate_micro >= 5_120);
+        // routed through OpenRouter, the injected max_completion_tokens is allowed for gpt-6 only
+        assert!(check_routable("openai", &b).is_ok());
+        let old =
+            serde_json::json!({"model": "gpt-4o", "max_completion_tokens": 10, "messages": []});
+        assert!(check_routable("openai", &old).is_err());
+        let r = serde_json::json!({"usage": {"prompt_tokens": 1000, "completion_tokens": 600}});
+        assert_eq!(actual_cost("openai", m, &r), Some(1_000 + 3_000));
+    }
 
     #[test]
     fn gemini_bills_hidden_thinking_as_output() {
