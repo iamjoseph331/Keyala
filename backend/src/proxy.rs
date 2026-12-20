@@ -8,7 +8,6 @@ use std::time::Instant;
 
 // Upstream URLs are constants (`keys::PROVIDERS`): nothing in a request can choose the host.
 const OPENROUTER_MESSAGES_URL: &str = "https://openrouter.ai/api/v1/messages";
-const PENDING_TTL_SECS: i64 = 600;
 
 pub async fn openai(State(s): State<AppState>, h: HeaderMap, body: Bytes) -> R<Response> {
     proxy(s, h, "openai", None, body).await
@@ -80,15 +79,17 @@ enum Decision {
 
 /// Runs inside the caller's transaction; the caller has already taken the write lock.
 async fn decide(c: &mut SqliteConnection, gid: &str, est: i64) -> R<(Decision, i64)> {
-    let (mode, exp, alert, revoked, gen, coupon): (
+    #[allow(clippy::type_complexity)]
+    let (mode, exp, alert, revoked, gen, coupon, long): (
         String,
         Option<String>,
         Option<i64>,
         Option<String>,
         i64,
         Option<String>,
+        bool,
     ) = sqlx::query_as(
-        "SELECT mode, expires_at, alert_micro, revoked_at, policy_gen, coupon_id FROM grants WHERE id=?",
+        "SELECT mode, expires_at, alert_micro, revoked_at, policy_gen, coupon_id, COALESCE(connection_secs,0)>86400 FROM grants WHERE id=?",
     )
     .bind(gid)
     .fetch_one(&mut *c)
@@ -96,8 +97,9 @@ async fn decide(c: &mut SqliteConnection, gid: &str, est: i64) -> R<(Decision, i
     if revoked.is_some() {
         return Err(api(401, "unauthorized", "grant revoked"));
     }
-    if coupon.is_some() {
-        // sponsored: every call waits for the phone, whatever the stored policy says
+    if coupon.is_some() || long {
+        // sponsored, or a long agent connection (Extended Access): every call waits for the phone, whatever the
+        // stored policy says
         return Ok((Decision::Ask, gen));
     }
     let n = now();
@@ -344,6 +346,15 @@ async fn proxy_call(
             .await?;
         }
         let (d, gen) = decide(&mut tx, &g.id, estimate_micro).await?;
+        let wait =
+            crate::extended::wait_for(&s, &mut tx, &g.user_id, g.coupon_id.is_some()).await?;
+        let (created_at, expires) = crate::extended::deadline(
+            &mut tx,
+            wait,
+            agent.then(|| g.expires_at()).flatten(),
+            g.coupon_id.as_deref(),
+        )
+        .await?;
         let (st, micro, count) = match d {
             Decision::Auto { micro, count, .. } => ("approved", micro, count),
             Decision::Ask => ("pending", 0, 0),
@@ -356,13 +367,13 @@ async fn proxy_call(
                 ..
             }
         );
-        sqlx::query("INSERT INTO requests (id,grant_id,user_id,app_id,vendor,model,endpoint,status,estimated_micro,reserved_micro,reserved_count,payload,created_at,decided_at,expires_at,policy_gen,idem_key,body_hash,billing_vendor,upstream_model,coupon_id,unit,est_qty,price_version,decided_source) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)")
+        sqlx::query("INSERT INTO requests (id,grant_id,user_id,app_id,vendor,model,endpoint,status,estimated_micro,reserved_micro,reserved_count,payload,created_at,decided_at,expires_at,policy_gen,idem_key,body_hash,billing_vendor,upstream_model,coupon_id,unit,est_qty,price_version,decided_source,wait_secs) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)")
             .bind(&id).bind(&g.id).bind(&g.user_id).bind(&g.app_id).bind(vendor).bind(chk.model.name).bind(&endpoint).bind(status)
-            .bind(estimate_micro).bind(micro).bind(count).bind(seal_text(&dek, &id, "payload", &payload.to_string())).bind(now())
-            .bind((status == "approved").then(now)).bind(after(PENDING_TTL_SECS)).bind(gen).bind(&idem).bind(&body_hash)
+            .bind(estimate_micro).bind(micro).bind(count).bind(seal_text(&dek, &id, "payload", &payload.to_string())).bind(&created_at)
+            .bind((status == "approved").then_some(&created_at)).bind(&expires).bind(gen).bind(&idem).bind(&body_hash)
             .bind(&g.billing_vendor).bind(upstream_model).bind(&g.coupon_id)
             .bind(if voice.is_some() { "character" } else { "token" }).bind(voice.is_some().then_some(chk.in_tokens))
-            .bind(pricing::price_version()).bind((status == "approved").then_some("policy"))
+            .bind(pricing::price_version()).bind((status == "approved").then_some("policy")).bind(wait)
             .execute(&mut *tx).await?;
     }
     tx.commit().await?;
@@ -416,7 +427,7 @@ async fn respond(s: &AppState, id: &str) -> R<Response> {
         "denied" => api(403, "keyala_denied", "the user denied this request").into_response(),
         "expired" => api(410, "keyala_expired", "the request expired before the user decided").into_response(),
         "uncertain" => api(504, "keyala_uncertain", "the vendor call may or may not have completed; it was not retried. Check GET /v1/requests/{id}").into_response(),
-        st => (StatusCode::ACCEPTED, Json(json!({"request_id": r.id, "status": st}))).into_response(),
+        st => (StatusCode::ACCEPTED, Json(json!({"request_id": r.id, "status": st, "expires_at": r.expires_at}))).into_response(),
     };
     resp.headers_mut()
         .insert("x-keyala-request-id", HeaderValue::from_str(id).unwrap());
@@ -433,7 +444,7 @@ pub async fn poll_request(
         .await?
         .filter(|r| r.grant_id == g.id)
         .ok_or_else(|| api(404, "not_found", "request not found"))?;
-    let mut v = json!({"request_id": r.id, "status": r.status});
+    let mut v = json!({"request_id": r.id, "status": r.status, "expires_at": r.expires_at});
     if let Some(resp) = &r.response {
         v["response"] = serde_json::from_str(resp).unwrap_or(Value::String(resp.clone()));
     }
@@ -455,14 +466,14 @@ pub async fn approve_request(
 ) -> R<Json<Value>> {
     let (u, _, audit) = auth_audit(&s, &h, ACT).await?;
     let policy = b.policy.map(PolicyIn::parse).transpose()?;
-    let (sponsored, kind, end): (Option<String>, String, Option<String>) = sqlx::query_as(
-        "SELECT r.coupon_id, g.kind, g.expires_at FROM requests r JOIN grants g ON g.id=r.grant_id WHERE r.id=? AND r.user_id=?",
+    let (sponsored, kind, end, conn): (Option<String>, String, Option<String>, Option<i64>) = sqlx::query_as(
+        "SELECT r.coupon_id, g.kind, g.expires_at, g.connection_secs FROM requests r JOIN grants g ON g.id=r.grant_id WHERE r.id=? AND r.user_id=?",
     )
     .bind(&id)
     .bind(&u)
     .fetch_optional(&s.db)
     .await?
-    .unwrap_or((None, String::new(), None));
+    .unwrap_or((None, String::new(), None, None));
     // a sponsored call is approved once; approving it can never widen what later calls may do
     if sponsored.is_some() && policy.as_ref().is_some_and(|p| p.mode != "ask") {
         return Err(crate::routes::sponsored_ask_only());
@@ -476,7 +487,7 @@ pub async fn approve_request(
     }
     // an agent grant: no trust, and the connection's end never moves
     let policy = match policy {
-        Some(p) if kind == "agent" => Some(crate::agent::fit(p, end.as_deref())?),
+        Some(p) if kind == "agent" => Some(crate::agent::fit(p, end.as_deref(), conn)?),
         p => p,
     };
     let mut tx = s.db.begin().await?;
@@ -728,10 +739,10 @@ async fn try_send(s: &AppState, id: &str) -> Result<(), sqlx::Error> {
     let won = sqlx::query("UPDATE requests SET status='sending', sending_at=?2, \
         key_id=CASE WHEN requests.coupon_id IS NULL THEN (SELECT key_id FROM grants WHERE id=requests.grant_id) END, \
         key_version=CASE WHEN requests.coupon_id IS NULL THEN (SELECT k.key_version FROM keys k WHERE k.id=(SELECT key_id FROM grants WHERE id=requests.grant_id) AND k.user_id=requests.user_id) END \
-        WHERE id=?1 AND status='approved' AND EXISTS (SELECT 1 FROM grants WHERE id=requests.grant_id AND revoked_at IS NULL AND (kind<>'agent' OR (?3 AND expires_at>?2))) \
+        WHERE id=?1 AND status='approved' AND EXISTS (SELECT 1 FROM grants WHERE id=requests.grant_id AND revoked_at IS NULL AND (kind<>'agent' OR (?3 AND expires_at>?2 AND (COALESCE(connection_secs,0)<=86400 OR ?4)))) \
         AND (requests.coupon_id IS NULL OR EXISTS (SELECT 1 FROM coupons c JOIN coupon_batches b ON b.id=c.batch_id WHERE c.id=requests.coupon_id AND c.user_id=requests.user_id AND c.closed_at IS NULL AND c.expires_at>?2 \
         AND b.revoked_at IS NULL AND b.stopped_at IS NULL AND b.app_id=requests.app_id AND b.vendor=requests.vendor \
-        AND b.funding=(SELECT u.transport FROM users u WHERE u.id=requests.user_id)))").bind(id).bind(now()).bind(s.cfg.agents).execute(&mut *tx).await?.rows_affected() == 1;
+        AND b.funding=(SELECT u.transport FROM users u WHERE u.id=requests.user_id)))").bind(id).bind(now()).bind(s.cfg.agents).bind(s.cfg.extended_access).execute(&mut *tx).await?.rows_affected() == 1;
     // (key id, ciphertext, nonce) of the frozen key; only an active key of the billed vendor, the user's own, has any
     let own_key: Option<(String, Vec<u8>, Vec<u8>)> = if won {
         sqlx::query_as("SELECT k.id, k.ciphertext, k.nonce FROM requests r JOIN keys k ON k.id=r.key_id AND k.user_id=r.user_id AND k.vendor=COALESCE(r.billing_vendor, r.vendor) \

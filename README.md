@@ -10,20 +10,26 @@
 
 <p align="center">
   <strong>Your Key, Your Call</strong><br>
-  Open-source bring-your-own-key (BYOK) for AI apps.
+  Open-source bring-your-own-key (BYOK) for AI apps and coding agents.
 </p>
 
-Review the prompt and estimated cost on your phone before an app calls a model.
+Review the prompt and estimated cost on your phone before an app or coding agent calls a model.
 The Keyala server stores your provider key encrypted and decrypts it to forward authorized calls.
-The connected app gets a scoped token. Your AI provider bills you directly.
-Keyala is a free, non-commercial project. For sponsored calls, the coupon issuer pays.
+The app or agent gets a scoped token. Your AI provider bills you directly.
+Keyala is free and non-commercial. For sponsored app calls, the coupon issuer pays.
 
-| What do you want to do? | Start here |
+| Start here | What you can do |
 | --- | --- |
-| Try it without a phone or API key | [Run the local demo](#-run-it-locally) with a simulated phone and a mock provider. |
-| Use a compatible app | [Apply for an iPhone TestFlight invitation](https://keyala.io/) and [follow the user guide](https://keyala.io/guide/). New connections ask every time. You can set limits later. |
-| Build an app for other people | [Register your app and connect users](site/docs/keyala.md). Allow time for phone approval. |
-| Get a second opinion in Claude Code or Codex | [Keyala for Agents](site/agents/keyala-for-agents.md) is a **staging preview**. Pair a local MCP server separately. Each grant expires after 24 hours. |
+| [Use apps](https://keyala.io/guide/) | Scan a compatible app’s QR code and approve or deny each request. You can set limits later. |
+| [Build](https://keyala.io/docs/) | Connect users to your AI app without collecting their provider keys. |
+| [Coding agents](https://keyala.io/agents/) | Ask another model for a second opinion in Claude Code or Codex. See [tested environments and setup](#-for-coding-agents). |
+
+**Public launch on iOS and Android planned for early 2027.**
+
+- **iOS** — [Join the iOS beta](https://docs.google.com/forms/d/e/1FAIpQLSddMRVhjBQLox1MpTvwVm9EW3-hT8ZfHLHZLMSJdGFO6qSLZA/viewform) by requesting a TestFlight invitation.
+- **Android** — [Request the Android test](https://docs.google.com/forms/d/e/1FAIpQLSddMRVhjBQLox1MpTvwVm9EW3-hT8ZfHLHZLMSJdGFO6qSLZA/viewform?usp=sharing&ouid=111024711440171315161). Google Play internal testing requires an invitation. The shared form currently displays a TestFlight title.
+
+**Try it now without a phone or API key.** [Run the local demo](#-run-it-locally) with a simulated phone and a mock provider.
 
 **When to choose another approach.** If your first call must run unattended, consider a service account.
 If you cannot trust a hosted server with keys and prompts, [self-host](site/docs/keyala.md) or keep calls local.
@@ -31,7 +37,6 @@ If you cannot trust a hosted server with keys and prompts, [self-host](site/docs
 <p align="center">
   <a href="https://keyala.io/"><img src="https://img.shields.io/badge/Website-keyala.io-3D7A57?style=for-the-badge" alt="Website: keyala.io"></a>
   <a href="https://app.keyala.io/console"><img src="https://img.shields.io/badge/Console-app.keyala.io-1F1B16?style=for-the-badge" alt="Web console: app.keyala.io"></a>
-  <img src="https://img.shields.io/badge/Status-experimental_beta-F59E0B?style=for-the-badge" alt="Status: experimental beta">
   <img src="https://img.shields.io/badge/Price-free-10B981?style=for-the-badge" alt="Price: free">
 </p>
 <p align="center">
@@ -83,7 +88,7 @@ estimated cost, and runs only if they allow it.
 ## 🔁 How it works
 
 ```text
-Your AI app             Keyala                     User's iPhone
+Your AI app             Keyala                     User's phone
     |                      |                              |
     |  model request       |                              |
     |--------------------->|  full prompt + estimate      |
@@ -134,11 +139,17 @@ requests, cost, models, countries and busy hours for each one.
 Start with the [developer docs](https://keyala.io/docs/) (also as [Markdown](site/docs/keyala.md) for your AI assistant)
 and the [API contract](docs/PLAN.md).
 
-## 🤖 For coding agents (preview)
+<a id="-for-coding-agents-preview"></a>
 
-Claude Code and Codex can call Gemini through [`keyala-agent`](sdk/agent-mcp/), a local MCP
-server. Your API key stays in Keyala. You review each call on your phone by default.
-Use the **staging** app for this preview. Public production access is unconfirmed.
+## 🤖 For coding agents
+
+Keyala for Agents lets Claude Code or Codex ask another model for a second opinion through
+[`keyala-agent`](sdk/agent-mcp/), a local MCP server. Each agent connection lasts 24 hours.
+You approve each call by default. Check the models and limits on your grant before sending a request.
+
+**Tested setup.** Claude Code and Codex have both completed Gemini calls on staging.
+The steps below require the staging app and a Gemini key. Your provider may charge for approved calls.
+Production testing is underway with invited testers. General access is still pending.
 
 **1. Install on macOS** (Apple silicon or Intel). The binary is signed and notarized.
 The trust command applies only to this cask.
@@ -225,8 +236,9 @@ bash sdk/demo.sh --simulate-phone
 
 Leave this terminal running. In a second terminal, run the two commands printed under
 **Run the example in another terminal** to install and start the chat app with its temporary secret.
-Open [localhost:3000](http://localhost:3000), connect Keyala and send a short message.
-Look for the connection and request approvals in the first terminal and a mock reply in the browser.
+Open [localhost:3000](http://localhost:3000), select **Connect your Keyala** and send `Hello`.
+The first terminal should show `[phone] approved connect` followed by `[phone] approved request`.
+The browser should display `Hello from the Keyala mock vendor.`
 Press Ctrl+C in both terminals to stop.
 
 The demo uses a fake key and a mock provider, so no credits are spent.
@@ -245,7 +257,7 @@ the Keyala operator: the server must decrypt a key to call the provider.
 - **Settings > Account** signs out devices, stops all app permissions, or deletes the account after fresh verification.
 - Cost shown before a call is an estimate. Cost after a call comes from provider-reported usage.
 
-Keyala is an experimental personal project run by Joseph Chen, with no uptime guarantee.
+Keyala is a personal project run by Joseph Chen, with no uptime guarantee.
 Use a separate, restricted provider key with a small spending limit. Details:
 [privacy](https://keyala.io/privacy/), [support](https://keyala.io/support/), [support@keyala.io](mailto:support@keyala.io).
 Self-hosting moves that trust to you; see the [backup](docs/ops/backup.sh), [deletion replay](docs/ops/replay-deletions.sh)
@@ -259,7 +271,7 @@ and [restore check](docs/ops/restore-drill.sh) scripts.
 | Integrate an app | [Developer docs](https://keyala.io/docs/), [Markdown copy](site/docs/keyala.md) |
 | Exact API contract | [docs/PLAN.md](docs/PLAN.md) |
 | Connect Claude Code or Codex | [sdk/agent-mcp](sdk/agent-mcp/) |
-| Use the iPhone app | [User guide](https://keyala.io/guide/) |
+| Use connected apps | [User guide](https://keyala.io/guide/) |
 | Build the iOS app | [ios/README.md](ios/README.md) |
 | What's next | [Roadmap (繁體中文)](roadmaps.md), [News](https://keyala.io/news/) |
 | How agents collaborate here | [AGENTS.md](AGENTS.md) |

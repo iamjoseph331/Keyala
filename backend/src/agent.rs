@@ -28,12 +28,21 @@ pub fn trust_not_allowed() -> ApiError {
 }
 
 /// An agent grant takes the same policies as an app grant except `trust`. Its expiry is the end of the
-/// connection: TTL_SECS after pairing (`end` None), then kept as is; a policy never moves it.
-pub fn fit(mut p: Policy, end: Option<&str>) -> R<Policy> {
+/// connection: `secs` (None = TTL_SECS) after pairing (`end` None), then kept as is; a policy never moves it.
+/// A connection longer than 24 h (Extended Access) stays at ask for its whole life.
+pub fn fit(mut p: Policy, end: Option<&str>, secs: Option<i64>) -> R<Policy> {
     if p.mode == "trust" {
         return Err(trust_not_allowed());
     }
-    p.expires_at = Some(end.map_or_else(|| after(TTL_SECS), str::to_string));
+    let secs = secs.unwrap_or(TTL_SECS);
+    if secs > TTL_SECS && p.mode != "ask" {
+        return Err(api(
+            400,
+            "ask_only",
+            "a connection longer than 24 hours asks for every call",
+        ));
+    }
+    p.expires_at = Some(end.map_or_else(|| after(secs), str::to_string));
     Ok(p)
 }
 
@@ -161,14 +170,17 @@ pub async fn find_request(
     let k = q
         .get("idempotency_key")
         .ok_or_else(|| bad("idempotency_key is required"))?;
-    let r: Option<(String, String)> =
-        sqlx::query_as("SELECT id, status FROM requests WHERE grant_id=? AND idem_key=?")
-            .bind(&g.id)
-            .bind(k)
-            .fetch_optional(&s.db)
-            .await?;
-    let (id, status) = r.ok_or_else(|| api(404, "not_found", "no request with this key"))?;
-    Ok(Json(json!({"request_id": id, "status": status})))
+    let r: Option<(String, String, String)> = sqlx::query_as(
+        "SELECT id, status, expires_at FROM requests WHERE grant_id=? AND idem_key=?",
+    )
+    .bind(&g.id)
+    .bind(k)
+    .fetch_optional(&s.db)
+    .await?;
+    let (id, status, exp) = r.ok_or_else(|| api(404, "not_found", "no request with this key"))?;
+    Ok(Json(
+        json!({"request_id": id, "status": status, "expires_at": exp}),
+    ))
 }
 
 /// Before anything is stored: an agent call needs an Idempotency-Key, fits the input and cost ceilings, and stays

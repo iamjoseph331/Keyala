@@ -1,0 +1,129 @@
+<!doctype html>
+<html lang="en"><head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="stylesheet" href="/base.css">
+<link rel="stylesheet" href="/byok/guides.css">
+<title>BYOK for apps | Keyala</title>
+</head><body>
+<a class="skip" href="#guide">Skip to content</a>
+<header class="nav"><div class="wrap">
+  <a class="brand" href="/"><img src="/brand/koala.svg" alt="">Keyala</a>
+</div></header>
+<main class="wrap" id="guide">
+<article data-language="en">
+  <p class="eyebrow">Developer guide / Bring your own key</p>
+  <h1>How can my app support BYOK without collecting API keys?</h1>
+  <p class="intro">Replace the API key field with a “Connect Keyala” button. Users store their provider key in Keyala and pay their provider directly. Your backend gets a revocable token scoped to that user, app and provider.</p>
+  <h2>Connect a writing app</h2>
+  <ol>
+    <li>Register the app and keep its secret on your backend. Use it to call <code>POST /v1/connect</code> with <code>{"vendor":"openai"}</code>. Show the returned QR code or link.</li>
+    <li>The writer selects a key and approves the connection on their phone. Poll <code>GET /v1/connect/{code}</code> with the app secret. Save the one-time <code>grant_token</code> privately for that user.</li>
+    <li>When the writer selects “Summarize”, send the selected text to Keyala with the grant. Use a fresh idempotency key for each new task. The first call waits for the writer to review the prompt and estimated cost.</li>
+  </ol>
+  <figure class="card">
+    <figcaption>Example request to app.keyala.io</figcaption>
+    <pre><code>POST /v1/openai/chat/completions
+Authorization: Bearer &lt;grant_token&gt;
+Content-Type: application/json
+Idempotency-Key: summary-demo-01
+X-Keyala-Wait: 0
+
+{
+  "model": "gpt-4o-mini",
+  "max_tokens": 80,
+  "messages": [
+    {
+      "role": "user",
+      "content": "Summarize in one line: The launch moved to Friday. The venue is unchanged."
+    }
+  ]
+}</code></pre>
+    <p>On <code>202</code>, show “Waiting for approval” and poll <code>GET /v1/requests/{request_id}</code> with the same grant. Display the completed summary. If denied, stop.</p>
+  </figure>
+  <h2>Who can read the key and the draft?</h2>
+  <p>Keyala’s server decrypts the key to forward approved calls. Users must trust its operator. Send only text the writer wants to share with Keyala and the provider. Keep tokens out of logs and plan for a delay before the first result.</p>
+  <div class="next">
+    <a class="btn primary" href="/docs/">Read the integration guide →</a>
+    <a href="/byok/alternatives/">Compare BYOK architectures</a>
+    <a href="/agents/api-keys/">Giving an agent API access?</a>
+  </div>
+</article>
+<article data-language="zh-Hant" hidden>
+  <p class="eyebrow">開發者指南 / 自備金鑰（BYOK）</p>
+  <h1>應用不收使用者的 API 金鑰，怎麼導入 BYOK？</h1>
+  <p class="intro">把填寫 API 金鑰的欄位換成「連接 Keyala」按鈕。使用者把金鑰存入 Keyala，直接向供應商付費。你的後端會取得可撤銷的授權權杖，僅適用於該使用者、應用與供應商的組合。</p>
+  <h2>以寫作工具為例</h2>
+  <ol>
+    <li>註冊應用，把應用密鑰留在後端。用它呼叫 <code>POST /v1/connect</code>，送出 <code>{"vendor":"openai"}</code>，再顯示回傳的 QR Code 或連結。</li>
+    <li>作者在手機選擇金鑰並核准連線。後端用應用密鑰輪詢 <code>GET /v1/connect/{code}</code>，將只回傳一次的 <code>grant_token</code> 安全地存到該使用者的帳戶下。</li>
+    <li>作者按下「摘要」時，後端帶著權杖把選取的文字送到 Keyala。每個新任務都要使用新的冪等鍵。首次呼叫須等作者在手機確認提示詞與預估費用並核准。</li>
+  </ol>
+  <figure class="card">
+    <figcaption>送往 app.keyala.io 的請求範例</figcaption>
+    <pre><code>POST /v1/openai/chat/completions
+Authorization: Bearer &lt;grant_token&gt;
+Content-Type: application/json
+Idempotency-Key: summary-demo-01
+X-Keyala-Wait: 0
+
+{
+  "model": "gpt-4o-mini",
+  "max_tokens": 80,
+  "messages": [
+    {
+      "role": "user",
+      "content": "用一句話摘要這則通知。發表會改到週五舉行，地點不變。"
+    }
+  ]
+}</code></pre>
+    <p>收到 <code>202</code> 時，顯示「等待核准」，用同一份授權輪詢 <code>GET /v1/requests/{request_id}</code>。完成後顯示摘要，若遭拒絕就停止。</p>
+  </figure>
+  <h2>誰能讀取金鑰與草稿？</h2>
+  <p>Keyala 伺服器會解密金鑰來轉送已核准的請求，使用者必須信任營運方。只傳送作者願意與 Keyala 和供應商分享的文字。避免將權杖寫入日誌，並為首次核准預留等待時間。</p>
+  <div class="next">
+    <a class="btn primary" href="/docs/">查看串接指南 →</a>
+    <a href="/byok/alternatives/">比較 BYOK 架構</a>
+    <a href="/agents/api-keys/">想讓 Agent 呼叫 API？</a>
+  </div>
+</article>
+<article data-language="ja" hidden>
+  <p class="eyebrow">開発者ガイド / BYOK</p>
+  <h1>ユーザーの API キーを預からずに BYOK を導入するには？</h1>
+  <p class="intro">API キーの入力欄を「Keyala に接続」ボタンに置き換えます。ユーザーは自分のキーを Keyala に登録し、利用料をプロバイダーに直接支払います。アプリのバックエンドには、そのユーザー、アプリ、プロバイダーの組み合わせに限って使える、取り消し可能なトークンが発行されます。</p>
+  <h2>執筆アプリでの接続手順</h2>
+  <ol>
+    <li>アプリを登録し、アプリシークレットをバックエンドで管理します。シークレットで認証し、<code>POST /v1/connect</code> に <code>{"vendor":"openai"}</code> を送信します。返された QR コードかリンクを表示します。</li>
+    <li>書き手がスマホでキーを選び、接続を承認します。バックエンドはアプリシークレットで <code>GET /v1/connect/{code}</code> をポーリングし、一度だけ返される <code>grant_token</code> をユーザーごとに安全に保管します。</li>
+    <li>書き手が「要約」を押したら、トークンを使って選択範囲の文章を Keyala に送ります。新しい処理ごとに別の冪等性キーを使います。初回は書き手がスマホでプロンプトと概算費用を確認し、承認するまで待ちます。</li>
+  </ol>
+  <figure class="card">
+    <figcaption>app.keyala.io へのリクエスト例</figcaption>
+    <pre><code>POST /v1/openai/chat/completions
+Authorization: Bearer &lt;grant_token&gt;
+Content-Type: application/json
+Idempotency-Key: summary-demo-01
+X-Keyala-Wait: 0
+
+{
+  "model": "gpt-4o-mini",
+  "max_tokens": 80,
+  "messages": [
+    {
+      "role": "user",
+      "content": "次のお知らせを一文で要約してください。発表会は金曜日に延期します。会場に変更はありません。"
+    }
+  ]
+}</code></pre>
+    <p><code>202</code> が返ったら「承認待ち」と表示し、同じトークンで <code>GET /v1/requests/{request_id}</code> をポーリングします。完了したら要約を表示し、拒否されたら処理を終了します。</p>
+  </figure>
+  <h2>キーや原稿は誰が読める？</h2>
+  <p>Keyala のサーバーは承認済みのリクエストを転送する際にキーを復号するため、運営者への信頼が前提です。書き手が Keyala とプロバイダーに共有してよい文章だけを送ります。トークンはログに残さず、初回の承認にかかる時間も見込んでください。</p>
+  <div class="next">
+    <a class="btn primary" href="/docs/">導入手順を読む →</a>
+    <a href="/byok/alternatives/">BYOK の構成を比較する</a>
+    <a href="/agents/api-keys/">エージェントから API を呼び出すには？</a>
+  </div>
+</article>
+</main>
+</body></html>

@@ -14,6 +14,15 @@ fun JsonObject.obj(key: String): JsonObject = get(key) as? JsonObject ?: buildJs
 fun JsonElement.objects(): List<JsonObject> = (this as? JsonArray)?.mapNotNull { it as? JsonObject }.orEmpty()
 fun json(vararg values: Pair<String, String>): JsonObject = buildJsonObject { values.forEach { (k, v) -> put(k, v) } }
 fun money(value: JsonElement?): String = (value as? JsonPrimitive)?.contentOrNull?.toBigDecimalOrNull()?.let { "$" + it.setScale(6, java.math.RoundingMode.HALF_UP).stripTrailingZeros().toPlainString() } ?: "—"
+internal fun JsonObject.activityTime(zone: java.time.ZoneId = java.time.ZoneId.systemDefault()): java.time.LocalDateTime? =
+    runCatching { java.time.Instant.parse(text("created_at")).atZone(zone).toLocalDateTime().withNano(0).withSecond(0) }.getOrNull()
+
+internal fun JsonObject.actualAmount(): String? {
+    val actual = this["actual_usd"]?.takeUnless { it == JsonNull }
+    if (text("status") == "expired" && (actual == null || decimal("actual_usd")?.signum() == 0)) return "$0.00"
+    return actual?.let(::money)
+}
+
 fun canonicalOrigin(raw: String, debug: Boolean): String {
     val uri = URI(raw.trim())
     require(uri.scheme == "https" || (debug && uri.scheme == "http" && uri.host in listOf("localhost", "127.0.0.1", "::1", "[::1]", "10.0.2.2"))) { "https_required" }

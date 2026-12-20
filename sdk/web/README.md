@@ -39,9 +39,31 @@ button.onclick = async () => {
 - Text in English, 繁體中文 or 日本語 (browser language, or `lang`).
 - Rejects with `err.code`: `cancelled`, `denied`, `unreachable` or `failed`. The SDK never stores the token; keep it however suits your app.
 
+## Long waits: keep the request id, look it up later
+
+A call that waits for the phone answers `202 {"request_id", "status": "pending", "expires_at"}` after `X-Keyala-Wait`
+seconds (default 60, max 120). `expires_at` is the server's deadline: 10 minutes by default, up to 24 hours if the
+user turned on Extended Access. Do not hold the connection or send the call again; store the id (or send an
+`Idempotency-Key`, which makes a repeat POST return the same request) and look it up:
+
+```js
+const r = await fetch(`${Keyala.server}/v1/requests/${requestId}`, { headers: { Authorization: "Bearer " + grant } });
+const { status, response, expires_at } = await r.json(); // pending | approved | sending | completed | failed | denied | expired | uncertain
+```
+
+```python
+import requests
+r = requests.get(f"{server}/v1/requests/{request_id}", headers={"Authorization": f"Bearer {grant}"}, timeout=10).json()
+if r["status"] == "completed":
+    print(r["response"])
+```
+
+Looking a request up never creates or charges anything. `expired` and `denied` are final; only the user can start a
+new call, which needs a new approval.
+
 ## Users who only have an OpenRouter key
 
-Nothing changes in your code. If the user turned on "use my OpenRouter key for OpenAI and Anthropic apps" in Keyala, a connection made while it was on is billed to their OpenRouter key: you keep calling `/v1/openai/chat/completions` or `/v1/anthropic/messages` with the same body and get the same response shape. Only these models are routed (others fail `400 model_not_routable`): `gpt-4o`, `gpt-4o-mini`, `gpt-4.1`, `gpt-4.1-mini`, `claude-opus-5-5`, `claude-sonnet-5-5`, `claude-haiku-5-5`. Routed calls also reject OpenAI `max_completion_tokens`, `n` and the `developer` role, and Anthropic `metadata` and `top_k` (`400 unsupported_option`). The response `model` field then shows the OpenRouter slug (for example `openai/gpt-4o-mini`). Streaming and tools stay unsupported, as for direct keys. The grant JSON tells you nothing extra; the user sees the route before approving.
+Nothing changes in your code. If the user turned on "use my OpenRouter key for OpenAI and Anthropic apps" in Keyala, a connection made while it was on is billed to their OpenRouter key: you keep calling `/v1/openai/chat/completions` or `/v1/anthropic/messages` with the same body and get the same response shape. Only these models are routed (others fail `400 model_not_routable`): `gpt-4o`, `gpt-4o-mini`, `gpt-4.1`, `gpt-4.1-mini`, `gpt-6.1-terra`, `claude-opus-5-5`, `claude-sonnet-5-5`, `claude-haiku-5-5`. Routed calls also reject OpenAI `max_completion_tokens` (except on `gpt-6.1-terra`), `n` and the `developer` role, and Anthropic `metadata` and `top_k` (`400 unsupported_option`). The response `model` field then shows the OpenRouter slug (for example `openai/gpt-4o-mini`). Streaming and tools stay unsupported, as for direct keys. The grant JSON tells you nothing extra; the user sees the route before approving.
 
 Browser apps need their page's origin in the app's `allowed_origins`. Keep `max_retries`/`maxRetries` at 0 in official SDKs, or send an `Idempotency-Key`.
 

@@ -21,6 +21,7 @@ fn cfg(email_mock: bool) -> (Config, std::path::PathBuf) {
             public_url: "http://mk.test".into(),
             prices_verified: false,
             agents: false,
+            extended_access: false,
             apple_bundle_id: "app.keyala.ios".into(),
             apple_team_id: "TEAMID".into(),
             apple_jwks_url: "http://127.0.0.1:1/none".into(),

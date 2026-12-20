@@ -390,7 +390,7 @@ class KeyalaViewModel(application: Application) : AndroidViewModel(application) 
                 // Invalidate older refreshes without posting a decision on changed terms.
                 decisionRevision++
                 detail.value = latest
-                error.value = "request_changed"
+                error.value = latest.decisionChangeError()
             },
             latestAgentGrant = { grantId -> api.call("GET", "/v1/me/grants").objects().firstOrNull { it.text("id") == grantId } },
         ) ?: return@action

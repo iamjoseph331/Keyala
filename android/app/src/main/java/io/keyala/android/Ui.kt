@@ -284,6 +284,8 @@ import androidx.compose.ui.semantics.contentDescription
     val policyError = parseAgentPolicyError(value)
     val code = policyError?.code ?: value
     val localized = androidx.compose.ui.res.stringResource(when(code) {
+    "request_expired" -> R.string.request_expired
+    "request_updated" -> R.string.request_updated
     "request_changed" -> R.string.request_changed
     "connection_ended" -> R.string.connection_ended
     "coupon_not_found" -> R.string.coupon_error_not_found
@@ -353,8 +355,10 @@ import androidx.compose.ui.semantics.contentDescription
         keys.isEmpty() -> EmptyHome(R.string.first_key, R.drawable.spot_key, keysTab)
         else -> EmptyHome(R.string.caught_up, R.drawable.spot_check)
     }
-    list.groupBy { if (past) it.text("created_at").take(10) else "" }.forEach { (date, rows) ->
-        if (date.isNotBlank()) Text("$date UTC", style = MaterialTheme.typography.labelLarge)
+    val zone = java.time.ZoneId.systemDefault()
+    val times = if (past) list.associate { it.text("id") to it.activityTime(zone) } else emptyMap()
+    list.groupBy { times[it.text("id")]?.toLocalDate() }.forEach { (date, rows) ->
+        if (date != null) Text(date.toString(), style = MaterialTheme.typography.labelLarge)
         Surface(Modifier.fillMaxWidth(), shape = RoundedCornerShape(20.dp)) {
             Column(Modifier.animateContentSize()) { rows.forEach { item ->
                 val id = item.text("id")
@@ -376,14 +380,14 @@ import androidx.compose.ui.semantics.contentDescription
                         }
                     }
                     val stacked = androidx.compose.ui.platform.LocalDensity.current.fontScale >= 1.3f
-                    val amount = money(item[if (estimate) "estimated_usd" else "actual_usd"])
+                    val amount = if (estimate) money(item["estimated_usd"]) else item.actualAmount() ?: "—"
                     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         Text(name, style = MaterialTheme.typography.titleMedium)
                         if (stacked) AmountText(amount)
                         if (agent) AgentSelfReported()
                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                             ProviderLogo(item.text("vendor"), 16.dp)
-                            Text(if (past) item.text("created_at").drop(11).take(5) else item.text("model"), style = MaterialTheme.typography.bodySmall)
+                            Text(if (past) (times[id]?.toLocalTime()?.toString() ?: "—") else item.text("model"), style = MaterialTheme.typography.bodySmall)
                         }
                         if (item["coupon"] is JsonObject) RequestChip(stringResource(R.string.flow_coupon), true)
                     }
@@ -634,7 +638,7 @@ private fun Modifier.observeReview(seconds: Int, stay: () -> Unit): Modifier =
     }
     val draft = rememberReviewDraft()
     val payload = request["payload"]
-    val actual = request["actual_usd"]?.takeUnless { it == JsonNull || status == "uncertain" }
+    val actual = request.actualAmount().takeUnless { status == "uncertain" }
     val modes = request.reviewModes()
     val approved by vm.approvedHere.collectAsStateWithLifecycle()
     val view = androidx.compose.ui.platform.LocalView.current
@@ -662,7 +666,7 @@ private fun Modifier.observeReview(seconds: Int, stay: () -> Unit): Modifier =
                     Text(providerTitle(request.text("vendor")) + "  /  " + request.text("model"), style = MaterialTheme.typography.bodyMedium)
                 }
                 if (request.billingVendor() != request.text("vendor")) Field(Text.Billing, providerTitle(request.billingVendor()))
-                AmountText(money(actual ?: request["estimated_usd"]), MaterialTheme.typography.displaySmall)
+                AmountText(actual ?: money(request["estimated_usd"]), MaterialTheme.typography.displaySmall)
                 Text(t(if (actual != null) Text.Actual else Text.Estimate), style = MaterialTheme.typography.labelMedium)
                 if (coupon != null) CouponCreditCard(coupon, compact = true)
                 if (!pending) {

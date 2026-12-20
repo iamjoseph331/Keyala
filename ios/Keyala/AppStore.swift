@@ -1182,8 +1182,10 @@ import WidgetKit
     func uploadDeviceToken(_ token: String) async {
         guard notificationsEnabled, !demoMode, session != nil, registeredDeviceToken != token else { return }
         let generation = contextGeneration; let api = client
-        do { try await api.registerDevice(token: token); guard generation == contextGeneration else { return }; registeredDeviceToken = token }
-        catch { report(error) }
+        // restorePushRegistration retries on the next foreground activation.
+        guard (try? await api.registerDevice(token: token)) != nil,
+              generation == contextGeneration else { return }
+        registeredDeviceToken = token
     }
     func restorePushRegistration() async {
         guard !demoMode, session != nil else { return }
@@ -1207,6 +1209,7 @@ import WidgetKit
         else { UIApplication.shared.registerForRemoteNotifications() }
     }
     private func report(_ error: Error) {
+        guard APIError.shouldShowError(error) else { return }
         errorMessage = error.localizedDescription
         switch error {
         case APIError.http(let status, _): reportCode = "http_\(status)"

@@ -182,7 +182,7 @@ internal fun GrantList(vm: KeyalaViewModel, verify: suspend () -> Boolean, scrol
             vm.mutate("PATCH", "/v1/me/grants/$id", buildJsonObject { put("policy", policy!!) }, verify)
             close()
         }
-        "revoke" -> ConfirmDialog(Text.Revoke, Text.ConfirmHint, close) {
+        "revoke" -> ConfirmDialog(Text.Revoke, Text.RevokeHint, close) {
             close()
             vm.mutate("DELETE", "/v1/me/grants/$id") { select(null) }
         }
@@ -193,8 +193,8 @@ internal fun GrantList(vm: KeyalaViewModel, verify: suspend () -> Boolean, scrol
     Text(stringResource(R.string.hub_activity), style = MaterialTheme.typography.titleMedium)
     if (rows.isEmpty()) Hint(t(Text.Empty))
     Panel { rows.forEach { row ->
-        PanelRow(row.text("model"), row.text("created_at").take(16).replace("T", " ") + "  " + statusText(row.text("status")),
-            money(row["actual_usd"]), row.text("vendor")) { open(row.text("id")) }
+        PanelRow(row.text("model"), (row.activityTime()?.let { "${it.toLocalDate()} ${it.toLocalTime()}" } ?: "—") + "  " + statusText(row.text("status")),
+            row.actualAmount() ?: "—", row.text("vendor")) { open(row.text("id")) }
     } }
     if (more != null) TextButton(onClick = more) { Text(t(Text.More)) }
 }

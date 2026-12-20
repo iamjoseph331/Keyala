@@ -120,9 +120,10 @@ internal fun AppearanceRow(compact: Boolean = false) {
                     }
                 }
                 Text(stringResource(R.string.app_accent), style = MaterialTheme.typography.titleMedium)
-                Row(Modifier.fillMaxWidth().selectableGroup()) {
+                FlowRow(Modifier.fillMaxWidth().selectableGroup(), horizontalArrangement = Arrangement.SpaceEvenly,
+                    verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Accent.entries.forEach { item ->
-                        Column(Modifier.weight(1f).selectable(item == accent, role = Role.RadioButton) { choose(item) }
+                        Column(Modifier.widthIn(min = 76.dp).selectable(item == accent, role = Role.RadioButton) { choose(item) }
                             .padding(vertical = 6.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                             Box(Modifier.size(42.dp).background(item.ink, CircleShape), contentAlignment = Alignment.Center) {
                                 if (item == accent) Icon(androidx.compose.ui.res.painterResource(R.drawable.ic_check), null, tint = Color.White)
@@ -165,10 +166,11 @@ internal fun AppearanceModes() {
     val choose = LocalPickAccent.current
     val current = LocalAccent.current
     Text(stringResource(R.string.app_accent), style = MaterialTheme.typography.labelLarge)
-    Row(Modifier.fillMaxWidth().selectableGroup()) {
+    FlowRow(Modifier.fillMaxWidth().selectableGroup(), horizontalArrangement = Arrangement.SpaceEvenly,
+        verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Accent.entries.forEach { item ->
             val active = current == item
-            Column(Modifier.weight(1f).selectable(active, role = Role.RadioButton) { choose(item) }.padding(6.dp),
+            Column(Modifier.widthIn(min = 76.dp).selectable(active, role = Role.RadioButton) { choose(item) }.padding(6.dp),
                 horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Box(Modifier.size(58.dp).background(item.ink, RoundedCornerShape(18.dp)), contentAlignment = Alignment.Center) {
                     if (active) CompositionLocalProvider(LocalContentColor provides Color.White) { HomeIcon(R.drawable.ic_check) }

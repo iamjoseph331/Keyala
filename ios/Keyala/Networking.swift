@@ -24,6 +24,12 @@ enum APIError: LocalizedError {
         }
     }
 
+    static func shouldShowError(_ error: Error) -> Bool {
+        if error is CancellationError { return false }
+        let nsError = error as NSError
+        return !(nsError.domain == NSURLErrorDomain && nsError.code == NSURLErrorCancelled)
+    }
+
     static func isTransient(_ error: Error) -> Bool {
         if case APIError.http(let code, _) = error { return [502, 503, 504].contains(code) }
         return error is URLError

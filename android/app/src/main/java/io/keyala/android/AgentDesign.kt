@@ -278,7 +278,8 @@ internal fun AgentIdentityHeader(value: JsonObject) {
     Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth().semantics(mergeDescendants = true) {}) {
         AgentTerminalTile(Modifier.size(56.dp))
         AgentBadge()
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
+            verticalArrangement = Arrangement.spacedBy(4.dp), itemVerticalAlignment = Alignment.CenterVertically) {
             Text(value.text("client_label").ifBlank { stringResource(R.string.agent_badge) }, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
             AgentSelfReported()
         }

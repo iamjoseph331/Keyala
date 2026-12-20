@@ -1,0 +1,30 @@
+<resources>
+    <string name="extended_title">延長授權</string>
+    <string name="extended_enable">開啟</string>
+    <string name="extended_disable">關閉</string>
+    <string name="extended_unlock">關閉 → 開啟。只解鎖選項，不變更現有期限或預算。</string>
+    <string name="extended_warning">延長等待時間後，請求可能已經過時。批准前請重新檢查內容。若有人取得 Agent 的授權憑證，就可能在較長期間內使用你授予的權限。超過 24 小時的 Agent 連線，每次請求都需要你批准。你可以隨時撤銷授權。</string>
+    <string name="extended_cancel">取消</string>
+    <string name="extended_agree">我了解風險，繼續</string>
+    <string name="extended_confirm">確認</string>
+    <string name="extended_wait">等待批准</string>
+    <string name="extended_pair">新 Agent 連線</string>
+    <string name="extended_scope">僅適用新 App 與 Agent 請求，自建立起算，最晚於授權到期時失效。Coupon 和配對碼維持 10 分鐘。</string>
+    <string name="extended_once">僅限本次配對，從手機批准起算。逐次批准，不自動續期或增加預算。</string>
+    <string name="extended_estimate">若現在開始，最晚於 %1$s 到期</string>
+    <string name="extended_reset">還原為 10 分鐘與 24 小時。一般授權不受影響，已轉送的請求無法追回。</string>
+    <string name="extended_revoke">撤銷連線</string>
+    <string name="extended_stop">取消待批准請求</string>
+    <string name="extended_times">建立於 %1$s\n到期於 %2$s</string>
+    <string name="extended_remaining">剩餘 %1$s</string>
+    <string name="extended_old">請求已等待至少 10 分鐘，批准前請重新檢查。</string>
+    <string name="extended_expired">已到期</string>
+    <string name="extended_reject">拒絕</string>
+    <string name="extended_stale">請重新整理以確認最新狀態。</string>
+    <string name="extended_failed">儲存失敗，請重新整理以確認狀態。</string>
+    <string name="extended_auth">驗證失敗或已取消，未變更設定。</string>
+    <string name="extended_minutes">%1$d 分鐘</string>
+    <string name="extended_hours">%1$d 小時</string>
+    <string name="extended_days">%1$d 天</string>
+    <string name="extended_refresh">重新整理</string>
+</resources>
