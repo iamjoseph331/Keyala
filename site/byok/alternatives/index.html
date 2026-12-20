@@ -30,6 +30,7 @@
   <h2>When would you skip Keyala?</h2>
   <p><strong>Nightly reports.</strong> If the first run must finish at 3 a.m. without anyone on call, use a dedicated backend key. Set a usage limit and test how the worker handles a revoked key. Stop the job and ask for reconnection instead of retrying with another account.</p>
   <p><strong>Draft review.</strong> A writer may want to check the text and estimated cost before a model sees it. A <a href="/byok/">Keyala app connection</a> starts in per-call approval mode for each new user and app pair. Users can later allow calls by count, budget or trust. Keyala already receives the prompt before approval. Revoking access cannot recall a request already sent.</p>
+  <p><strong>Long-running coding tasks.</strong> An agent waiting overnight for a reviewer still needs approval. With Extended Access, the approval window can reach 24 hours. A new pairing can extend a Keyala for Agents connection from the default 24 hours to as long as 30 days. These longer connections require approval for every call. Extended Access is limited to local and staging servers where enabled. It is off in production.</p>
   <h2>Can the app avoid collecting an existing key?</h2>
   <p>If your users already pay OpenRouter, <a href="https://openrouter.ai/docs/guides/overview/auth/oauth">OpenRouter OAuth with PKCE</a> lets them authorize a new key without pasting one. Exchange the code on your backend and protect the returned key. Your app can spend their credits within the key’s limits without per-call approval. Users can revoke the key. Choose this if your app can safeguard it. Keyala gives your app a grant token instead. Protect it too.</p>
   <p><strong>Self-hosting.</strong> Running both the app and proxy still gives your team access to the key. If a customer cannot share keys with either operator, let them run the gateway in their own network and manage updates, logs and key rotation. <a href="https://help.openai.com/en/articles/5112595-best-practices-for-api-key-safety">OpenAI advises against putting API keys in browsers</a>.</p>
@@ -55,6 +56,7 @@
   <h2>什麼時候可以不用 Keyala？</h2>
   <p><strong>夜間報表。</strong>如果第一次執行就得在凌晨三點無人值守時完成，建議用後端專用金鑰。設定用量限制，測試金鑰撤銷後排程能否停下來，提示使用者重新連線，避免改用其他帳戶重試。</p>
   <p><strong>送出草稿前確認。</strong>作者可能想在模型收到原文前檢查文字和預估費用。使用者第一次<a href="/byok/">透過 Keyala 連接某個應用</a>時，須逐次批准，之後可改用次數、預算或信任模式。批准前 Keyala 就已收到提示詞。撤銷授權也無法收回已送出的請求。</p>
+  <p><strong>跨夜的程式開發任務。</strong>若代理程式可以等到隔天再由人批准，Extended Access 可將批准等待時間延長至最多 24 小時。Keyala for Agents 重新配對後，連線期限可從預設的 24 小時延長至最多 30 天。延長的連線仍須逐次批准。Extended Access 僅限已啟用此功能的本機與測試環境，正式環境未開放。</p>
   <h2>如何讓使用者免貼現有金鑰？</h2>
   <p>若使用者已在 OpenRouter 付費，應用也能保管金鑰，可用 <a href="https://openrouter.ai/docs/guides/overview/auth/oauth">OpenRouter OAuth 與 PKCE</a>。後端用授權碼換取新金鑰並妥善保管。在金鑰有效且額度足夠時，應用可直接動用使用者的點數，無須逐次批准。使用者可撤銷這把金鑰。接入 Keyala 時，應用取得的授權權杖也需要保護。</p>
   <p><strong>自架代理。</strong>若應用和代理都由你的團隊營運，團隊仍能接觸金鑰。若客戶無法將金鑰交給任一方，可由客戶在自己的網路內架設閘道，負責更新、管理紀錄與輪替金鑰。<a href="https://help.openai.com/en/articles/5112595-best-practices-for-api-key-safety">OpenAI 建議避免將 API 金鑰放在瀏覽器中</a>。</p>
@@ -80,6 +82,7 @@
   <h2>Keyala を使わずに済むのはどんな場合？</h2>
   <p><strong>夜間のレポート作成。</strong>初回から午前 3 時に無人で処理を完了する必要があれば、サーバー側で専用キーを使いましょう。利用上限を設定し、キーが無効になったら別のアカウントで再試行せず、処理を止めて再連携を促すことを確認します。</p>
   <p><strong>原稿の送信前チェック。</strong>モデルに渡す原文と概算費用を執筆者が確認したい場合は、<a href="/byok/">Keyala とのアプリ連携</a>が向いています。ユーザーが初めてそのアプリと連携する際は、毎回承認する設定で始まります。後から回数制限、予算制限、信頼モードに変更できます。承認前にプロンプトは Keyala に届きます。連携を解除しても送信済みのリクエストは取り消せません。</p>
+  <p><strong>翌朝まで承認を待てる開発作業。</strong>Extended Access では、承認待ちの時間を最長 24 時間に設定できます。Keyala for Agents の接続期間は通常 24 時間ですが、再ペアリングで最長 30 日間に延ばせます。延長した接続では呼び出しごとに承認が必要です。Extended Access は機能を有効にしたローカル環境とステージング環境に限られ、本番環境では利用できません。</p>
   <h2>既存のキーを貼り付けずに連携するには？</h2>
   <p>すでに OpenRouter を利用していて、アプリ側でキーを管理できる場合は、<a href="https://openrouter.ai/docs/guides/overview/auth/oauth">OpenRouter の OAuth と PKCE</a> が選択肢になります。サーバー側で認可コードを新しいキーと交換し、安全に保管します。キーが有効な間は、上限の範囲内で毎回の承認なしにユーザーのクレジットを使えます。ユーザーはキーを無効にできます。Keyala の場合も、アプリが受け取るトークンの保護が必要です。</p>
   <p><strong>自社運用。</strong>アプリとプロキシの両方を開発元が運用すれば、開発元はキーにアクセスできます。顧客がどちらにもキーを預けられない場合は、顧客のネットワーク内にゲートウェイを設置し、更新、ログ管理、キーの交換も顧客側で行う方法があります。<a href="https://help.openai.com/en/articles/5112595-best-practices-for-api-key-safety">OpenAI はブラウザに API キーを置かないよう推奨しています</a>。</p>
