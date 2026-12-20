@@ -381,6 +381,8 @@ const OPENAI_KEYS: &[&str] = &[
     "response_format",
     "n",
     "stream",
+    // reasoning models; max_completion_tokens caps reasoning plus output, so the ceiling holds
+    "reasoning_effort",
 ];
 /// Gemini ignores parameters it does not support without an error, so only these pass. No `max_completion_tokens`
 /// (one output cap only), `reasoning_effort`, `n`, `tools`, `response_format`, `service_tier` or `extra_body`.
@@ -436,7 +438,7 @@ fn type_check(obj: &serde_json::Map<String, Value>) -> Result<(), ApiError> {
                 v.is_number()
             }
             "seed" => v.is_i64() || v.is_u64(),
-            "user" => v.is_string(),
+            "user" | "reasoning_effort" => v.is_string(),
             "metadata" => v.is_object(),
             "stop" => v.is_string() || v.as_array().is_some_and(|a| a.iter().all(Value::is_string)),
             "stop_sequences" => v.as_array().is_some_and(|a| a.iter().all(Value::is_string)),
@@ -777,6 +779,14 @@ mod tests {
         assert!(b.get("max_tokens").is_none());
         // 1,024 output tokens at $5 / 1M = 5,120 micro-USD of the ceiling
         assert!(c.estimate_micro >= 5_120);
+        let mut eff = serde_json::json!({"model": "gpt-6.1-terra", "reasoning_effort": "none", "max_completion_tokens": 1800,
+            "response_format": {"type": "json_object"}, "messages": [{"role": "user", "content": "hi"}]});
+        assert_eq!(
+            validate("openai", &mut eff, false).unwrap().max_tokens,
+            1800
+        );
+        eff["reasoning_effort"] = 3.into();
+        assert!(validate("openai", &mut eff, false).is_err());
         // routed through OpenRouter, the injected max_completion_tokens is allowed for gpt-6 only
         assert!(check_routable("openai", &b).is_ok());
         let old =
