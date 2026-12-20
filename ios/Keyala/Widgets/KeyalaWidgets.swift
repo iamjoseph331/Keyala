@@ -64,87 +64,79 @@ struct KeyalaWidgetProvider: TimelineProvider {
     }
 }
 
+private enum WidgetPalette {
+    static let forest = Color(red: 0.13, green: 0.34, blue: 0.23)
+    static let mint = Color(red: 0.68, green: 0.88, blue: 0.74)
+}
+
 struct SpendingWidgetCard: View {
     let entry: KeyalaWidgetEntry
+    @Environment(\.showsWidgetContainerBackground) private var showsBackground
+    @Environment(\.widgetRenderingMode) private var renderingMode
+    private var fullColor: Bool { showsBackground && renderingMode == .fullColor }
+    private var ink: Color { fullColor ? .white : .primary }
+    private var accent: Color { fullColor ? WidgetPalette.mint : .primary }
 
     private var stale: Bool {
         entry.snapshot.map { WidgetSnapshot.isStale($0.spendingAsOf, at: entry.date) } ?? false
     }
 
     var body: some View {
-        Group {
+        VStack(alignment: .leading, spacing: 6) {
+            Label(entry.text("Known costs, 30 days"), systemImage: "chart.line.uptrend.xyaxis")
+                .font(.subheadline.weight(.semibold)).accessibilityAddTraits(.isHeader)
             if let snapshot = entry.snapshot {
-                ViewThatFits(in: .vertical) {
-                    detailed(snapshot)
-                    VStack(alignment: .leading, spacing: 4) {
-                        heading
-                        amount(snapshot)
-                        footer(snapshot)
+                HStack(spacing: 12) {
+                    Text(entry.amount(snapshot.totalMicro))
+                        .font(.largeTitle.bold()).monospacedDigit().lineLimit(1).minimumScaleFactor(0.55)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .accessibilityHint(breakdown(snapshot))
+                    if entry.amount(snapshot.totalMicro).count <= 11, snapshot.dailyMicro.contains(where: { $0 != nil }) {
+                        VStack(spacing: 4) {
+                            trend(snapshot.dailyMicro)
+                            Text(entry.text("14-day trend")).font(.subheadline).foregroundStyle(accent)
+                                .accessibilityHidden(true)
+                        }.frame(width: 104)
                     }
-                }.privacySensitive()
+                }.opacity(stale ? 0.72 : 1)
+                Spacer(minLength: 0)
+                HStack {
+                    if stale {
+                        Label(entry.text("Refresh"), systemImage: "clock.badge.exclamationmark")
+                            .accessibilityLabel(entry.text("Open Keyala to update"))
+                    } else if entry.isSample {
+                        Text(entry.text("Sample data"))
+                    } else {
+                        Label(snapshot.spendingAsOf.formatted(date: .omitted, time: .shortened), systemImage: "clock")
+                            .accessibilityLabel(entry.updated(snapshot.spendingAsOf))
+                    }
+                    Spacer(minLength: 4)
+                    if snapshot.unmetered > 0 || snapshot.uncertain > 0 {
+                        Text(entry.text("Partial data")).fontWeight(.semibold)
+                            .accessibilityLabel(entry.text("Some requests have unknown costs"))
+                    }
+                }.font(.subheadline).foregroundStyle(accent)
             } else {
-                VStack(alignment: .leading, spacing: 8) {
-                    heading
-                    Text(entry.text("Usage unavailable")).font(.headline)
-                    Text(entry.text("Open Keyala to update")).font(.caption).foregroundStyle(.secondary)
-                }
+                Spacer(minLength: 0)
+                Text(entry.text("Usage unavailable")).font(.title3.bold())
+                Text(entry.text("Open Keyala to update")).font(.subheadline)
             }
         }
+        .dynamicTypeSize(...DynamicTypeSize.xxLarge)
+        .environment(\.locale, entry.locale)
+        .foregroundStyle(ink).lineLimit(1).minimumScaleFactor(0.75)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+        .privacySensitive(entry.snapshot != nil)
         .widgetURL(WidgetDestination.keys.url)
     }
 
-    private var heading: some View {
-        Text(entry.text("Known costs, 30 days")).font(.subheadline.weight(.semibold))
-            .accessibilityAddTraits(.isHeader)
-    }
-
-    private func amount(_ snapshot: WidgetSnapshot) -> some View {
-        Text(entry.amount(snapshot.totalMicro)).font(.title.bold()).monospacedDigit()
-            .lineLimit(1).minimumScaleFactor(0.55)
-            .foregroundStyle(stale ? Color.secondary : Color.primary)
-    }
-
-    private func detailed(_ snapshot: WidgetSnapshot) -> some View {
-        VStack(alignment: .leading, spacing: 5) {
-            heading
-            HStack(alignment: .center, spacing: 14) {
-                VStack(alignment: .leading, spacing: 3) {
-                    amount(snapshot)
-                    if let top = snapshot.topProvider {
-                        let names = ["openai": "OpenAI", "anthropic": "Anthropic", "openrouter": "OpenRouter"]
-                        breakdownRow(names[top.id] ?? entry.text("Other provider"), top.costMicro)
-                    }
-                    if snapshot.otherCount > 0 {
-                        let count = snapshot.otherCount.formatted(.number.locale(entry.locale))
-                        breakdownRow(String(format: entry.text("Other (%@)"), locale: entry.locale, count), snapshot.otherMicro)
-                    }
-                }.frame(maxWidth: .infinity, alignment: .leading)
-                trend(snapshot.dailyMicro).frame(maxWidth: 105)
-            }
-            footer(snapshot)
-        }
-    }
-
-    private func breakdownRow(_ label: String, _ cost: Int64?) -> some View {
-        HStack(spacing: 4) {
-            Text(label).fontWeight(.medium)
-            Spacer(minLength: 3)
-            Text(entry.amount(cost)).monospacedDigit()
-        }
-        .font(.caption2).lineLimit(1).minimumScaleFactor(0.75)
-        .foregroundStyle(.secondary)
-        .accessibilityElement(children: .combine)
-    }
-
-    private func footer(_ snapshot: WidgetSnapshot) -> some View {
-        VStack(alignment: .leading, spacing: 2) {
-            Text(entry.text("Keyala records, UTC") + " / " + entry.updated(snapshot.spendingAsOf))
-            if stale { Text(entry.text("Open Keyala to update")).fontWeight(.semibold) }
-            if snapshot.unmetered > 0 || snapshot.uncertain > 0 {
-                Text(entry.text("Some requests have unknown costs"))
-            }
-        }.font(.caption2).foregroundStyle(.secondary)
+    private func breakdown(_ snapshot: WidgetSnapshot) -> String {
+        guard let top = snapshot.topProvider else { return "" }
+        let names = ["openai": "OpenAI", "anthropic": "Anthropic", "openrouter": "OpenRouter"]
+        let first = (names[top.id] ?? entry.text("Other provider")) + " " + entry.amount(top.costMicro)
+        guard snapshot.otherCount > 0 else { return first }
+        let other = String(format: entry.text("Other (%@)"), locale: entry.locale, snapshot.otherCount.formatted())
+        return first + ", " + other + " " + entry.amount(snapshot.otherMicro)
     }
 
     private struct TrendPoint: Identifiable {
@@ -159,51 +151,53 @@ struct SpendingWidgetCard: View {
             guard let value else { run += 1; return nil }
             return TrendPoint(id: offset, run: run, value: value)
         }
-        return VStack(alignment: .leading, spacing: 2) {
-            Text(entry.text("14-day trend")).font(.caption2).foregroundStyle(.secondary)
-            if points.isEmpty {
-                Text(entry.text("Unknown")).font(.caption2).foregroundStyle(.secondary)
-            } else {
-                Chart(points) { point in
-                    LineMark(x: .value("Day", point.id), y: .value("Known cost", point.value), series: .value("Run", point.run))
-                        .foregroundStyle(stale ? Color.secondary : Color.teal)
-                    PointMark(x: .value("Day", point.id), y: .value("Known cost", point.value)).symbolSize(7)
-                        .foregroundStyle(stale ? Color.secondary : Color.teal)
-                }
-                .chartXScale(domain: 0...13).chartXAxis(.hidden).chartYAxis(.hidden)
-                .frame(height: 30)
-                .accessibilityLabel(entry.text("14-day trend"))
-                .accessibilityValue(values.map(entry.amount).joined(separator: ", "))
-            }
+        return Chart(points) { point in
+            LineMark(x: .value("Day", point.id), y: .value("Known cost", point.value), series: .value("Run", point.run)).lineStyle(StrokeStyle(lineWidth: 2.5, lineCap: .round, lineJoin: .round))
+                .foregroundStyle(accent)
+            PointMark(x: .value("Day", point.id), y: .value("Known cost", point.value)).symbolSize(10)
+                .foregroundStyle(accent)
         }
+        .chartXScale(domain: 0...13).chartXAxis(.hidden).chartYAxis(.hidden)
+        .frame(height: 34)
+        .accessibilityLabel(entry.text("14-day trend"))
+        .accessibilityValue(values.map(entry.amount).joined(separator: ", "))
     }
 }
 
 struct InboxWidgetCard: View {
     let entry: KeyalaWidgetEntry
+    @Environment(\.colorScheme) private var scheme
+    private var accent: Color { scheme == .dark ? WidgetPalette.mint : WidgetPalette.forest }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 5) {
-            Label(entry.text("Inbox"), systemImage: "tray").font(.subheadline.weight(.semibold))
+        VStack(alignment: .leading, spacing: 4) {
+            Label(entry.text("Inbox"), systemImage: "tray.fill")
+                .font(.headline).foregroundStyle(accent).widgetAccentable()
                 .accessibilityAddTraits(.isHeader)
+            Spacer(minLength: 0)
             if let snapshot = entry.snapshot {
                 let stale = WidgetSnapshot.isStale(snapshot.pendingAsOf, at: entry.date)
-                Text(snapshot.pendingCount.formatted(.number.locale(entry.locale)))
-                    .font(.largeTitle.bold()).monospacedDigit().lineLimit(1).minimumScaleFactor(0.5)
+                let count = snapshot.pendingCount.formatted(.number.locale(entry.locale))
+                Text(count).font(.system(size: 48, weight: .bold, design: .rounded))
+                    .monospacedDigit().minimumScaleFactor(0.5)
                     .foregroundStyle(stale ? Color.secondary : Color.primary)
                     .accessibilityLabel(entry.text("Pending approvals"))
-                    .accessibilityValue(snapshot.pendingCount.formatted(.number.locale(entry.locale)))
+                    .accessibilityValue(count + ", " + entry.updated(snapshot.pendingAsOf))
                     .privacySensitive()
-                Text(entry.text("Pending approvals")).font(.caption).accessibilityHidden(true)
-                Text(entry.updated(snapshot.pendingAsOf)).font(.caption2).foregroundStyle(.secondary)
                 if stale {
-                    Text(entry.text("Open Keyala to update")).font(.caption2).foregroundStyle(.secondary)
+                    Label(entry.text("Refresh"), systemImage: "clock.badge.exclamationmark")
+                        .accessibilityLabel(entry.text("Open Keyala to update"))
+                } else {
+                    Text(entry.text(entry.isSample ? "Sample data" : "Waiting"))
+                        .accessibilityHidden(true)
                 }
             } else {
-                Text(entry.text("Count unavailable")).font(.headline)
-                Text(entry.text("Open Keyala to update")).font(.caption2).foregroundStyle(.secondary)
+                Text("—").font(.largeTitle.bold()).accessibilityLabel(entry.text("Count unavailable"))
+                Text(entry.text("Open Keyala to update")).lineLimit(2)
             }
         }
+        .dynamicTypeSize(...DynamicTypeSize.xxLarge)
+        .font(.subheadline.weight(.medium)).lineLimit(1).minimumScaleFactor(0.72)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
         .widgetURL(WidgetDestination.inbox.url)
     }
@@ -212,7 +206,7 @@ struct InboxWidgetCard: View {
 struct KeyalaSpendingWidget: Widget {
     var body: some WidgetConfiguration {
         StaticConfiguration(kind: "KeyalaSpending", provider: KeyalaWidgetProvider()) { entry in
-            SpendingWidgetCard(entry: entry).containerBackground(.background, for: .widget)
+            SpendingWidgetCard(entry: entry).containerBackground(WidgetPalette.forest, for: .widget)
         }
         .configurationDisplayName("Keyala spending")
         .description("See your recorded 30-day usage and 14-day trend.")
@@ -223,7 +217,13 @@ struct KeyalaSpendingWidget: Widget {
 struct KeyalaInboxWidget: Widget {
     var body: some WidgetConfiguration {
         StaticConfiguration(kind: "KeyalaInbox", provider: KeyalaWidgetProvider()) { entry in
-            InboxWidgetCard(entry: entry).containerBackground(.background, for: .widget)
+            InboxWidgetCard(entry: entry).containerBackground(for: .widget) {
+                Color(uiColor: UIColor { traits in
+                    traits.userInterfaceStyle == .dark
+                        ? UIColor(red: 0.14, green: 0.135, blue: 0.12, alpha: 1)
+                        : UIColor(red: 0.98, green: 0.97, blue: 0.95, alpha: 1)
+                })
+            }
         }
         .configurationDisplayName("Keyala Inbox")
         .description("See how many approvals are waiting.")

@@ -34,7 +34,7 @@ The preview requires the staging app and server shown above.
 2. Choose the key on your phone and allow the connection.
 3. Back in the terminal, check the account and key it shows, then press Enter.
 
-The connection lasts 24 hours; pair again after that. `pair` refuses to run without an interactive terminal,
+The connection lasts 24 hours (longer only on a server with Extended Access, chosen on the phone); pair again after that. `pair` refuses to run without an interactive terminal,
 so an agent cannot pair by itself. `keyala-agent status` shows the connection and any unfinished calls.
 
 ## 3. Connect your agent

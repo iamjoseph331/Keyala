@@ -1,0 +1,30 @@
+<resources>
+    <string name="extended_title">拡張アクセス</string>
+    <string name="extended_enable">オンにする</string>
+    <string name="extended_disable">オフにする</string>
+    <string name="extended_unlock">オフ → オン。選択肢が増えるだけで、既存の期限や予算は変わりません。</string>
+    <string name="extended_warning">時間が経つと依頼の内容が古くなることがあります。承認前に再確認してください。エージェントの認証情報が盗まれると、権限を悪用される期間が長くなります。24 時間を超える接続では毎回承認が必要です。いつでも接続を解除できます。</string>
+    <string name="extended_cancel">キャンセル</string>
+    <string name="extended_agree">リスクを理解して続ける</string>
+    <string name="extended_confirm">確認する</string>
+    <string name="extended_wait">承認待ちの期限</string>
+    <string name="extended_pair">新しいエージェント接続</string>
+    <string name="extended_scope">新しいアプリとエージェントの依頼のみ。作成時から最長でも権限の有効期限までです。クーポンとペアリングコードは 10 分のままです。</string>
+    <string name="extended_once">今回の接続のみ、スマホで承認した時点から有効です。毎回承認が必要です。自動更新や予算の増額はありません。</string>
+    <string name="extended_estimate">今開始した場合の期限は最長で %1$s です</string>
+    <string name="extended_reset">10 分と 24 時間に戻します。通常の権限は維持されます。転送済みの依頼は取り消せません。</string>
+    <string name="extended_revoke">解除する接続</string>
+    <string name="extended_stop">取り消す承認待ちの依頼</string>
+    <string name="extended_times">作成日時 %1$s\n有効期限 %2$s</string>
+    <string name="extended_remaining">残り %1$s</string>
+    <string name="extended_old">依頼から 10 分以上経過しています。承認前に再確認してください。</string>
+    <string name="extended_expired">期限切れ</string>
+    <string name="extended_reject">拒否</string>
+    <string name="extended_stale">更新して最新の状態を確認してください。</string>
+    <string name="extended_failed">保存できませんでした。更新して状態を確認してください。</string>
+    <string name="extended_auth">本人確認が失敗またはキャンセルされました。変更はありません。</string>
+    <string name="extended_minutes">%1$d 分</string>
+    <string name="extended_hours">%1$d 時間</string>
+    <string name="extended_days">%1$d 日</string>
+    <string name="extended_refresh">更新</string>
+</resources>

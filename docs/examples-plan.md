@@ -10,7 +10,7 @@ Two static pages for user testing of Keyala:
 |---|---|---|
 | What Keyala tests | many small calls, each needing approval under `ask`, so testers widen the policy; very personal content | one larger structured (JSON) call; the cost estimate on the phone |
 | Provider | OpenRouter (one tap in the Keyala app) | OpenAI |
-| Model | `anthropic/claude-haiku-5.5` | `gpt-4o-mini` |
+| Model | `anthropic/claude-haiku-5.5` | `gpt-6.1-terra` (was `gpt-4o-mini`, retired 2027-01-14) |
 | Endpoint | `POST /v1/openrouter/chat/completions` | `POST /v1/openai/chat/completions` |
 | URL | `https://keyala.io/examples/daily-reflection/` | `https://keyala.io/examples/flashcards/` |
 
@@ -382,6 +382,6 @@ one call and fewer states, and its waiting/error code can then be copied into Re
 - Both apps under `examples/`, served from keyala.io.
 - Reflection: OpenRouter only, `anthropic/claude-haiku-5.5`, 10 turns per day, journal kept in the browser by default
   with delete controls.
-- Flashcards: OpenAI only, `gpt-4o-mini`, JSON via `json_object` + prompt schema, 10/15/20 cards, no spaced
+- Flashcards: OpenAI only, `gpt-6.1-terra` (was `gpt-4o-mini`), JSON via `json_object` + prompt schema, 10/15/20 cards, no spaced
   repetition.
 - No per-request deletion or server changes; the apps use the contract as it is.

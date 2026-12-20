@@ -62,6 +62,7 @@ Developer DX goal: **change one line — the base URL** — and use the official
   injects a cap if missing). Text-only in v1: requests with images/audio/tools/files are rejected
   (`400 unsupported_content`).
 - Models are **allowlisted** (static price table); unknown model → `400 model_not_allowed`.
+- `gpt-6.1-terra` (OpenAI and `openai/gpt-6.1-terra` on OpenRouter, $1 / $5 per 1M; prompts over 100K input tokens reserve and bill at $2 / $7.50, OpenAI's own threshold is 272K) is priced but **gated** (400 `model_not_allowed` outside mock mode) until one live call confirms its Chat Completions parameters and that `usage.completion_tokens` includes reasoning tokens. It is a reasoning model: when the body has no output cap, Keyala injects `max_completion_tokens` (not `max_tokens`) for `gpt-6*` models, and a routed `gpt-6*` call may carry `max_completion_tokens`. OpenAI bodies may also carry `reasoning_effort` (a string); `max_completion_tokens` caps reasoning plus output, so the reserved ceiling still holds. Replaces `gpt-4o-mini` in examples before OpenAI retires it on 2027-01-14.
   Billable options outside the allowlist (e.g. `n>1`, web search) → rejected.
 - Internal money is **integer micro-USD** (`i64`). Public JSON `*_usd` floats are display only.
 - Budget/count consumption is an **atomic reservation** in one SQL transaction before sending;
@@ -552,7 +553,7 @@ Lets an app written for the OpenAI or Anthropic API work for a user who only has
 - The setting only affects NEW connects. At approval, the grant freezes `billing_vendor`: `openrouter` when the setting is ON and the app's `vendor` is `openai` or `anthropic`, otherwise the vendor itself. Turning the setting on or off later never changes an existing grant, and the user must reconnect an app to change its route. Existing grants (pre-feature) are direct.
 - `GET /v1/me/connect/{code}` adds `billing_vendor` (what approval would use). `POST /v1/me/connect/{code}/approve` accepts optional `billing_vendor` (the value the phone showed); if it no longer matches, `409 route_changed` and nothing is consumed. A routed approval requires an OpenRouter key (`409 no_key` naming `openrouter`, `409 key_required` when several) and binds that key; the user's direct key is never a fallback.
 - `Grant` gains `billing_vendor`. `Request` gains `billing_vendor` and `upstream_model` (the exact OpenRouter slug, null when direct); `vendor`/`model`/`payload` keep the ORIGINAL protocol, model and body, so the review shows both. Native must show original model, `upstream_model` and `billing_vendor` before Allow.
-- Wire behaviour: the app keeps its protocol, auth and response shape. OpenAI protocol -> `POST https://openrouter.ai/api/v1/chat/completions`; Anthropic protocol -> OpenRouter's native Anthropic Messages `POST https://openrouter.ai/api/v1/messages` (no conversion; source: OpenRouter's official `openapi.json`, `POST /messages` "Create a message using Anthropic Messages API format", checked 2026-11-20), `Authorization: Bearer <OpenRouter key>` plus `anthropic-version: 2023-06-01`. Only the `model` field is rewritten, using a static verified table (`pricing::or_slug`): gpt-4o, gpt-4o-mini, gpt-4.1, gpt-4.1-mini -> `openai/<same>`; claude-opus-5-5 / sonnet-5-5 / haiku-5-5 -> `anthropic/claude-<tier>-5.5`. Any model without a mapping: `400 model_not_routable`, nothing stored or sent, no fallback. OpenRouter's `models`/`provider`/`plugins` are not reachable.
+- Wire behaviour: the app keeps its protocol, auth and response shape. OpenAI protocol -> `POST https://openrouter.ai/api/v1/chat/completions`; Anthropic protocol -> OpenRouter's native Anthropic Messages `POST https://openrouter.ai/api/v1/messages` (no conversion; source: OpenRouter's official `openapi.json`, `POST /messages` "Create a message using Anthropic Messages API format", checked 2026-11-20), `Authorization: Bearer <OpenRouter key>` plus `anthropic-version: 2023-06-01`. Only the `model` field is rewritten, using a static verified table (`pricing::or_slug`): gpt-4o, gpt-4o-mini, gpt-4.1, gpt-4.1-mini, gpt-6.1-terra -> `openai/<same>`; claude-opus-5-5 / sonnet-5-5 / haiku-5-5 -> `anthropic/claude-<tier>-5.5`. Any model without a mapping: `400 model_not_routable`, nothing stored or sent, no fallback. OpenRouter's `models`/`provider`/`plugins` are not reachable.
 - Money: the reservation and the settlement use the OpenRouter table's prices for the mapped slug, from the response `usage` (OpenAI `prompt/completion_tokens`, Anthropic `input/output_tokens`). Missing usage keeps `actual_usd: null` with the reservation retained, never zero or the estimate presented as actual. It is still an estimate of OpenRouter's invoice, not the invoice.
 - Limits (not all API features are claimed to work): same text-only, no streaming, required output cap and at-most-once/`Idempotency-Key` rules as direct. Additionally rejected when routed (`400 unsupported_option`) because they were not verified on OpenRouter: OpenAI `max_completion_tokens`, `n`, role `developer`; Anthropic `metadata`, `top_k`. Key replacement/deletion, revocation, stop-all, deletion and session ownership use the existing paths (a deleted OpenRouter key makes routed calls fail `no_key`).
 - Migration `0012_openrouter_routing.sql`: `users.openrouter_for_direct`, `grants.billing_vendor`, `requests.billing_vendor`, `requests.upstream_model`. Mock mode adds `mock_url` to responses so tests can see which fixed upstream URL was chosen.
@@ -641,6 +642,67 @@ secret and submits calls through the ordinary proxy; the phone approves each one
   sweeper, streamed 1 MB response cap, `estimate_log`, `price_version` on requests, counters
   and the other Logs Phase 1 fields, app UI for agent grants.
 - **Tests.** `backend/tests/flow.rs` (Keyala For Agents block), mock vendor only.
+
+### Extended Access (KEYALA-67, migration `0030_extended_access.sql`)
+CONTRACT CHANGE (additive). An account may opt in to longer approval waits and, per agent pairing, a longer agent
+connection. Spec of record: Notion KEYALA-64. Dev only; not a 1.0 gate. The server is the only authority for values,
+deadlines and permissions.
+- **Switch and capability.** `KEYALA_EXTENDED_ACCESS=1`, honoured only when `KEYALA_PUBLIC_URL` is staging or a local
+  address (production is always off). Off: `/v1/me/extended-access*` is 404, every new request waits 600 s, a pairing
+  with `connection_secs` other than 86400 is 400 `extended_access_unavailable`, an existing long agent grant is refused
+  (403 `extended_access_disabled`, and an approved-unsent call of it is denied at the send claim), and at startup
+  pending requests created with a longer wait are clamped to `created_at + 600 s`. **Clients show any entry point only
+  when `GET /v1/me/extended-access` answers 200 with `capability: "extended_access_v1"`**; 404, any other answer, an
+  old server or no network = hidden.
+- **`GET /v1/me/extended-access`** (app or web session) →
+  `{capability, server_time, enabled, wait_secs, revision, wait_options: [600,1800,3600,86400],
+  connection_options: [86400,604800,1209600,2592000], defaults: {wait_secs: 600, connection_secs: 86400},
+  affected_on_disable: {connections: [{grant_id, client_label, expires_at}], requests: [{request_id, app_name,
+  client_label, created_at, expires_at}]}}`. `revision` is an opaque string that changes on every change; send it back
+  with every change. `server_time` lets a client run its countdown from server time (sample it with a monotonic clock).
+  Defaults: off, 600 s. Account-level, kept across devices.
+- **`POST /v1/me/extended-access/challenge`** (app session) `{op, value?, code?, revision}` →
+  `{challenge_id, expires_at, op, value, revision}`. Only for changes that lengthen a deadline: `enable` (while off),
+  `wait` with a value longer than now, `pair` with `value` > 86400 and `code` = the agent connect code. 5 minutes,
+  single use, bound to the account, **the session that asked** (another phone or a session from before a device change
+  cannot use it), the op, the value, the code and the revision. 409 `extended_access_stale` if the revision is old;
+  400 `invalid_request` if no proof is needed or allowed for that change now; 10 per 10 minutes.
+- **`POST /v1/me/extended-access`** (app session) `{op: enable|disable|wait, value?, revision, challenge_id?, ...proof}`
+  → the GET object plus `revoked_connections`, `cancelled_requests`. `enable` and a longer `wait` need `challenge_id`
+  plus a fresh owner proof in the same body (the fields of account deletion: `passkey` assertion — user verification
+  required — or an Apple/Google `id_token` at most 5 minutes old, or the operator `password`; `email` on dev servers).
+  The challenge is deleted by the first attempt that names it, whatever the outcome. `disable` and a shorter `wait`
+  need only the revision (no added friction). Errors: 401 `proof_required` / `challenge_invalid` / `reauth_failed`,
+  409 `extended_access_stale` (revision or state changed: reload, never retry blindly), 400 `invalid_request` for
+  unknown ops or values. `enable` only unlocks the options (wait stays as it was, 600 s from off). A new `wait` applies
+  only to requests created afterwards.
+- **Disable is atomic.** One transaction: off, wait 600 s, revision +1; every agent grant with `connection_secs` >
+  86400 revoked (`revoked_source` `extended_access_off`); every pending request created with a wait > 600 s and every
+  pending or approved-unsent request of those grants denied (`decided_source` `extended_access_off`, reservations
+  refunded). Ordinary grants and 24 h agent grants stay. A request already `sending` cannot be recalled.
+- **Request deadline.** A new request's `expires_at` = creation + the account's wait (600 s when off for the server or
+  the account, always 600 s for coupon calls), never later than the agent connection's end or the coupon's
+  `expires_at`. Approving checks `expires_at` > server time in the deciding statement; the sweeper expires it after.
+  Requests (user and developer JSON) now carry `expires_at` and `wait_secs`; the developer `202` body,
+  `GET /v1/requests/{id}` and `GET /v1/agent/requests?idempotency_key=` carry `expires_at`. Pairing codes stay 10
+  minutes; login, push, vendor and stall timeouts are unchanged.
+- **Long agent connection.** `POST /v1/me/connect/{code}/approve` on an agent code takes `connection_secs` (one of
+  `connection_options`, default 86400). Longer needs Extended Access on, `revision`, `challenge_id` (op `pair`, this
+  code, this value) and a fresh proof in the same body; the revision and `enabled` are re-checked under the write lock
+  of the approval (409 `extended_access_stale`). The grant's `expires_at` is approval + `connection_secs` (grant JSON
+  has `connection_secs`, null = 24 h). It never auto-approves: policy stays `ask` (400 `ask_only` on approve-with-policy
+  or `PATCH`) and a stored count/budget is ignored. Existing connections never lengthen; a longer one needs a new
+  pairing. The 3-pending, rate and per-call limits are unchanged.
+- **Recovery.** Keep the `request_id` (or the `Idempotency-Key`) and look it up later instead of holding the HTTP
+  connection or resubmitting: `GET /v1/requests/{id}` with the grant token, or for agents `GET /v1/agent/requests?
+  idempotency_key=`. A repeat POST with the same key returns the same request, never a second one. `sdk/web/README.md`
+  and `keyala-agent` (`keyala_get`, which now reports `expires_at` while pending) document this.
+- **Audit.** `users.ext_updated_at` / `ext_updated_audit_id` (session audit id); grants and requests use the existing
+  `revoked_*` / `decided_*` fields. No prompt, proof or credential is stored.
+- **Tests.** `backend/tests/flow.rs` (Extended Access block): off by default, consent and bound one-time proof
+  (wrong proof, other session, other account, other value, stale revision), shortening without proof, request
+  deadlines and caps, ask-only long connection, atomic disable, disable-vs-approve and revoke-vs-approve races,
+  deadline boundary on server time, recovery by id without a second request, restart with the switch on and off.
 
 ### Staging sample account (`KEYALA_MOCK_LOGIN`, migrations `0025_mock_transport.sql`, `0028_mock_fixtures.sql`)
 CONTRACT CHANGE (additive; inert unless configured). One account that is always there lets a phone or tester see

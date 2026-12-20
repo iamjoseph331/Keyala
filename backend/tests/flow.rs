@@ -13,6 +13,7 @@ fn extra() -> Config {
         public_url: String::new(),
         prices_verified: false,
         agents: true,
+        extended_access: false,
         apple_bundle_id: "app.keyala.ios".into(),
         apple_team_id: "TEAMID".into(),
         apple_jwks_url: "http://127.0.0.1:1/none".into(),
@@ -12141,4 +12142,660 @@ async fn stop_all_records_its_source_on_grants_and_requests() {
         .await
         .unwrap();
     assert_eq!(src, "stop_all");
+}
+
+// ---------- Extended Access (KEYALA-67) ----------
+
+fn ext_cfg(db: Option<&str>, on: bool) -> Config {
+    let mut c = test_cfg();
+    if let Some(db) = db {
+        c.database_url = db.to_string();
+    }
+    Config {
+        extended_access: on,
+        ..c
+    }
+}
+async fn ext_server() -> T {
+    T::on(serve(ext_cfg(None, true)).await).await
+}
+async fn ext_post(t: &T, sess: &str, p: &str, b: Value) -> Response {
+    t.c.post(format!("{}/v1/me/extended-access{p}", t.base))
+        .bearer_auth(sess)
+        .json(&b)
+        .send()
+        .await
+        .unwrap()
+}
+async fn ext_state(t: &T) -> Value {
+    t.user_get("/v1/me/extended-access").await
+}
+/// challenge + fresh proof (dev login: the account email) for `op`; returns the change response
+async fn ext_proved(t: &T, op: &str, value: Option<i64>) -> Response {
+    t.state.app_limits.lock().unwrap().clear(); // loops below exceed the 10-per-10-minutes limit on purpose
+    let rev = ext_state(t).await["revision"].clone();
+    let ch = json_of(
+        ext_post(
+            t,
+            &t.sess,
+            "/challenge",
+            json!({"op": op, "value": value, "revision": rev}),
+        )
+        .await,
+    )
+    .await;
+    let id = ch["challenge_id"].as_str().expect("challenge").to_string();
+    ext_post(
+        t,
+        &t.sess,
+        "",
+        json!({"op": op, "value": value, "revision": rev, "challenge_id": id, "email": "a@b.co"}),
+    )
+    .await
+}
+async fn ext_plain(t: &T, op: &str, value: Option<i64>) -> Response {
+    let rev = ext_state(t).await["revision"].clone();
+    ext_post(
+        t,
+        &t.sess,
+        "",
+        json!({"op": op, "value": value, "revision": rev}),
+    )
+    .await
+}
+fn secs_between(a: &Value, b: &Value) -> i64 {
+    let p = |v: &Value| chrono::DateTime::parse_from_rfc3339(v.as_str().unwrap()).unwrap();
+    (p(b) - p(a)).num_seconds()
+}
+/// pairs an agent; `secs` > 86400 goes through the challenge and proof. Returns (token, grant json).
+async fn ext_pair(t: &T, secs: Option<i64>) -> (String, Value) {
+    let conn = json_of(
+        t.c.post(format!("{}/v1/agent/connect", t.base))
+            .json(&json!({"vendor": "gemini", "client_label": "Claude Code (ext)"}))
+            .send()
+            .await
+            .unwrap(),
+    )
+    .await;
+    let code = conn["connect_code"].as_str().unwrap().to_string();
+    let mut body = json!({"policy": {"mode": "ask"}});
+    if let Some(s) = secs {
+        t.state.app_limits.lock().unwrap().clear();
+        let rev = ext_state(t).await["revision"].clone();
+        let ch = json_of(
+            ext_post(
+                t,
+                &t.sess,
+                "/challenge",
+                json!({"op": "pair", "value": s, "code": code, "revision": rev}),
+            )
+            .await,
+        )
+        .await;
+        body = json!({"policy": {"mode": "ask"}, "connection_secs": s, "revision": rev,
+                      "challenge_id": ch["challenge_id"], "email": "a@b.co"});
+    }
+    let g = json_of(
+        t.user_post(&format!("/v1/me/connect/{code}/approve"), body)
+            .await,
+    )
+    .await;
+    let tok = json_of(
+        t.c.get(format!("{}/v1/connect/{code}", t.base))
+            .bearer_auth(conn["connect_secret"].as_str().unwrap())
+            .send()
+            .await
+            .unwrap(),
+    )
+    .await["grant_token"]
+        .as_str()
+        .unwrap_or_else(|| panic!("no token: {g}"))
+        .to_string();
+    (tok, g)
+}
+
+#[tokio::test]
+async fn extended_access_is_off_by_default() {
+    let t = T::new().await;
+    assert_eq!(t.user_get_raw("/v1/me/extended-access").await.status(), 404);
+    assert_eq!(
+        ext_post(
+            &t,
+            &t.sess,
+            "/challenge",
+            json!({"op": "enable", "revision": "0"})
+        )
+        .await
+        .status(),
+        404
+    );
+    // a saved preference does nothing while the server flag is off
+    sqlx_exec(&t, "UPDATE users SET ext_enabled=1, ext_wait_secs=86400").await;
+    let tok = t.grant("openai", json!({"mode": "ask"})).await;
+    let id = json_of(t.chat(&tok, 0, msg()).await).await["request_id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let r = t.user_get(&format!("/v1/me/requests/{id}")).await;
+    assert_eq!(r["wait_secs"], 600);
+    assert_eq!(secs_between(&r["created_at"], &r["expires_at"]), 600);
+    // an agent cannot be paired for longer
+    t.set_key("gemini", "AIzaTEST-gemini-KEY1234").await;
+    let conn = json_of(
+        t.c.post(format!("{}/v1/agent/connect", t.base))
+            .json(&json!({"vendor": "gemini", "client_label": "x"}))
+            .send()
+            .await
+            .unwrap(),
+    )
+    .await;
+    let r = t
+        .user_post(
+            &format!(
+                "/v1/me/connect/{}/approve",
+                conn["connect_code"].as_str().unwrap()
+            ),
+            json!({"policy": {"mode": "ask"}, "connection_secs": 604800}),
+        )
+        .await;
+    assert_eq!(error_type(r).await, "extended_access_unavailable");
+}
+
+#[tokio::test]
+async fn extended_access_needs_fresh_bound_one_time_proof() {
+    let t = ext_server().await;
+    let s = ext_state(&t).await;
+    assert_eq!(
+        (
+            &s["capability"],
+            &s["enabled"],
+            &s["wait_secs"],
+            &s["revision"]
+        ),
+        (
+            &json!("extended_access_v1"),
+            &json!(false),
+            &json!(600),
+            &json!("0")
+        )
+    );
+    assert_eq!(
+        s["connection_options"],
+        json!([86400, 604800, 1209600, 2592000])
+    );
+    assert!(s["server_time"].is_string());
+    // no proof, bad input, stale screen
+    assert_eq!(
+        error_type(ext_plain(&t, "enable", None).await).await,
+        "proof_required"
+    );
+    assert_eq!(
+        error_type(ext_plain(&t, "wait", Some(1234)).await).await,
+        "invalid_request"
+    );
+    assert_eq!(
+        error_type(ext_plain(&t, "wait", Some(1800)).await).await,
+        "proof_required"
+    );
+    assert_eq!(
+        error_type(ext_plain(&t, "sideways", None).await).await,
+        "invalid_request"
+    );
+    let r = ext_post(
+        &t,
+        &t.sess,
+        "/challenge",
+        json!({"op": "enable", "revision": "7"}),
+    )
+    .await;
+    assert_eq!(error_type(r).await, "extended_access_stale");
+    let r = ext_post(
+        &t,
+        &t.sess,
+        "/challenge",
+        json!({"op": "wait", "value": 3600, "revision": "0"}),
+    )
+    .await;
+    assert_eq!(error_type(r).await, "invalid_request", "wait needs it on");
+
+    let ch = |sess: String| {
+        let t = &t;
+        async move {
+            json_of(
+                ext_post(
+                    t,
+                    &sess,
+                    "/challenge",
+                    json!({"op": "enable", "revision": "0"}),
+                )
+                .await,
+            )
+            .await["challenge_id"]
+                .as_str()
+                .unwrap()
+                .to_string()
+        }
+    };
+    let enable = |sess: String, id: String, email: &'static str| {
+        let t = &t;
+        async move {
+            ext_post(
+                t,
+                &sess,
+                "",
+                json!({"op": "enable", "revision": "0", "challenge_id": id, "email": email}),
+            )
+            .await
+        }
+    };
+    // wrong proof burns the challenge
+    let id = ch(t.sess.clone()).await;
+    assert_eq!(
+        error_type(enable(t.sess.clone(), id.clone(), "x@b.co").await).await,
+        "reauth_failed"
+    );
+    assert_eq!(
+        error_type(enable(t.sess.clone(), id, "a@b.co").await).await,
+        "challenge_invalid"
+    );
+    // another session of the same account (another phone) cannot use it
+    let other = json_of(
+        t.c.post(format!("{}/v1/auth/dev", t.base))
+            .json(&json!({"email": "a@b.co"}))
+            .send()
+            .await
+            .unwrap(),
+    )
+    .await["session_token"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let id = ch(other.clone()).await;
+    assert_eq!(
+        error_type(enable(t.sess.clone(), id, "a@b.co").await).await,
+        "challenge_invalid"
+    );
+    // nor another account
+    let b = user_b(&t).await;
+    let id = ch(b.clone()).await;
+    assert_eq!(
+        error_type(enable(t.sess.clone(), id.clone(), "a@b.co").await).await,
+        "challenge_invalid"
+    );
+    // still B's (A could not touch it); B's own proof is checked
+    assert_eq!(
+        error_type(enable(b.clone(), id, "a@b.co").await).await,
+        "reauth_failed"
+    );
+    // a challenge for one value cannot confirm another
+    let id = ch(t.sess.clone()).await;
+    let r = ext_post(&t, &t.sess, "", json!({"op": "wait", "value": 3600, "revision": "0", "challenge_id": id, "email": "a@b.co"})).await;
+    assert_eq!(error_type(r).await, "challenge_invalid");
+
+    let s = json_of(ext_proved(&t, "enable", None).await).await;
+    assert_eq!(
+        (&s["enabled"], &s["wait_secs"], &s["revision"]),
+        (&json!(true), &json!(600), &json!("1"))
+    );
+    // enabling changed no deadline; lengthening needs proof, shortening does not
+    let s = json_of(ext_proved(&t, "wait", Some(3600)).await).await;
+    assert_eq!(
+        (&s["wait_secs"], &s["revision"]),
+        (&json!(3600), &json!("2"))
+    );
+    let s = json_of(ext_plain(&t, "wait", Some(1800)).await).await;
+    assert_eq!(
+        (&s["wait_secs"], &s["revision"]),
+        (&json!(1800), &json!("3"))
+    );
+    let r = ext_post(
+        &t,
+        &t.sess,
+        "",
+        json!({"op": "wait", "value": 600, "revision": "2"}),
+    )
+    .await;
+    assert_eq!(error_type(r).await, "extended_access_stale");
+    // turning it off needs no proof, from any signed-in phone of the account
+    let r = ext_post(&t, &other, "", json!({"op": "disable", "revision": "3"})).await;
+    assert_eq!(r.status(), 200);
+    let tok = t.grant("openai", json!({"mode": "ask"})).await;
+    let r = json_of(t.chat(&tok, 0, msg()).await).await;
+    let id = r["request_id"].as_str().unwrap().to_string();
+    let row = t.user_get(&format!("/v1/me/requests/{id}")).await;
+    assert_eq!(row["wait_secs"], 600, "{row}");
+    let s = json_of(ext_proved(&t, "enable", None).await).await;
+    assert_eq!(s["wait_secs"], 600, "disable reset the wait");
+    json_of(ext_proved(&t, "wait", Some(1800)).await).await;
+    let r = json_of(t.chat(&tok, 0, msg()).await).await;
+    let row = t
+        .user_get(&format!(
+            "/v1/me/requests/{}",
+            r["request_id"].as_str().unwrap()
+        ))
+        .await;
+    assert_eq!(row["wait_secs"], 1800);
+    assert_eq!(secs_between(&row["created_at"], &row["expires_at"]), 1800);
+    assert_eq!(
+        r["expires_at"], row["expires_at"],
+        "the 202 carries the deadline"
+    );
+}
+
+#[tokio::test]
+async fn extended_agent_connection_is_ask_only_capped_and_revoked_on_disable() {
+    let t = ext_server().await;
+    t.set_key("gemini", "AIzaTEST-gemini-KEY1234").await;
+    let (short_tok, _) = ext_pair(&t, None).await;
+    // a long pairing needs Extended Access on first
+    let conn = json_of(
+        t.c.post(format!("{}/v1/agent/connect", t.base))
+            .json(&json!({"vendor": "gemini", "client_label": "x"}))
+            .send()
+            .await
+            .unwrap(),
+    )
+    .await;
+    let code = conn["connect_code"].as_str().unwrap();
+    let r = ext_post(
+        &t,
+        &t.sess,
+        "/challenge",
+        json!({"op": "pair", "value": 604800, "code": code, "revision": "0"}),
+    )
+    .await;
+    assert_eq!(error_type(r).await, "invalid_request");
+    json_of(ext_proved(&t, "enable", None).await).await;
+    let r = t
+        .user_post(
+            &format!("/v1/me/connect/{code}/approve"),
+            json!({"policy": {"mode": "ask"}, "connection_secs": 604800, "revision": "1"}),
+        )
+        .await;
+    assert_eq!(error_type(r).await, "proof_required");
+    let r = t
+        .user_post(
+            &format!("/v1/me/connect/{code}/approve"),
+            json!({"policy": {"mode": "ask"}, "connection_secs": 1234, "revision": "1"}),
+        )
+        .await;
+    assert_eq!(error_type(r).await, "invalid_request");
+
+    let (tok, g) = ext_pair(&t, Some(604800)).await;
+    assert_eq!(g["connection_secs"], 604800);
+    let exp = g["policy"]["expires_at"].as_str().unwrap().to_string();
+    assert!(
+        exp > keyala_server::after(7 * 86400 - 60) && exp <= keyala_server::after(7 * 86400),
+        "{exp}"
+    );
+    // never widened to auto-approval
+    let gid = g["id"].as_str().unwrap().to_string();
+    let r =
+        t.c.patch(format!("{}/v1/me/grants/{gid}", t.base))
+            .bearer_auth(&t.sess)
+            .json(&json!({"policy": {"mode": "count", "remaining_count": 5}}))
+            .send()
+            .await
+            .unwrap();
+    assert_eq!(error_type(r).await, "ask_only");
+    sqlx_exec(
+        &t,
+        &format!("UPDATE grants SET mode='budget', remaining_micro=9000000 WHERE id='{gid}'"),
+    )
+    .await;
+    let r = json_of(agent_call(&t, &tok, Some("k1"), gmsg()).await).await;
+    assert_eq!(
+        r["status"], "pending",
+        "a long connection asks even with a stored budget: {r}"
+    );
+    let first = r["request_id"].as_str().unwrap().to_string();
+
+    // a request never outlives its connection
+    json_of(ext_proved(&t, "wait", Some(86400)).await).await;
+    let soon = keyala_server::after(120);
+    sqlx_exec(
+        &t,
+        &format!("UPDATE grants SET expires_at='{soon}' WHERE id='{gid}'"),
+    )
+    .await;
+    let r = json_of(agent_call(&t, &tok, Some("k2"), gmsg()).await).await;
+    assert_eq!(r["expires_at"], json!(soon));
+
+    // turning it off lists, then atomically revokes and cancels; ordinary grants stay
+    let s = ext_state(&t).await;
+    assert_eq!(
+        s["affected_on_disable"]["connections"]
+            .as_array()
+            .unwrap()
+            .len(),
+        1
+    );
+    assert_eq!(
+        s["affected_on_disable"]["requests"]
+            .as_array()
+            .unwrap()
+            .len(),
+        2
+    );
+    let short_pending = json_of(agent_call(&t, &short_tok, Some("k3"), gmsg()).await).await;
+    let v = json_of(ext_plain(&t, "disable", None).await).await;
+    assert_eq!(
+        (&v["enabled"], &v["wait_secs"], &v["revoked_connections"]),
+        (&json!(false), &json!(600), &json!(1))
+    );
+    // the long connection's two calls, and the short connection's call made with the 24 h wait
+    assert_eq!(v["cancelled_requests"], 3, "{v}");
+    let r = t.user_get(&format!("/v1/me/requests/{first}")).await;
+    assert_eq!(
+        (&r["status"], &r["decided_source"]),
+        (&json!("denied"), &json!("extended_access_off"))
+    );
+    assert_eq!(
+        error_type(agent_call(&t, &tok, Some("k4"), gmsg()).await).await,
+        "grant_revoked"
+    );
+    let r = json_of(agent_call(&t, &short_tok, Some("k5"), gmsg()).await).await;
+    assert_eq!(
+        r["status"], "pending",
+        "the 24 h connection keeps working: {r}"
+    );
+    let r = t
+        .user_get(&format!(
+            "/v1/me/requests/{}",
+            short_pending["request_id"].as_str().unwrap()
+        ))
+        .await;
+    assert_eq!(r["status"], "denied");
+}
+
+#[tokio::test]
+async fn extended_wait_recovers_by_id_without_a_second_charge() {
+    let t = ext_server().await;
+    t.set_key("gemini", "AIzaTEST-gemini-KEY1234").await;
+    json_of(ext_proved(&t, "enable", None).await).await;
+    json_of(ext_proved(&t, "wait", Some(3600)).await).await;
+    let (tok, _) = ext_pair(&t, None).await;
+    let r = json_of(agent_call(&t, &tok, Some("op-1"), gmsg()).await).await;
+    let id = r["request_id"].as_str().unwrap().to_string();
+    // the client lost its connection; a repeat and a lookup both give the same request
+    let again = json_of(agent_call(&t, &tok, Some("op-1"), gmsg()).await).await;
+    assert_eq!(again["request_id"], json!(id));
+    let found = json_of(
+        t.c.get(format!("{}/v1/agent/requests?idempotency_key=op-1", t.base))
+            .bearer_auth(&tok)
+            .send()
+            .await
+            .unwrap(),
+    )
+    .await;
+    assert_eq!(
+        (&found["request_id"], &found["status"]),
+        (&json!(id), &json!("pending"))
+    );
+    assert_eq!(found["expires_at"], r["expires_at"]);
+    // the phone approves much later (still before the deadline): the same id completes once
+    sqlx_exec(
+        &t,
+        &format!(
+            "UPDATE requests SET created_at='{}' WHERE id='{id}'",
+            keyala_server::after(-50 * 60)
+        ),
+    )
+    .await;
+    assert_eq!(
+        t.user_post(&format!("/v1/me/requests/{id}/approve"), json!({}))
+            .await
+            .status(),
+        200
+    );
+    t.wait_status(&id, "completed").await;
+    let poll = json_of(
+        t.c.get(format!("{}/v1/requests/{id}", t.base))
+            .bearer_auth(&tok)
+            .send()
+            .await
+            .unwrap(),
+    )
+    .await;
+    assert_eq!(poll["status"], "completed");
+    let n: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM requests WHERE idem_key='op-1'")
+        .fetch_one(&t.state.db)
+        .await
+        .unwrap();
+    assert_eq!(n, 1);
+}
+
+#[tokio::test]
+async fn extended_deadline_boundary_uses_server_time() {
+    let t = ext_server().await;
+    let tok = t.grant("openai", json!({"mode": "ask"})).await;
+    for (offset, ok) in [(-1, false), (5, true)] {
+        let id = json_of(t.chat(&tok, 0, msg()).await).await["request_id"]
+            .as_str()
+            .unwrap()
+            .to_string();
+        sqlx_exec(
+            &t,
+            &format!(
+                "UPDATE requests SET expires_at='{}' WHERE id='{id}'",
+                keyala_server::after(offset)
+            ),
+        )
+        .await;
+        let r = t
+            .user_post(&format!("/v1/me/requests/{id}/approve"), json!({}))
+            .await;
+        assert_eq!(r.status().is_success(), ok, "offset {offset}");
+    }
+}
+
+#[tokio::test]
+async fn extended_disable_races_approve_and_revoke_races_approve() {
+    let t = ext_server().await;
+    t.set_key("gemini", "AIzaTEST-gemini-KEY1234").await;
+    let tok = t.grant("openai", json!({"mode": "ask"})).await;
+    for _ in 0..8 {
+        json_of(ext_proved(&t, "enable", None).await).await;
+        json_of(ext_proved(&t, "wait", Some(3600)).await).await;
+        let id = json_of(t.chat(&tok, 0, msg()).await).await["request_id"]
+            .as_str()
+            .unwrap()
+            .to_string();
+        let path = format!("/v1/me/requests/{id}/approve");
+        let (a, d) = tokio::join!(
+            t.user_post(&path, json!({})),
+            ext_plain(&t, "disable", None)
+        );
+        let d = json_of(d).await;
+        assert_eq!(d["enabled"], false, "{d}");
+        // exactly one wins: approved (and the disable cancelled nothing) or cancelled (and approve refused)
+        assert_ne!(a.status().is_success(), d["cancelled_requests"] == 1, "{d}");
+    }
+    // revoking a long connection against an approval: never sent after the revoke
+    json_of(ext_proved(&t, "enable", None).await).await;
+    for i in 0..6 {
+        let (atok, g) = ext_pair(&t, Some(1209600)).await;
+        let gid = g["id"].as_str().unwrap().to_string();
+        let id = json_of(agent_call(&t, &atok, Some(&format!("r{i}")), gmsg()).await).await
+            ["request_id"]
+            .as_str()
+            .unwrap()
+            .to_string();
+        let path = format!("/v1/me/requests/{id}/approve");
+        let (a, _) = tokio::join!(
+            t.user_post(&path, json!({})),
+            t.c.delete(format!("{}/v1/me/grants/{gid}", t.base))
+                .bearer_auth(&t.sess)
+                .send()
+        );
+        let approved = a.status().is_success();
+        let mut st = Value::Null;
+        for _ in 0..100 {
+            st = t.user_get(&format!("/v1/me/requests/{id}")).await;
+            if !matches!(
+                st["status"].as_str(),
+                Some("approved" | "sending" | "pending")
+            ) {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+        let sent: Option<String> = sqlx::query_scalar("SELECT sending_at FROM requests WHERE id=?")
+            .bind(&id)
+            .fetch_one(&t.state.db)
+            .await
+            .unwrap();
+        // timestamps are taken before each statement waits for the write lock, so they cannot order the two;
+        // the invariant is: a send happened only if the approval won, and otherwise nothing is left to send
+        if sent.is_some() {
+            assert!(approved, "sent without a winning approval: {st}");
+        } else {
+            assert_eq!(st["status"], "denied", "{st}");
+        }
+    }
+}
+
+#[tokio::test]
+async fn extended_off_after_restart_clamps_waits_and_refuses_long_connections() {
+    let cfg = ext_cfg(None, true);
+    let db = cfg.database_url.clone();
+    let t = T::on(serve(cfg).await).await;
+    t.set_key("gemini", "AIzaTEST-gemini-KEY1234").await;
+    json_of(ext_proved(&t, "enable", None).await).await;
+    json_of(ext_proved(&t, "wait", Some(86400)).await).await;
+    let tok = t.grant("openai", json!({"mode": "ask"})).await;
+    let id = json_of(t.chat(&tok, 0, msg()).await).await["request_id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let (atok, _) = ext_pair(&t, Some(2592000)).await;
+    // restart with the flag on: everything kept
+    let (base, c, state) = serve(ext_cfg(Some(&db), true)).await;
+    let t2 = T {
+        base,
+        c,
+        sess: t.sess.clone(),
+        state,
+    };
+    let r = t2.user_get(&format!("/v1/me/requests/{id}")).await;
+    assert_eq!(secs_between(&r["created_at"], &r["expires_at"]), 86400);
+    assert_eq!(ext_state(&t2).await["wait_secs"], 86400);
+    // restart with the flag off: the pending request now ends 600 s after creation, the long connection is refused
+    let (base, c, state) = serve(ext_cfg(Some(&db), false)).await;
+    let t3 = T {
+        base,
+        c,
+        sess: t.sess.clone(),
+        state,
+    };
+    let r = t3.user_get(&format!("/v1/me/requests/{id}")).await;
+    assert_eq!(secs_between(&r["created_at"], &r["expires_at"]), 600);
+    assert_eq!(
+        error_type(agent_call(&t3, &atok, Some("x"), gmsg()).await).await,
+        "extended_access_disabled"
+    );
+    assert_eq!(
+        t3.user_get_raw("/v1/me/extended-access").await.status(),
+        404
+    );
 }

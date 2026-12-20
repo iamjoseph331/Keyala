@@ -55,9 +55,9 @@ struct VaultView: View {
                             Text(usageText(walletUsage?.totals, mode: usageMode, emptyMoneyAsZero: true))
                                 .font(.largeTitle.bold()).monospacedDigit()
                                 .lineLimit(1).minimumScaleFactor(0.5)
-                            Text(periodCaption).font(.subheadline)
-                            if usageMode == .usage && usageMode.isPartial(walletUsage?.totals) {
-                                Text("Reported usage only").font(.caption)
+                            Text(periodCaption).font(.body.weight(.medium))
+                            if usageMode.isPartial(walletUsage?.totals) {
+                                Text("Partial data").font(.subheadline.weight(.semibold))
                             }
                         }.frame(maxWidth: .infinity, alignment: .leading).padding(.vertical, 8)
                     }.buttonStyle(.borderless).foregroundStyle(.white)
@@ -247,16 +247,19 @@ struct VaultView: View {
                 VStack(alignment: .leading, spacing: 3) {
                     Text(name).font(.headline).foregroundStyle(KeyalaStyle.cream)
                     SpeechAvailability(provider: provider)
-                    Group {
-                        if count == 1 { Text("1 key") }
-                        else { Text("\(count) keys") }
+                    if count > 1 {
+                        Text("\(count) keys").font(.subheadline).foregroundStyle(KeyalaStyle.muted)
                     }
-                        .font(.caption).foregroundStyle(KeyalaStyle.muted)
                 }
             }
             if !dynamicTypeSize.isAccessibilitySize { Spacer(minLength: 4) }
-            Text(usageText(amount, mode: usageMode, emptyMoneyAsZero: true)).font(.subheadline.weight(.semibold)).monospacedDigit()
-                .foregroundStyle(KeyalaStyle.cream).fixedSize(horizontal: false, vertical: true)
+            if count == 0 && (amount?.requests ?? 0) == 0 {
+                Image(systemName: "plus").foregroundStyle(KeyalaStyle.teal).accessibilityLabel("Add a key")
+            } else {
+                Text(usageText(amount, mode: usageMode, emptyMoneyAsZero: true)).font(.body.weight(.semibold)).monospacedDigit()
+                    .foregroundStyle(KeyalaStyle.cream).fixedSize(horizontal: false, vertical: true)
+                    .accessibilityHint(count == 1 ? Text("1 key") : Text(""))
+            }
         }.frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
             .contentShape(Rectangle())
             .accessibilityElement(children: .combine)
@@ -813,6 +816,7 @@ private struct KeyUsageView: View {
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @State private var period = UsageRange.month
     @State private var showTable = false
+    @State private var showCalculation = false
     @State private var showOther = false
     @State private var selectedDay: String?
     @State private var selectedDate: Date?
@@ -828,18 +832,8 @@ private struct KeyUsageView: View {
                 UsageModePicker()
                 if dynamicTypeSize.isAccessibilitySize { periodPicker }
                 else { periodPicker.pickerStyle(.segmented) }
-                Text(LocalizedStringKey(usageMode == .money ? "Usage calculated by Keyala in UTC. Provider bills may differ. Missing costs are left blank." : "Only reported usage is included. Missing token counts are left blank."))
-                    .font(.footnote).foregroundStyle(KeyalaStyle.muted)
-            }
-            if !store.usageConnections.isEmpty {
-                Section("Provider usage observations") {
-                    Text("Readings from providers are separate from Keyala’s calculated usage. Account readings can repeat across keys.")
-                        .font(.footnote).foregroundStyle(KeyalaStyle.muted)
-                    ForEach(store.usageConnections.filter { (provider == nil || $0.vendor == provider) && (keyID == nil || $0.keyID == keyID) }) { connection in
-                        UsageObservation(connection: connection)
-                    }
-                }
-            }
+            }.listRowBackground(Color.clear).listRowSeparator(.hidden)
+                .listRowInsets(EdgeInsets(top: 4, leading: 0, bottom: 4, trailing: 0))
             if let errorMessage {
                 Section {
                     Text(errorMessage).foregroundStyle(KeyalaStyle.warning)
@@ -847,24 +841,21 @@ private struct KeyUsageView: View {
                 }
             } else if let report {
                 Section {
-                    LabeledContent(LocalizedStringKey(usageMode.label), value: usageText(report.totals, mode: usageMode)).font(.headline)
-                    if usageMode.isPartial(report.totals) {
-                        Text(LocalizedStringKey(usageMode == .usage ? "Reported usage only" : "About partial costs"))
-                            .font(.footnote).foregroundStyle(KeyalaStyle.muted)
-                    }
-                    Toggle("Show usage table", isOn: $showTable)
+                    usageSummary(report)
+                }.listRowBackground(Color(red: 0.13, green: 0.34, blue: 0.23))
+                Section {
                     if !showTable {
                         if report.groups.contains(where: { usageMode.amount($0.totals) != nil }) { chart(report) }
                         else { Text("No reported values for this unit.").foregroundStyle(KeyalaStyle.muted) }
                     }
-                    dayControls
                     if provider != nil && keyID == nil && report.unattributed.requests > 0 {
                         LabeledContent("Requests without a key recorded", value: report.unattributed.requests.formatted())
                         LabeledContent("Usage without a key recorded", value: usageText(report.unattributed, mode: usageMode))
                     }
-                }
+                }.listRowBackground(KeyalaStyle.panel)
                 if let selectedDay {
                     Section {
+                        dayControls
                         ForEach(Array(report.groups.prefix(5))) { group in
                             usageRow(group, on: selectedDay)
                         }
@@ -876,9 +867,33 @@ private struct KeyUsageView: View {
                             }
                         }
                         if report.groups.isEmpty { Text("No Keyala requests in this period.") }
-                    } header: { Text(selectedDay) }
+                    }.listRowBackground(KeyalaStyle.panel)
                 }
             } else { ProgressView("Loading usage…") }
+            let observations = store.usageConnections.filter { (provider == nil || $0.vendor == provider) && (keyID == nil || $0.keyID == keyID) }
+            if !observations.isEmpty {
+                Section {
+                    DisclosureGroup("Provider usage observations") {
+                        Text("Readings from providers are separate from Keyala’s calculated usage. Account readings can repeat across keys.")
+                            .foregroundStyle(KeyalaStyle.muted)
+                        ForEach(observations) { connection in
+                            UsageObservation(connection: connection)
+                        }
+                    }
+                }.listRowBackground(KeyalaStyle.panel)
+            }
+        }
+        .listSectionSpacing(12)
+        .toolbar {
+            ToolbarItem(placement: .topBarTrailing) {
+                Button { showCalculation = true } label: { Image(systemName: "info.circle") }
+                    .accessibilityLabel("Usage details")
+            }
+        }
+        .alert("Usage details", isPresented: $showCalculation) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text(LocalizedStringKey(usageMode == .money ? "Usage calculated by Keyala in UTC. Provider bills may differ. Missing costs are left blank." : "Only reported usage is included. Missing token counts are left blank."))
         }
         .scrollContentBackground(.hidden).background(KeyalaStyle.navy)
         .localizedNavigationTitle("Keyala usage").navigationBarTitleDisplayMode(.inline)
@@ -893,14 +908,28 @@ private struct KeyUsageView: View {
         }
     }
 
+    private func usageSummary(_ report: UsageReport) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack {
+                Text(LocalizedStringKey(usageMode.label)).font(.headline)
+                Spacer()
+                Button { showTable.toggle() } label: {
+                    Image(systemName: showTable ? "chart.xyaxis.line" : "tablecells")
+                        .frame(width: 44, height: 44).background(.white.opacity(0.14), in: Circle())
+                }.buttonStyle(.borderless)
+                    .accessibilityLabel(Text(LocalizedStringKey(showTable ? "Show chart" : "Show usage table")))
+            }
+            Text(usageText(report.totals, mode: usageMode))
+                .font(.largeTitle.bold()).monospacedDigit().minimumScaleFactor(0.6)
+            if usageMode.isPartial(report.totals) {
+                Label("Partial data", systemImage: "exclamationmark.circle").font(.subheadline.weight(.semibold))
+            }
+        }.foregroundStyle(.white).padding(.vertical, 6)
+    }
+
     private func usageRow(_ group: UsageGroup, on day: String) -> some View {
         let point = group.series.first { $0.date == day }?.stats
-        return VStack(alignment: .leading, spacing: 6) {
-            Text(group.label).font(.headline)
-            LabeledContent(LocalizedStringKey(usageMode.label), value: usageText(point, mode: usageMode))
-            if usageMode.isPartial(point) && usageMode == .usage {
-                Text("Reported usage only").font(.footnote).foregroundStyle(KeyalaStyle.muted)
-            }
+        return DisclosureGroup {
             if let point {
                 LabeledContent("Requests", value: point.requests.formatted())
                 if point.unmetered > 0 {
@@ -911,7 +940,17 @@ private struct KeyUsageView: View {
                 }
                 LabeledContent("Input tokens", value: point.inputTokens.map { $0.formatted() } ?? localized("Not reported"))
                 LabeledContent("Output tokens", value: point.outputTokens.map { $0.formatted() } ?? localized("Not reported"))
+            } else {
+                Text("Not reported")
             }
+        } label: {
+            LabeledContent {
+                Text(usageText(point, mode: usageMode)).monospacedDigit().foregroundStyle(KeyalaStyle.cream)
+            } label: {
+                Text(group.label).font(.headline)
+                if usageMode.isPartial(point) { Text("Partial data").foregroundStyle(KeyalaStyle.warning) }
+            }
+            .frame(minHeight: 44)
         }
     }
 
@@ -991,17 +1030,18 @@ private struct KeyUsageView: View {
             .chartXSelection(value: $selectedDate)
             .frame(minHeight: 180)
             .accessibilityHidden(true)
-            ForEach(groups, id: \.offset) { index, group in
-                Label {
-                    Text(group.label)
-                } icon: {
-                    Image(systemName: "circle.fill").foregroundStyle(colors[index])
-                }.font(.footnote)
-            }
-            if report.groups.count > 5 {
-                Label { Text("Other") } icon: { Image(systemName: "circle.fill").foregroundStyle(KeyalaStyle.muted) }
-                    .font(.footnote)
-            }
+            LazyVGrid(columns: [GridItem(.adaptive(minimum: dynamicTypeSize.isAccessibilitySize ? 220 : 128), alignment: .leading)], spacing: 8) {
+                ForEach(groups, id: \.offset) { index, group in
+                    Label {
+                        Text(group.label)
+                    } icon: {
+                        Circle().fill(colors[index]).frame(width: 10, height: 10)
+                    }
+                }
+                if report.groups.count > 5 {
+                    Label { Text("Other") } icon: { Circle().fill(KeyalaStyle.muted).frame(width: 10, height: 10) }
+                }
+            }.font(.subheadline)
         }
     }
 

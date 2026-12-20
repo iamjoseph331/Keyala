@@ -11,7 +11,7 @@ enum class Text(val resource: Int) {
     Pending(R.string.pending), History(R.string.history), Empty(R.string.empty), Scan(R.string.scan_qr), EnterCode(R.string.enter_code), Review(R.string.review),
     Payload(R.string.payload), Response(R.string.response), Estimate(R.string.estimate), Actual(R.string.actual), Purged(R.string.purged),
     Allow(R.string.allow), Deny(R.string.deny), Once(R.string.once), Count(R.string.count), Budget(R.string.budget), Trust(R.string.trust), Ask(R.string.ask),
-    Amount(R.string.amount), Policy(R.string.policy), Revoke(R.string.revoke), Edit(R.string.edit), Vendor(R.string.vendor), Billing(R.string.billing), Model(R.string.model),
+    Amount(R.string.amount), Policy(R.string.policy), Revoke(R.string.revoke), RevokeHint(R.string.revoke_hint), Edit(R.string.edit), Vendor(R.string.vendor), Billing(R.string.billing), Model(R.string.model),
     AddKey(R.string.add_key), ApiKey(R.string.api_key), Delete(R.string.delete), OpenRouter(R.string.openrouter_connect),
     KeyPrivacy(R.string.key_privacy), NoKeyFallback(R.string.no_key_fallback), Route(R.string.route_openrouter), RouteHint(R.string.route_hint),
     DeviceAuth(R.string.device_auth), Account(R.string.account), Passkeys(R.string.passkeys), AddPasskey(R.string.add_passkey),

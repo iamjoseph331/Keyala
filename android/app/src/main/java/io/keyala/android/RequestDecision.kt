@@ -5,6 +5,12 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.serialization.json.JsonObject
 import java.time.Instant
 
+internal fun JsonObject.decisionChangeError(): String = when {
+    text("status") == "expired" -> "request_expired"
+    this["coupon"] is JsonObject -> "request_changed"
+    else -> "request_updated"
+}
+
 /** Revalidates the selected, pending request after device verification has completed. */
 internal suspend fun requestDecisionRequestAfterVerification(
     id: String,

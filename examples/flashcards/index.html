@@ -284,8 +284,8 @@ const SERVERS = { prod: 'https://app.keyala.io', staging: 'https://staging.keyal
 const KEYALA_URL = ((LOCAL && qs.get('ky')) || SERVERS[qs.get('server')] || SERVERS.prod).replace(/\/$/, '');
 const APP_ID = (LOCAL && qs.get('app')) || 'app_EAqJcusVcVz1jPVq'; // Keyala console > My apps > Flashcards
 const VENDOR = 'openai';
-// Must match the server's allowlist (backend/src/pricing.rs): gpt-4o-mini, USD per 1M tokens in / out.
-const MODEL = { id: 'gpt-4o-mini', i: 0.15, o: 0.60 };
+// Must match the server's allowlist (backend/src/pricing.rs): gpt-6.1-terra, USD per 1M tokens in / out.
+const MODEL = { id: 'gpt-6.1-terra', i: 1.00, o: 5.00 };
 const PER_CARD = 180; // output tokens budgeted per card; 20 cards = 3600, under the server's 4096 cap
 
 const ls = {
@@ -364,14 +364,15 @@ const SYSTEM = [
 function requestFor({ target, level, topic, count }) {
   const name = TARGETS.find((x) => x[0] === target)[1];
   return {
-    model: MODEL.id, max_tokens: PER_CARD * count, temperature: 0.7, response_format: { type: 'json_object' },
+    // reasoning model: no temperature; reasoning off so the whole output cap goes to the cards
+    model: MODEL.id, max_completion_tokens: PER_CARD * count, reasoning_effort: 'none', response_format: { type: 'json_object' },
     messages: [{ role: 'system', content: SYSTEM }, { role: 'user', content: `Target language: ${name}. Level: ${level}. Topic: ${topic}. Cards: ${count}. Explain meanings in: ${EXPLAIN[ui]}.` }],
   };
 }
-// Same ceiling the server reserves and the phone shows: input <= request JSON bytes + 16/message + 64, output = max_tokens.
+// Same ceiling the server reserves and the phone shows: input <= request JSON bytes + 16/message + 64, output = max_completion_tokens.
 function ceilingUSD(body) {
   const inTok = new TextEncoder().encode(JSON.stringify(body)).length + 16 * body.messages.length + 64;
-  return (inTok * MODEL.i + body.max_tokens * MODEL.o) / 1e6;
+  return (inTok * MODEL.i + body.max_completion_tokens * MODEL.o) / 1e6;
 }
 // Pure: model text -> valid cards (may be fewer than asked), or [] when it isn't usable.
 function parseDeck(text, max) {

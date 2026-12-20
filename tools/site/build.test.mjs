@@ -43,9 +43,9 @@ test('every locale has static content, matching metadata and reciprocal language
     else assert.equal(all(doc,n=>n.tagName==='meta' && attr(n,'name')==='robots' && attr(n,'content').includes('noindex')).length,0);
     assert.equal(all(doc,n=>n.tagName==='a' && attr(n,'data-language-link')!==undefined).length,3);
     if(page==='home') {
-      assert.equal(text(one(doc, n=>n.tagName==='h1')), 'Your Key, Your Call');
+      assert.equal(text(one(doc, n=>n.tagName==='h1')), 'Your key, your call.');
       assert.equal(title, 'Keyala — Your Key, Your Call');
-      one(doc, n=>attr(n,'id')==='your-usage');
+      one(doc, n=>attr(n,'id')==='main');
     }
     if(page==='docs') {
       assert.equal(all(doc,n=>n.tagName==='h2').length,9);
@@ -83,7 +83,7 @@ test('TestFlight pages show all seven localized task goals before optional steps
     assert(text(firstTaskInstructions).trim().length > 20);
     one(tasks[2], n => attr(n, 'href') === 'https://iamjoseph331.github.io/interview_prepper/');
     assert.equal(text(one(tasks[3], n => n.tagName === 'code')), 'claude-haiku-5-5');
-    assert.equal(attr(one(article, n => attr(n, 'data-video-guide') !== undefined), 'href'), route('guide', lang));
+    assert.equal(attr(one(article, n => attr(n, 'data-video-guide') !== undefined), 'href'), route('guide/full', lang));
     assert.equal(attr(one(article, n => attr(n, 'href') === 'mailto:support@keyala.io'), 'href'), 'mailto:support@keyala.io');
     const feedback = one(article, n => attr(n, 'id') === 'feedback-form');
     assert.equal(attr(one(feedback, n => n.tagName === 'a'), 'href'), forms[lang]);
@@ -134,7 +134,7 @@ posts=list(Path(${JSON.stringify(path.join(ROOT,'site/news/posts'))}).glob("*.md
 assert len(locs)==${(PAGES.length - NOINDEX_PAGES.length) * LANGS.length}+len(posts), locs
 for u in urls:
  loc=u.find('s:loc',ns).text
- assert not any('/'+p+'/' in loc for p in ['privacy','support','testflight','review','tutorials','developers'])
+ assert not any('/'+p+'/' in loc for p in ['privacy','support','testflight','review','tutorials'])
  links=u.findall('x:link',ns)
  assert len(links)>=2
  assert any(l.get('href')==loc for l in links)
@@ -150,7 +150,7 @@ test('generated locale pages and news articles have valid local resources and an
   const failures=[];
   for(const file of pages){
     const relative=path.relative(out,file);
-    if(relative.startsWith('developers/') || relative.startsWith('review/') || relative.startsWith('tutorials/')) continue;
+    if(relative.startsWith('review/') || relative.startsWith('tutorials/')) continue;
     const url='/'+relative.replace(/index.html$/,''); const doc=parse(fs.readFileSync(file,'utf8'));
     for(const n of all(doc,n=>n.attrs))for(const k of ['href','src','poster']){
       const v=attr(n,k);if(!v || /^(mailto:|data:|tel:)/.test(v))continue;
@@ -221,34 +221,87 @@ test('KFA offers a static agent brief and makes release limits visible in every 
     assert(all(article, n => n.tagName === 'a' && attr(n, 'href') === '/agents/keyala-for-agents.md').length >= 2);
     assert.equal(all(article, n => n.tagName === 'li').length, 4);
     assert(!all(article, n => n.tagName === 'script').length);
-    one(read(route('home', lang)), n => n.tagName === 'a' && attr(n, 'href') === route('agents', lang));
   }
 });
 
-test('homepage statistics captures stay visible, localized and linked to full-size demo images', () => {
+test('homepage renders three localized paths, an idle receipt and trust details without scripts', () => {
   for (const lang of LANGS) {
     const doc = read(route('home', lang));
-    const personal = one(doc, n => attr(n, 'class') === 'usage-showcase');
-    const developer = one(doc, n => attr(n, 'class') === 'developer-report-showcase');
-    assert.equal(all(personal, n => n.tagName === 'img').length, 2);
-    assert.equal(all(developer, n => n.tagName === 'img').length, 1);
-    for (const section of [personal, developer]) for (const img of all(section, n => n.tagName === 'img')) {
-      assert(attr(img, 'alt').length > 30);
-      assert.equal(attr(img, 'loading'), 'lazy');
-      assert.equal(attr(img.parentNode, 'href'), attr(img, 'src'));
-      assert(fs.existsSync(path.join(out, attr(img, 'src'))));
+    const main = one(doc, n => n.tagName === 'main');
+    const tickets = all(main, n => n.tagName === 'article');
+    assert.equal(tickets.length, 3);
+    for (const [i, page] of ['guide', 'developers', 'agents'].entries()) {
+      const title = text(one(tickets[i], n => n.tagName === 'h3'));
+      assert(title.length > 5);
+      if (lang === 'en') assert.equal(title, [
+        'Use AI apps with my own key', 'Add BYOK to my app', 'Give my coding agent a second opinion'
+      ][i]);
+      one(tickets[i], n => n.tagName === 'a' && attr(n, 'href') === route(page, lang));
     }
-    for (const section of [personal, developer]) {
-      assert.equal(all(section, n => attr(n, 'class') === 'tag').length, 0);
-      for (const figure of all(section, n => n.tagName === 'figure')) {
-        assert.equal(text(one(figure, n => n.tagName === 'small')), {en:'Example', 'zh-Hant':'範例', ja:'表示例'}[lang]);
+    assert.doesNotMatch(text(doc), /preview|experimental|staging|coming soon/i);
+    one(doc, n => attr(n, 'href') === 'https://app.keyala.io/console');
+    const form = one(main, n => attr(n, 'target') === '_blank');
+    assert.equal(attr(form, 'href'), 'https://docs.google.com/forms/d/e/1FAIpQLSddMRVhjBQLox1MpTvwVm9EW3-hT8ZfHLHZLMSJdGFO6qSLZA/viewform?usp=sharing&ouid=111024711440171315161');
+    const live = one(main, n => attr(n, 'aria-live') === 'polite');
+    for (const [state, cost] of Object.entries({idle:'$0.0056', allowed:'$0.0016', denied:'$0.00'})) {
+      const receipt = one(live, n => attr(n, 'data-state') === state);
+      assert.equal(attr(receipt, 'hidden') === undefined, state === 'idle');
+      assert(text(receipt).includes(cost));
+    }
+    for (const tag of ['dt', 'dd']) assert.equal(all(main, n => n.tagName === tag).length, 7);
+  }
+});
+
+test('static integration guides link to local comparisons, setup and each other', () => {
+  for (const lang of LANGS) for (const page of ['byok', 'agents/api-keys']) {
+    const app = page === 'byok';
+    const article = one(read(route(page, lang)), n => n.tagName === 'article');
+    assert.equal(attr(article, 'data-language'), lang);
+    assert.equal(attr(article, 'hidden'), undefined);
+    one(article, n => n.tagName === 'h1');
+    for (const target of ['byok/alternatives', app ? 'docs' : 'agents', app ? 'agents/api-keys' : 'byok'])
+      one(article, n => n.tagName === 'a' && attr(n, 'href')?.split('#')[0] === route(target, lang));
+    assert.match(text(article), app ? /grant_token[\s\S]*202/ : /Staging preview[\s\S]*keyala_get/);
+  }
+});
+
+test('localized journeys retain deep links, separate Build from Docs and render without JS', () => {
+  const sitemap = fs.readFileSync(path.join(out, 'sitemap.xml'), 'utf8');
+  for (const lang of LANGS) {
+    for (const page of ['home', 'developers', 'guide', 'agents', 'agents/api-keys']) {
+      const url = route(page, lang);
+      assert(sitemap.includes(`<loc>${SITE}${url}</loc>`));
+      const doc = read(url);
+      const nav = one(doc, n => attr(n,'id') === 'navigation');
+      for (const target of ['developers','docs','guide','agents']) {
+        const link = one(nav, n => attr(n,'data-language-link') === undefined && attr(n,'href') === route(target,lang));
+        assert.equal(attr(link,'aria-current') === 'page', page.split('/')[0] === target);
       }
-    }
-    assert(text(one(doc, n => attr(n, 'id') === 'agent-prompt')).includes(SITE + route('byok/alternatives', lang)));
-    const ordered = all(doc, n => ['value-summary', 'film', 'dsteps', 'developer-report-showcase'].some(c => attr(n, 'class')?.split(' ').includes(c)));
-    assert.deepEqual(ordered.map(n => attr(n,'class')), ['value-summary', 'film', 'dsteps', 'developer-report-showcase']);
-    for (const section of [personal, developer]) for (const link of all(section, n => n.tagName === 'a')) {
-      assert.equal(attr(link, 'title'), {en:'Open the full-size demo screenshot', 'zh-Hant':'開啟 demo 截圖原尺寸', ja:'デモ画像を元のサイズで開く'}[lang]);
+      one(doc, n => n.tagName === 'h1');
+      assert.equal(all(doc, n=>attr(n,'class') === 'rail desktop').length, page === 'developers' ? 1 : 0);
+      if (['guide','agents','developers'].includes(page)) {
+        assert.equal(all(doc,n=>attr(n,'class')?.split(' ').includes('station')).length,4);
+        const questions = one(doc,n=>attr(n,'id')==='questions');
+        const items = all(questions,n=>n.tagName==='details');
+        assert(items.length>=4 && items.every(n=>attr(n,'open')===undefined));
+      }
+      if (page === 'guide') {
+        for(let i=1;i<=9;i++) one(doc,n=>attr(n,'id')==='s'+i);
+        assert.equal(text(doc).split('Make 10 beginner Japanese flashcards about food.').length,3);
+        assert(text(doc).includes('$0.0032'));
+        one(doc,n=>attr(n,'id')==='allow');
+      }
+      if (page === 'developers') {
+        const decision = one(doc,n=>attr(n,'id')==='handle-the-result');
+        for (const status of [202,200,403,410,504]) one(decision,n=>attr(n,'class')==='r'+status);
+        assert(text(decision).includes('/v1/requests/$REQUEST_ID'));
+        assert(text(doc).includes('max_retries=0'));
+      }
+      if (page === 'agents') {
+        assert(text(one(doc,n=>attr(n,'data-state')==='allowed')).includes('idempotency'));
+        assert(text(one(doc,n=>attr(n,'data-state')==='denied')).includes('$0.00'));
+        assert(text(doc).includes('keyala-agent pair --vendor gemini'));
+      }
     }
   }
 });
