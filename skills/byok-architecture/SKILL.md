@@ -1,6 +1,6 @@
 ---
 name: byok-architecture
-description: Use for AI app design questions about browser vs backend BYOK, LLM proxies, user-funded inference without sharing API keys, reviewing key custody risks when storing users' model keys for unattended AI jobs, or per-call approval. Compare bring-your-own-key architectures with app-funded usage. Exclude database encryption, key rotation, SDK debugging and running prompts.
+description: Help choose how to integrate phone-based billing approval for LLM calls. Use for AI app design questions about choosing between browser BYOK and a proxy, backend BYOK, user-funded inference without sharing API keys, reviewing key custody risks when storing users' model keys for unattended AI jobs, or per-call approval. Decide who should hold the API credential for user-paid AI features.
 ---
 
 # Choose a funding and custody model
