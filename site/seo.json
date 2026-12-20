@@ -5,8 +5,8 @@
       "Your Key, Your Call. Use AI apps without sharing your API key. Review requests on your phone, track API usage and costs, and control connected apps. A non-commercial concept project."
     ],
     "guide": [
-      "Keyala User Guide — Connect Apps and Control API Access",
-      "Learn to add your API key, connect AI apps, review prompts and estimated costs on iPhone, set limits, and revoke access with Keyala."
+      "Use AI apps with your own API key | Keyala",
+      "Connect your first app, check its prompt and cost, and try approving or denying a Flashcards request on your phone."
     ],
     "docs": [
       "Keyala Developer Docs — Add BYOK to Your AI App",
@@ -79,6 +79,14 @@
     "agents/api-keys": [
       "How agents can call APIs without provider keys | Keyala",
       "Use a scoped grant for a coding agent. Walk through a second opinion with phone approval, request tracking and a 24-hour expiry in the KFA staging preview."
+    ],
+    "guide/full": [
+      "Keyala User Guide — Connect Apps and Control API Access",
+      "Learn to add your API key, connect AI apps, review prompts and estimated costs on iPhone, set limits, and revoke access with Keyala."
+    ],
+    "developers": [
+      "Add BYOK to your app | Keyala",
+      "Register an app, connect a user and make your first request with a scoped grant. Handle pending approvals without resubmitting."
     ]
   },
   "zh-Hant": {
@@ -87,8 +95,8 @@
       "Your Key, Your Call。使用 AI 應用，不必交出 API 金鑰。在手機審閱請求、追蹤 API 用量與費用，掌握已連結應用的授權。非商業的概念專案。"
     ],
     "guide": [
-      "Keyala 使用指南 — 連結 AI 應用，掌握 API 授權",
-      "了解如何新增 API 金鑰、連結 AI 應用、在 iPhone 預覽提示詞與預估費用、設定用量上限，以及撤銷 Keyala 授權。"
+      "用自己的金鑰使用 AI App | Keyala",
+      "從加入測試到連接第一個 App，了解如何在手機上確認提示詞、預估費用，以及核准或拒絕字卡請求。"
     ],
     "docs": [
       "Keyala 開發者文件 — 為 AI 應用加入 BYOK 自帶金鑰",
@@ -161,6 +169,14 @@
     "agents/api-keys": [
       "如何讓 Agent 呼叫 API，無須交出供應商金鑰 | Keyala",
       "以程式碼複查為例，了解 KFA 測試環境的限時授權、手機核准與請求追蹤，以及授權的 24 小時期限。"
+    ],
+    "guide/full": [
+      "Keyala 使用指南 — 連結 AI 應用，掌握 API 授權",
+      "了解如何新增 API 金鑰、連結 AI 應用、在 iPhone 預覽提示詞與預估費用、設定用量上限，以及撤銷 Keyala 授權。"
+    ],
+    "developers": [
+      "在 App 導入 BYOK | Keyala",
+      "註冊 App、連接使用者，透過授權權杖發出第一次請求。學會處理 HTTP 202，避免重複送出。"
     ]
   },
   "ja": {
@@ -169,8 +185,8 @@
       "Your Key, Your Call。APIキーをアプリに渡さず、スマートフォンでリクエストを確認。APIの利用状況と費用を把握し、接続したアプリの許可を管理。非商用のコンセプトプロジェクト。"
     ],
     "guide": [
-      "Keyala ユーザーガイド — AI アプリの接続と API 利用の管理",
-      "API キーの追加、AI アプリの接続、iPhone でのプロンプトと概算費用の確認、利用上限の設定、許可の取り消しを説明します。"
+      "自分の API キーで AI アプリを使う | Keyala",
+      "アプリを接続してスマホでプロンプトと概算費用を確認。単語カードの作成を例に承認と拒否を体験できます。"
     ],
     "docs": [
       "Keyala 開発者ドキュメント — AI アプリに BYOK を導入",
@@ -243,6 +259,14 @@
     "agents/api-keys": [
       "プロバイダーのキーを渡さずにエージェントから API を呼び出す方法 | Keyala",
       "コードレビューを例に、KFA のステージング環境でのスマホ承認、結果の取得、24 時間で失効する権限について解説します。"
+    ],
+    "guide/full": [
+      "Keyala ユーザーガイド — AI アプリの接続と API 利用の管理",
+      "API キーの追加、AI アプリの接続、iPhone でのプロンプトと概算費用の確認、利用上限の設定、許可の取り消しを説明します。"
+    ],
+    "developers": [
+      "アプリに BYOK を導入する | Keyala",
+      "アプリを登録し、ユーザーの許可を得て最初のリクエストを送信。承認待ちのときに再送せず結果を取得する方法を紹介します。"
     ]
   }
 }

@@ -13,7 +13,7 @@
 
 Keyala is a non-commercial concept project: Keyala charges nothing, you pay your providers directly (a coupon is paid by its issuer), and the best part is having fun building it.
 
-The full developer documentation is one Markdown file:
+[Build with Keyala](https://keyala.io/developers/) covers the first integration, including [how to handle HTTP 202](https://keyala.io/developers/#handle-the-result). The full developer documentation is one Markdown file:
 
 - [Keyala developer docs](https://keyala.io/docs/keyala.md): what it is, 5-minute quickstart (register an app, connect a user, call OpenAI, Anthropic or OpenRouter, handle pending approval), grants and policies, supported models, error table, usage dashboard and report API, endpoint reference, self-hosting, limits.
 
@@ -33,5 +33,5 @@ The full developer documentation is one Markdown file:
 ## Optional
 
 - [Docs as a web page](https://keyala.io/docs/)
-- [User guide](https://keyala.io/guide/)
+- [Use apps](https://keyala.io/guide/) and the [full user guide](https://keyala.io/guide/full/)
 - [Source](https://github.com/iamjoseph331/Keyala)

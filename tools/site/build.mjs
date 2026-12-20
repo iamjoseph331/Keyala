@@ -4,12 +4,13 @@ import path from 'node:path';
 import vm from 'node:vm';
 import { fileURLToPath } from 'node:url';
 import { parse, parseFragment, serialize } from 'parse5';
+import { pathPages, renderPath } from './paths/index.mjs';
 import { marked } from 'marked';
 
 export const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 export const SITE = 'https://keyala.io';
 export const LANGS = ['en', 'zh-Hant', 'ja'];
-export const PAGES = ['home', 'byok', 'agents/api-keys', 'byok/alternatives', 'guide', 'docs', 'privacy', 'support', 'news', 'testflight', 'examples', 'agents', 'account-deletion'];
+export const PAGES = ['home', 'byok', ...Object.keys(pathPages), 'byok/alternatives', 'guide/full', 'docs', 'privacy', 'support', 'news', 'testflight', 'examples', 'account-deletion'];
 export const NOINDEX_PAGES = ['privacy', 'support', 'testflight', 'account-deletion'];
 const names = { en: 'English', 'zh-Hant': '繁體中文', ja: '日本語' };
 const locale = { en: 'en_US', 'zh-Hant': 'zh_TW', ja: 'ja_JP' };
@@ -122,8 +123,8 @@ function documentPage(doc, lang) {
   set(copy, 'data-copy-label', ui[4]); set(copy, 'data-copied-label', ui[5]); set(copy, 'data-error-label', ui[6]);
   return md;
 }
-export function render(source, page, lang, sourcePath, urls) {
-  const doc = parse(source), translations = strings(doc);
+export function render(source, page, lang, sourcePath, urls, sharedStrings) {
+  const doc = parse(source), translations = sharedStrings ?? strings(doc);
   const T = translations[lang] || {}, EN = translations.en || {};
   for (const n of all(doc, n => attr(n, 'data-language') !== undefined)) {
     if (attr(n, 'data-language') !== lang) remove(n); else n.attrs = n.attrs.filter(a => a.name !== 'hidden');
@@ -190,12 +191,16 @@ function write(out, url, html) {
 }
 export function build(out) {
   const groups = [];
+  const home = parse(fs.readFileSync(path.join(ROOT, 'site/index.html'), 'utf8'));
+  const homeStrings = strings(home);
   for (const page of PAGES) {
     const urls = Object.fromEntries(LANGS.map(l => [l, route(page, l)]));
     const sourcePath = route(page, 'en');
-    const source = fs.readFileSync(path.join(page === 'news' ? out : path.join(ROOT, 'site'), sourcePath, 'index.html'), 'utf8');
+    const root = page === 'news' ? out : path.join(ROOT, 'site');
+    const source = pathPages[page] ? null : fs.readFileSync(path.join(root, sourcePath, 'index.html'), 'utf8');
     for (const lang of LANGS) {
-      const result = render(source, page, lang, sourcePath, urls);
+      const input = source ?? renderPath(home, page, lang, homeStrings[lang]);
+      const result = render(input, page, lang, sourcePath, urls, pathPages[page] ? homeStrings : undefined);
       write(out, urls[lang], result.html);
       if (result.md) fs.writeFileSync(path.join(out, urls[lang], 'keyala.md'), result.md);
     }
