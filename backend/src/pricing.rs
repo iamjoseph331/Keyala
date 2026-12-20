@@ -22,6 +22,26 @@ pub struct Model {
 
 pub const LONG_PROMPT: i64 = 100_000;
 
+/// Gated models the operator lets through for their live release check (KEYALA_RELEASE_CHECK, comma-separated
+/// model names as in MODELS). Meant for staging only; production lifts a gate in code.
+pub fn release_check(name: &str) -> bool {
+    static NAMES: std::sync::OnceLock<Vec<String>> = std::sync::OnceLock::new();
+    NAMES
+        .get_or_init(|| {
+            parse_release_check(&std::env::var("KEYALA_RELEASE_CHECK").unwrap_or_default())
+        })
+        .iter()
+        .any(|n| n == name)
+}
+
+fn parse_release_check(s: &str) -> Vec<String> {
+    s.split(',')
+        .map(str::trim)
+        .filter(|n| !n.is_empty())
+        .map(String::from)
+        .collect()
+}
+
 /// Names the price table in force: the date it was last verified plus a digest of every price, so changing a price
 /// changes the name. Usage statements freeze it next to the amounts they computed with it.
 pub fn price_version() -> String {
@@ -765,6 +785,15 @@ pub fn actual_cost(vendor: &str, model: &Model, resp: &Value) -> Option<i64> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn release_check_list_parses_trimmed_names() {
+        assert_eq!(
+            parse_release_check(" gpt-6.1-terra, openai/gpt-6.1-terra ,,"),
+            ["gpt-6.1-terra", "openai/gpt-6.1-terra"]
+        );
+        assert!(parse_release_check("").is_empty());
+    }
 
     #[test]
     fn terra_is_priced_gated_and_capped_with_max_completion_tokens() {
