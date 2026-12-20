@@ -4,9 +4,9 @@ Pick a language to learn, a level (JLPT N5–N1 for Japanese, CEFR A1–C2 other
 The AI makes a deck (word, reading, meaning, example sentence and its translation) and the page shows it as flip cards
 with Know / Don't know review. Meanings are in the UI language (English, 繁體中文, 日本語).
 
-One static `index.html`, no backend, no API key. Each deck is **one** `gpt-4o-mini` call through Keyala on the
+One static `index.html`, no backend, no API key. Each deck is **one** `gpt-6.1-terra` call through Keyala on the
 visitor's own OpenAI key (or their OpenRouter key, if they turned on routing in Keyala). The phone shows the request
-and an estimate before it runs; the page shows the same ceiling ("at most $0.0023" for 20 cards).
+and an estimate before it runs; the page shows the same ceiling ("at most $0.0191" for 20 cards, $0.0101 for 10).
 Plan and test script: [docs/examples-plan.md](../../docs/examples-plan.md).
 
 ## Before publishing
@@ -29,7 +29,8 @@ as cards". That is the error path; use the built-in example deck for the review 
 
 ## The request
 
-`POST /v1/openai/chat/completions` with `model: gpt-4o-mini`, `max_tokens` = 180 per card, `temperature: 0.7`,
+`POST /v1/openai/chat/completions` with `model: gpt-6.1-terra`, `max_completion_tokens` = 180 per card, `reasoning_effort: "none"` (a reasoning model:
+no `temperature`, and reasoning off so the cap goes to the cards),
 `response_format: {"type":"json_object"}` and the card shape spelled out in the system prompt. Keyala accepts only
 `text` and `json_object` for `response_format` (not `json_schema`), so `parseDeck()` checks every card and keeps the
 valid ones. `X-Keyala-Wait: 0` makes a call that needs a phone tap answer `202` at once; the page then polls
