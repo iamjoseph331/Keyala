@@ -225,7 +225,7 @@ async fn proxy_call(
         None => pricing::validate(vendor, &mut payload, allow_unpriced)?,
     };
     seen.est = Some((chk.in_tokens, chk.max_tokens, chk.estimate_micro));
-    if chk.model.gated && !mock {
+    if chk.model.gated && !mock && !pricing::release_check(chk.model.name) {
         return Err(api(
             400,
             "model_not_allowed",
