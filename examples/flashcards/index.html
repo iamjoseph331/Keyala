@@ -271,7 +271,7 @@ const TARGETS = [
   ['es', 'Spanish', 'Spanish', '西班牙文', 'スペイン語'], ['fr', 'French', 'French', '法文', 'フランス語'], ['de', 'German', 'German', '德文', 'ドイツ語'],
 ];
 const EXPLAIN = { en: 'English', 'zh-Hant': 'Traditional Chinese', ja: 'Japanese' };
-const levelsFor = (code) => code === 'ja' ? ['JLPT N5', 'JLPT N4', 'JLPT N3', 'JLPT N2', 'JLPT N1'] : ['CEFR A1', 'CEFR A2', 'CEFR B1', 'CEFR B2', 'CEFR C1', 'CEFR C2'];
+const levelsFor = (code) => code === 'ja' ? ['JLPT N5', 'JLPT N4', 'JLPT N3', 'JLPT N2', 'JLPT N1', 'JLPT N1+'] : ['CEFR A1', 'CEFR A2', 'CEFR B1', 'CEFR B2', 'CEFR C1', 'CEFR C2'];
 const COUNTS = [10, 15, 20];
 
 // ================= Keyala: the whole backend of this app =================
@@ -361,12 +361,14 @@ const SYSTEM = [
   'Make exactly the requested number of cards.',
 ].join('\n');
 
+// JLPT stops at N1; N1+ asks for what educated native adults read.
+const LEVEL_HINT = { 'JLPT N1+': 'beyond JLPT N1: words educated native adults use in newspaper editorials, literature and formal writing, including idioms and four-character compounds' };
 function requestFor({ target, level, topic, count }) {
   const name = TARGETS.find((x) => x[0] === target)[1];
   return {
     // reasoning model: no temperature; reasoning off so the whole output cap goes to the cards
     model: MODEL.id, max_completion_tokens: PER_CARD * count, reasoning_effort: 'none', response_format: { type: 'json_object' },
-    messages: [{ role: 'system', content: SYSTEM }, { role: 'user', content: `Target language: ${name}. Level: ${level}. Topic: ${topic}. Cards: ${count}. Explain meanings in: ${EXPLAIN[ui]}.` }],
+    messages: [{ role: 'system', content: SYSTEM }, { role: 'user', content: `Target language: ${name}. Level: ${LEVEL_HINT[level] || level}. Topic: ${topic}. Cards: ${count}. Explain meanings in: ${EXPLAIN[ui]}.` }],
   };
 }
 // Same ceiling the server reserves and the phone shows: input <= request JSON bytes + 16/message + 64, output = max_completion_tokens.
