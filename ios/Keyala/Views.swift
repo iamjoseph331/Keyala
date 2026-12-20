@@ -221,15 +221,15 @@ struct RequestCard: View {
                     ProviderMark(provider: request.provider, size: 16).accessibilityHidden(true)
                     Text(request.isAgent ? request.model : request.provider.title).font(.subheadline).foregroundStyle(KeyalaStyle.muted).lineLimit(1)
                 }
-                if !request.isAgent || request.status != "pending" {
-                    Text(request.status == "pending" ? "Tap to review what it sends" : request.createdAt.asDate).font(.caption).foregroundStyle(KeyalaStyle.muted)
+                if request.status != "pending" {
+                    Text(request.createdAt.asDate).font(.subheadline).foregroundStyle(KeyalaStyle.muted)
                 }
             }
             if !dynamicTypeSize.isAccessibilitySize { Spacer(minLength: 6) }
             VStack(alignment: dynamicTypeSize.isAccessibilitySize ? .leading : .trailing, spacing: 5) {
                 Text(request.isAgent && request.status == "uncertain" ? String(format: localized("%@ est."), displayedAmount) : displayedAmount).font(.subheadline.weight(.semibold)).monospacedDigit().foregroundStyle(KeyalaStyle.cream)
                 if !request.isAgent { Text(request.status == "completed" ? "Actual" : "Estimated").font(.caption2).foregroundStyle(KeyalaStyle.muted) }
-                if request.status != "pending" || request.isAgent { StatusPill(status: request.status, isAgent: request.isAgent) }
+                if request.status != "pending" { StatusPill(status: request.status, isAgent: request.isAgent) }
             }
         }.padding(.vertical, 8).contentShape(Rectangle())
         if request.isAgent && request.status == "uncertain" {
