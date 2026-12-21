@@ -22,6 +22,26 @@ pub struct Model {
 
 pub const LONG_PROMPT: i64 = 100_000;
 
+/// Gated models the operator lets through for their live release check (KEYALA_RELEASE_CHECK, comma-separated
+/// model names as in MODELS). Meant for staging only; production lifts a gate in code.
+pub fn release_check(name: &str) -> bool {
+    static NAMES: std::sync::OnceLock<Vec<String>> = std::sync::OnceLock::new();
+    NAMES
+        .get_or_init(|| {
+            parse_release_check(&std::env::var("KEYALA_RELEASE_CHECK").unwrap_or_default())
+        })
+        .iter()
+        .any(|n| n == name)
+}
+
+fn parse_release_check(s: &str) -> Vec<String> {
+    s.split(',')
+        .map(str::trim)
+        .filter(|n| !n.is_empty())
+        .map(String::from)
+        .collect()
+}
+
 /// Names the price table in force: the date it was last verified plus a digest of every price, so changing a price
 /// changes the name. Usage statements freeze it next to the amounts they computed with it.
 pub fn price_version() -> String {
@@ -78,12 +98,12 @@ pub static MODELS: &[Model] = &[
     m("openai", "gpt-4.1-mini", 400_000, 1_600_000),
     // gpt-6.1-terra, verified 2026-12-19 at https://developers.openai.com/api/docs/models/gpt-6.1-terra: $1 / $5;
     // prompts over 272K bill 2x input and 1.5x output for the whole request (LONG_PROMPT is 100K: conservative).
-    // Reasoning model: reasoning tokens bill as output. Gated until a live call confirms the Chat Completions
-    // parameters and that completion_tokens includes reasoning.
+    // Reasoning model: reasoning tokens bill as output. Live check on staging 2026-12-21 (Flashcards, 10 cards):
+    // max_completion_tokens + reasoning_effort + response_format accepted; reasoning_effort low billed ~108 more
+    // output tokens than none, so completion_tokens includes reasoning.
     Model {
         long_in: 2_000_000,
         long_out: 7_500_000,
-        gated: true,
         ..m("openai", "gpt-6.1-terra", 1_000_000, 5_000_000)
     },
     m("anthropic", "claude-opus-5-5", 4_000_000, 20_000_000),
@@ -767,9 +787,20 @@ mod tests {
     use super::*;
 
     #[test]
-    fn terra_is_priced_gated_and_capped_with_max_completion_tokens() {
+    fn release_check_list_parses_trimmed_names() {
+        assert_eq!(
+            parse_release_check(" gpt-6.1-terra, openai/gpt-6.1-terra ,,"),
+            ["gpt-6.1-terra", "openai/gpt-6.1-terra"]
+        );
+        assert!(parse_release_check("").is_empty());
+    }
+
+    #[test]
+    fn terra_is_priced_open_direct_gated_routed_and_capped_with_max_completion_tokens() {
         let m = lookup("openai", "gpt-6.1-terra").unwrap();
-        assert!(m.verified && m.gated);
+        assert!(m.verified && !m.gated);
+        // the OpenRouter route has not had its own live call yet
+        assert!(lookup("openrouter", "openai/gpt-6.1-terra").unwrap().gated);
         let mut b = serde_json::json!({"model": "gpt-6.1-terra", "messages": [{"role": "user", "content": "hi"}]});
         let c = validate("openai", &mut b, false).unwrap();
         assert_eq!(
