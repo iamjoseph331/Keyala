@@ -2,6 +2,8 @@ package io.keyala.android
 
 import android.Manifest
 import androidx.compose.foundation.border
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.Alignment
@@ -93,13 +95,30 @@ internal fun CodeSheet(initial: String, server: String, close: () -> Unit, submi
     val focus = remember { androidx.compose.ui.focus.FocusRequester() }
     val code = couponCode(raw, server) ?: pairingCode(raw) ?: reviewLink(raw, server)?.let { raw }
     ModalBottomSheet(onDismissRequest = close, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
-        Column(Modifier.fillMaxWidth().imePadding().padding(20.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
-            OutlinedTextField(raw, { raw = it }, Modifier.fillMaxWidth().focusRequester(focus),
-                label = { Text(stringResource(R.string.shell_enter)) }, singleLine = true,
-                keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.Ascii))
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                TextButton(onClick = close) { Text(t(Text.Cancel)) }
-                Button(onClick = { code?.let(submit) }, enabled = code != null) { Text(stringResource(R.string.agent_review)) }
+        BoxWithConstraints(Modifier.fillMaxWidth().imePadding().verticalScroll(rememberScrollState())
+            .padding(horizontal = 20.dp, vertical = 12.dp)) {
+            val field = @Composable { modifier: Modifier ->
+                OutlinedTextField(raw, { raw = it }, modifier.focusRequester(focus),
+                    label = { Text(stringResource(R.string.shell_enter)) }, singleLine = true,
+                    keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.Ascii))
+            }
+            val actions = @Composable { modifier: Modifier ->
+                Row(modifier, horizontalArrangement = Arrangement.SpaceBetween) {
+                    TextButton(onClick = close) { Text(t(Text.Cancel)) }
+                    Button(onClick = { code?.let(submit) }, enabled = code != null) { Text(stringResource(R.string.agent_review)) }
+                }
+            }
+            // Keep the field and both actions above a landscape keyboard.
+            if (maxWidth >= 480.dp && androidx.compose.ui.platform.LocalDensity.current.fontScale <= 1.3f) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    field(Modifier.weight(1f))
+                    actions(Modifier)
+                }
+            } else {
+                Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                    field(Modifier.fillMaxWidth())
+                    actions(Modifier.fillMaxWidth())
+                }
             }
             LaunchedEffect(Unit) { if (initial.isBlank()) focus.requestFocus() }
         }

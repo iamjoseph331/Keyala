@@ -46,6 +46,13 @@ The final command produces an **unsigned** production bundle unless the four upl
 signing properties below are supplied. Build success alone does not establish Play
 review, real Google/passkey sign-in, push delivery, or real-provider behavior.
 
+Release builds use R8 and resource shrinking. Before uploading, run
+`android analyze --analysis=optimization app/build/outputs/bundle/productionRelease/app-production-release.aab`
+with the Android CLI. Keep the matching `app/build/outputs/mapping/productionRelease/mapping.txt`
+privately with each release for crash retracing. Check the minified build on a phone
+and a resizable tablet window. Rotate with the keyboard open, check navigation with
+gestures and three buttons, and verify the embedded QR scanner in both orientations.
+
 Flavors:
 
 | Flavor | Package | Default API and verified App Link host |

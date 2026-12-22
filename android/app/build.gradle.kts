@@ -47,7 +47,9 @@ android {
     buildTypes {
         debug { manifestPlaceholders["usesCleartextTraffic"] = "true" }
         release {
-            isMinifyEnabled = false
+            isMinifyEnabled = true
+            isShrinkResources = true
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"))
             manifestPlaceholders["usesCleartextTraffic"] = "false"
             signingConfigs.findByName("upload")?.let { signingConfig = it }
         }

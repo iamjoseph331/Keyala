@@ -82,7 +82,9 @@ internal fun ShellActions(
         LaunchedEffect(Unit) { progress.animateTo(1f, spring(dampingRatio = 0.78f, stiffness = 450f)) }
         Box(Modifier.fillMaxSize().clickable(remember { MutableInteractionSource() }, null, onClickLabel = t(Text.Close), onClick = dismiss),
             contentAlignment = Alignment.BottomEnd) {
-            Column(Modifier.statusBarsPadding().padding(bottom = bottom + 16.dp, end = 16.dp, start = 16.dp)
+            Column(Modifier.windowInsetsPadding(WindowInsets.safeDrawing.only(
+                WindowInsetsSides.Horizontal + WindowInsetsSides.Top
+            )).padding(bottom = bottom + 16.dp, end = 16.dp, start = 16.dp)
                 .verticalScroll(rememberScrollState()), horizontalAlignment = Alignment.End,
                 verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Column(Modifier.graphicsLayer {
