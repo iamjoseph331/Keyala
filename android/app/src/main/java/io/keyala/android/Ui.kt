@@ -158,8 +158,13 @@ import androidx.compose.ui.semantics.contentDescription
         val verify: suspend () -> Boolean = { !vm.vault.requireDeviceAuth || identity.verifyDevice() }
         val showFab = session != null && tab != 3 && !nested
         Scaffold(
+            // The welcome illustration draws to the edges. Signed-in bars and actions
+            // share the same horizontal safe area, including a landscape cutout.
+            modifier = if (session == null) Modifier else Modifier.windowInsetsPadding(
+                WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal)
+            ),
             contentWindowInsets = if (session == null) WindowInsets(0) else ScaffoldDefaults.contentWindowInsets,
-            snackbarHost = { SnackbarHost(snackbarState, Modifier.navigationBarsPadding()) },
+            snackbarHost = { SnackbarHost(snackbarState, Modifier.safeDrawingPadding()) },
             floatingActionButton = {
                 if (showFab) ShellActions(tab, navHeight, scan, { codeDialog = true },
                     { vm.coupons.openList() }, { walletAction = it })
@@ -193,7 +198,7 @@ import androidx.compose.ui.semantics.contentDescription
             if (session == null) {
                 Welcome(vm, identity, link != null || couponState.code != null || pendingAgentConnect != null,
                     snackbarState, scan, { codeDialog = true }, { serverDialog = true }, { passwordLogin = true })
-            } else Column(Modifier.padding(padding).fillMaxSize()) {
+            } else Column(Modifier.padding(padding).consumeWindowInsets(padding).imePadding().fillMaxSize()) {
                 if (busy) {
                     if (android.animation.ValueAnimator.areAnimatorsEnabled()) LinearProgressIndicator(Modifier.fillMaxWidth())
                     else Text(t(Text.Loading), Modifier.padding(horizontal = 16.dp))
