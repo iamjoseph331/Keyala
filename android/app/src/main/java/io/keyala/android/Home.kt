@@ -21,7 +21,7 @@ internal fun HomeIcon(id: Int, label: String? = null) {
 
 @Composable
 internal fun PageTitle(title: String, actions: @Composable RowScope.() -> Unit) {
-    Row(Modifier.fillMaxWidth().statusBarsPadding().padding(start = 20.dp, end = 12.dp, top = 10.dp, bottom = 6.dp),
+    Row(Modifier.fillMaxWidth().windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top)).padding(start = 20.dp, end = 12.dp, top = 10.dp, bottom = 6.dp),
         verticalAlignment = Alignment.CenterVertically) {
         Text(title, Modifier.weight(1f), fontFamily = FontFamily.SansSerif, fontSize = 31.sp,
             lineHeight = 39.sp, fontWeight = FontWeight.SemiBold)

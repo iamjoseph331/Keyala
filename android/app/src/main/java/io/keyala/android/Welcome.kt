@@ -51,7 +51,9 @@ internal fun Welcome(
             Surface(Modifier.fillMaxWidth().heightIn(min = minPanel),
                 shape = RoundedCornerShape(topStart = 32.dp, topEnd = 32.dp),
                 color = MaterialTheme.colorScheme.background) {
-                Column(Modifier.navigationBarsPadding().padding(start = 20.dp, end = 20.dp, top = 20.dp, bottom = 8.dp),
+                Column(Modifier.windowInsetsPadding(WindowInsets.safeDrawing.only(
+                    WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom
+                )).padding(start = 20.dp, end = 20.dp, top = 20.dp, bottom = 8.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     if (pending) Surface(color = MaterialTheme.colorScheme.secondaryContainer, shape = RoundedCornerShape(18.dp)) {
                         Row(Modifier.fillMaxWidth().padding(14.dp), verticalAlignment = Alignment.CenterVertically,
