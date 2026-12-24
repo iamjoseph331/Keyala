@@ -9,6 +9,7 @@ import os
 import pty
 import re
 import socket
+import sqlite3
 import subprocess
 import sys
 import tempfile
@@ -189,6 +190,16 @@ class Flow(unittest.TestCase):
         api(f"/v1/me/grants/{gid}", token=self.session, method="DELETE")
         code, r, _ = run("status")
         self.assertEqual((code, r["status"]), (1, "not_connected"))
+
+    def test_expired_then_paired_again(self):
+        gid = keyala.grant()["grant_id"]
+        with contextlib.closing(sqlite3.connect(f"{self.tmp.name}/t.db", timeout=10)) as db, db:
+            n = db.execute("UPDATE grants SET expires_at='2020-01-01T00:00:00.000Z' WHERE id=?", (gid,)).rowcount
+        self.assertEqual(n, 1)
+        code, r, _ = run("submit", "--model", "gemini-3.5-flash-lite", stdin="x")
+        self.assertEqual((code, r["status"]), (1, "not_connected"))
+        self.setUp()  # pairs again and replaces the stored token
+        self.assertEqual(run("status")[1]["status"], "connected")
 
     def test_pair_script(self):
         script = ("import sys; sys.path.insert(0, sys.argv[1]); import pair; pair.SERVERS = (sys.argv[2],); "

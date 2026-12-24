@@ -24,7 +24,8 @@ You need the Keyala app with a provider key, and a computer with Python 3.
 3. Paste it into Muse's **secure credential prompt**, never into the chat.
 4. Ask Muse to check the Keyala status.
 
-Pair again after 24 hours. Revoke the connection in the Keyala app at any time.
+Pair again after 24 hours. Revoke the connection in the Keyala app at any time. If you pair again sooner, revoke the
+old connection there: it works until its own 24 hours end.
 
 ## What Muse can see
 
