@@ -641,6 +641,9 @@ secret and submits calls through the ordinary proxy; the phone approves each one
 - **Not in this slice** (see the design): key-version binding (`409 key_changed`), push throttling, `sending_at`
   sweeper, streamed 1 MB response cap, `estimate_log`, `price_version` on requests, counters
   and the other Logs Phase 1 fields, app UI for agent grants.
+- **Muse connector.** `sdk/muse/` is a second client of these same routes (KEYALA-56), no API change. The user pairs on
+  their own computer and stores the grant token in Muse's Secure Credentials Store, so Meta's cloud holds it until the
+  grant ends. Tests: `sdk/muse/test_keyala.py`, mock vendor only; not yet run inside Muse.
 - **Tests.** `backend/tests/flow.rs` (Keyala For Agents block), mock vendor only.
 
 ### Extended Access (KEYALA-67, migration `0030_extended_access.sql`)
