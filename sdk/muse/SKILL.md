@@ -63,5 +63,6 @@ python3 $K get REQUEST_ID                                  # read: wait for and 
 It stores request ids and statuses in `~/.local/state/keyala-muse/calls.json`. No prompts, answers or tokens.
 
 ## Maturity
-Tested end to end against a Keyala server with a mock vendor and a stand-in for Muse's credential helper. Not yet run
-inside Muse.
+Tested end to end against a Keyala server with a mock vendor and a stand-in for Muse's credential helper. Run
+inside Muse on 2026-12-24 with Gemini: install, secure credential, status, an approved call, a denied call, and a
+pending call collected with `get`. Reconnecting after the 24 hours has not been tried yet.
