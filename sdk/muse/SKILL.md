@@ -65,4 +65,5 @@ It stores request ids and statuses in `~/.local/state/keyala-muse/calls.json`. N
 ## Maturity
 Tested end to end against a Keyala server with a mock vendor and a stand-in for Muse's credential helper. Run
 inside Muse on 2026-12-24 with Gemini: install, secure credential, status, an approved call, a denied call, a
-pending call collected with `get`, and replacing the token. Expiry is tested on the local server only.
+pending call collected with `get`, replacing the token, and
+pairing again after a revoke. The 24-hour expiry itself is tested on the local server only.

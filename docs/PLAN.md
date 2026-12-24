@@ -644,7 +644,8 @@ secret and submits calls through the ordinary proxy; the phone approves each one
 - **Muse connector.** `sdk/muse/` is a second client of these same routes (KEYALA-56), no API change. The user pairs on
   their own computer and stores the grant token in Muse's Secure Credentials Store, so Meta's cloud holds it until the
   grant ends. Tests: `sdk/muse/test_keyala.py`, with a mock vendor. Run inside Muse on 2026-12-24
-  (approve, deny, pending then `get`, token replacement); expiry is tested on the local server only.
+  (approve, deny, pending then `get`, token replacement, pairing again after a
+  revoke); the 24-hour expiry itself is tested on the local server only.
 - **Tests.** `backend/tests/flow.rs` (Keyala For Agents block), mock vendor only.
 
 ### Extended Access (KEYALA-67, migration `0030_extended_access.sql`)
