@@ -5,7 +5,7 @@
 <link rel="stylesheet" href="/base.css">
 <link rel="stylesheet" href="/byok/guides.css">
 <title>BYOK for apps | Keyala</title>
-</head><body>
+</head><body class="byok-review">
 <a class="skip" href="#guide">Skip to content</a>
 <header class="nav"><div class="wrap">
   <a class="brand" href="/"><img src="/brand/koala.svg" alt="">Keyala</a>
@@ -22,10 +22,10 @@
     <thead><tr><th scope="col">Product</th><th scope="col">Best for</th><th scope="col">App receives</th><th scope="col">Billed to</th><th scope="col">Main drawback</th></tr></thead>
     <tbody>
       <tr><th scope="row"><a href="https://openrouter.ai/">OpenRouter ↗</a><a class="jump" href="#openrouter">Review ↓</a></th><td data-label="Best for">Existing OpenRouter users</td><td data-label="App receives">New API key</td><td data-label="Billed to">Writer’s credits</td><td data-label="Main drawback">The app can spend again</td></tr>
+      <tr><th scope="row"><a href="/">Keyala ↗</a><a class="jump" href="#keyala">Review ↓</a></th><td data-label="Best for">Review before sending</td><td data-label="App receives">Scoped grant</td><td data-label="Billed to">Writer’s provider account</td><td data-label="Main drawback">Phone delay and server trust</td></tr>
       <tr><th scope="row"><a href="https://byoky.com/">Byoky ↗</a><a class="jump" href="#byoky">Review ↓</a></th><td data-label="Best for">Browser autocomplete</td><td data-label="App receives">Wallet session</td><td data-label="Billed to">Writer’s provider account</td><td data-label="Main drawback">Requires a wallet installation</td></tr>
       <tr><th scope="row"><a href="https://www.litellm.ai/">LiteLLM ↗</a><a class="jump" href="#litellm">Review ↓</a></th><td data-label="Best for">Company batch jobs</td><td data-label="App receives">Virtual key</td><td data-label="Billed to">Publisher’s account</td><td data-label="Main drawback">Operate a proxy and database</td></tr>
       <tr><th scope="row"><a href="https://vercel.com/ai-gateway">Vercel AI Gateway ↗</a><a class="jump" href="#vercel-ai-gateway">Review ↓</a></th><td data-label="Best for">Managed routing</td><td data-label="App receives">Gateway credential¹</td><td data-label="Billed to">Team or gateway credits</td><td data-label="Main drawback">Fallback can change billing</td></tr>
-      <tr><th scope="row"><a href="/">Keyala ↗</a><a class="jump" href="#keyala">Review ↓</a></th><td data-label="Best for">Review before sending</td><td data-label="App receives">Scoped grant</td><td data-label="Billed to">Writer’s provider account</td><td data-label="Main drawback">Phone delay and server trust</td></tr>
     </tbody>
   </table>
   <p class="note">¹ Vercel shown with credentials stored in the dashboard. Billing assumes personal use for OpenRouter, Byoky and Keyala, and company accounts for LiteLLM and Vercel.</p>
@@ -41,39 +41,64 @@
   <h2>Which BYOK tool would we choose?</h2>
   <p>In every example the editor can read the selected text and the returned summary. A hidden key does nothing to hide the draft. Check the actual outgoing body for surrounding paragraphs, document titles and hidden instructions.</p>
   <section class="review" id="openrouter">
+    <div class="review-text">
     <p class="pick">Existing OpenRouter users</p>
     <h3>OpenRouter</h3>
     <p class="verdict">Our pick for a hosted writing app whose audience already uses OpenRouter. One sign-in covers a whole editing session. We would switch to Byoky if the product promise is that the editor never holds a billable key. OAuth alone cannot deliver that promise.</p>
     <p>The writer signs in at OpenRouter. The app exchanges an authorization code for a new API key tied to the writer’s credits. PKCE protects the code exchange. Once the app holds the key it can submit another draft within the authorization. A good fit for existing OpenRouter users who trust the app with that power. Provide a way to disconnect and verify the old key stops working.</p>
     <div class="links"><a href="https://openrouter.ai/">OpenRouter ↗</a><a class="source" href="https://openrouter.ai/docs/guides/overview/auth/oauth">Documentation ↗</a></div>
-  </section>
-  <section class="review" id="byoky">
-    <p class="pick">Browser autocomplete</p>
-    <h3>Byoky</h3>
-    <p class="verdict">Our first choice for an editor used all day in a supported browser. Asking for a phone tap after every pause would ruin autocomplete. The trade-off shows up on the first visit, when a curious writer must install a wallet. For a one-off demo we would fund one short completion instead. If a session hits its quota, stop suggestions and show why.</p>
-    <p>In the extension flow the editor gets a session. The extension attaches the key and contacts the model provider. The writer trusts the installed extension and its updates. This keeps the provider key out of the page. Test what the session permits on the second click and what happens when the browser closes before relying on it for background work.</p>
-    <div class="links"><a href="https://byoky.com/">Byoky ↗</a><a class="source" href="https://byoky.com/docs">Documentation ↗</a></div>
-  </section>
-  <section class="review" id="litellm">
-    <p class="pick">Company batch jobs</p>
-    <h3>LiteLLM</h3>
-    <p class="verdict">For 200 articles queued at midnight, we would issue a dedicated virtual key to the worker and limit its models. A separate key makes it possible to stop the job without taking down the interactive editor. That control is worth the operational work for a publisher with an infrastructure team. We would avoid this setup for a solo developer who only needs a sign-in button.</p>
-    <p>A publisher runs the proxy, configures provider credentials and issues a virtual key for the editor. It can restrict models and track spend. The publisher sees the request path and pays through the configured account. Moving the proxy into the app company’s infrastructure gives that company operational access again. Ask who owns the deployment, logs and rotation schedule.</p>
-    <div class="links"><a href="https://www.litellm.ai/">LiteLLM ↗</a><a class="source" href="https://docs.litellm.ai/docs/proxy/virtual_keys">Documentation ↗</a></div>
-  </section>
-  <section class="review" id="vercel-ai-gateway">
-    <p class="pick">Managed routing</p>
-    <h3>Vercel AI Gateway</h3>
-    <p class="verdict">We would use it when the publisher values a successful summary during a provider outage more than a fixed billing route. For a product promising “only your account pays,” test a failed credential before shipping. Check which account was charged. A successful response can conceal a broken billing promise.</p>
-    <p>In the dashboard setup, the team supplies a provider key to the gateway. By default, a failed credential can trigger a retry with Vercel’s own keys, using gateway credits. Vercel also supports credentials supplied per request. Disabling fallback has eligibility requirements and a separate request fee. Verify current terms before estimating costs.</p>
-    <div class="links"><a href="https://vercel.com/ai-gateway">Vercel AI Gateway ↗</a><a class="source" href="https://vercel.com/docs/ai-gateway/authentication-and-byok/byok">Documentation ↗</a></div>
+    </div>
+    <a class="product-shot" href="https://openrouter.ai/">
+      <img src="/byok/screens/openrouter.webp" width="1280" height="820" loading="lazy" decoding="async" alt="OpenRouter homepage screenshot">
+    </a>
   </section>
   <section class="review" id="keyala">
+    <div class="review-text">
     <p class="pick">Review before sending</p>
     <h3>Keyala</h3>
     <p class="verdict">We would pick Keyala for a writer sending a full chapter for critique. A phone preview gives them a chance to catch the wrong chapter or an unexpected instruction. For inline suggestions we prefer Byoky. For unpublished work that must remain inside a company network, we would rule out hosted Keyala before comparing features.</p>
     <p>The editor holds a scoped grant. By default the writer checks the prompt and estimate on a phone. Keyala decrypts the key to forward the approved request. Its operator has access to the draft and key. Prompt and response are stored encrypted for 30 days. A count or spending allowance can let later calls run without another tap. Reject this design if another operator cannot handle the manuscript or if the task cannot wait.</p>
     <div class="links"><a href="/">Keyala ↗</a><a class="source" href="https://github.com/iamjoseph331/Keyala/blob/main/docs/PLAN.md">Documentation ↗</a></div>
+    </div>
+    <a class="product-shot" href="/">
+      <img src="/byok/screens/keyala.webp" width="1280" height="820" loading="lazy" decoding="async" alt="Keyala homepage screenshot">
+    </a>
+  </section>
+  <section class="review" id="byoky">
+    <div class="review-text">
+    <p class="pick">Browser autocomplete</p>
+    <h3>Byoky</h3>
+    <p class="verdict">Our first choice for an editor used all day in a supported browser. Asking for a phone tap after every pause would ruin autocomplete. The trade-off shows up on the first visit, when a curious writer must install a wallet. For a one-off demo we would fund one short completion instead. If a session hits its quota, stop suggestions and show why.</p>
+    <p>Like Keyala, Byoky gives the editor a scoped credential while keeping the provider key out of the page. The difference is where approval happens. In Byoky’s browser flow, the writer approves a connection to a wallet on the same device. The extension then forwards requests within that session. A phone wallet does not approve a desktop session. Keyala instead lets the writer review individual desktop requests on a phone by default, with a server in the request path.</p>
+    <div class="links"><a href="https://byoky.com/">Byoky ↗</a><a class="source" href="https://byoky.com/docs">Documentation ↗</a></div>
+    </div>
+    <a class="product-shot" href="https://byoky.com/">
+      <img src="/byok/screens/byoky.webp" width="1280" height="820" loading="lazy" decoding="async" alt="Byoky homepage screenshot">
+    </a>
+  </section>
+  <section class="review" id="litellm">
+    <div class="review-text">
+    <p class="pick">Company batch jobs</p>
+    <h3>LiteLLM</h3>
+    <p class="verdict">For 200 articles queued at midnight, we would issue a dedicated virtual key to the worker and limit its models. A separate key makes it possible to stop the job without taking down the interactive editor. That control is worth the operational work for a publisher with an infrastructure team. We would avoid this setup for a solo developer who only needs a sign-in button.</p>
+    <p>A publisher runs the proxy, configures provider credentials and issues a virtual key for the editor. It can restrict models and track spend. The publisher sees the request path and pays through the configured account. Moving the proxy into the app company’s infrastructure gives that company operational access again. Ask who owns the deployment, logs and rotation schedule.</p>
+    <div class="links"><a href="https://www.litellm.ai/">LiteLLM ↗</a><a class="source" href="https://docs.litellm.ai/docs/proxy/virtual_keys">Documentation ↗</a></div>
+    </div>
+    <a class="product-shot" href="https://www.litellm.ai/">
+      <img src="/byok/screens/litellm.webp" width="1280" height="820" loading="lazy" decoding="async" alt="LiteLLM homepage screenshot">
+    </a>
+  </section>
+  <section class="review" id="vercel-ai-gateway">
+    <div class="review-text">
+    <p class="pick">Managed routing</p>
+    <h3>Vercel AI Gateway</h3>
+    <p class="verdict">We would use it when the publisher values a successful summary during a provider outage more than a fixed billing route. For a product promising “only your account pays,” test a failed credential before shipping. Check which account was charged. A successful response can conceal a broken billing promise.</p>
+    <p>In the dashboard setup, the team supplies a provider key to the gateway. By default, a failed credential can trigger a retry with Vercel’s own keys, using gateway credits. Vercel also supports credentials supplied per request. Disabling fallback has eligibility requirements and a separate request fee. Verify current terms before estimating costs.</p>
+    <div class="links"><a href="https://vercel.com/ai-gateway">Vercel AI Gateway ↗</a><a class="source" href="https://vercel.com/docs/ai-gateway/authentication-and-byok/byok">Documentation ↗</a></div>
+    </div>
+    <a class="product-shot" href="https://vercel.com/ai-gateway">
+      <img src="/byok/screens/vercel-ai-gateway.webp" width="1280" height="820" loading="lazy" decoding="async" alt="Vercel AI Gateway homepage screenshot">
+    </a>
   </section>
   <h3>Why we ruled out a plain API key field</h3>
   <p>A password field masks the text on screen. Page scripts can still read it. Sending it to your backend puts the key in reach of that process and potentially its request logs. Encryption at rest protects a database copy, while the running service still needs the plaintext. OpenAI advises against key sharing and client-side deployment. Check provider rules before accepting any customer key.</p>
@@ -127,10 +152,10 @@ X-Keyala-Wait: 0
     <thead><tr><th scope="col">產品</th><th scope="col">首選情境</th><th scope="col">App 取得</th><th scope="col">扣款來源</th><th scope="col">主要缺點</th></tr></thead>
     <tbody>
       <tr><th scope="row"><a href="https://openrouter.ai/">OpenRouter ↗</a><a class="jump" href="#openrouter">看評價 ↓</a></th><td data-label="首選情境">已有 OpenRouter 帳戶</td><td data-label="App 取得">新 API 金鑰</td><td data-label="扣款來源">作者的點數</td><td data-label="主要缺點">App 可再次動用額度</td></tr>
+      <tr><th scope="row"><a href="/">Keyala ↗</a><a class="jump" href="#keyala">看評價 ↓</a></th><td data-label="首選情境">送出前逐筆審閱</td><td data-label="App 取得">限定範圍的權杖</td><td data-label="扣款來源">作者的供應商帳戶</td><td data-label="主要缺點">需等手機核准並信任伺服器</td></tr>
       <tr><th scope="row"><a href="https://byoky.com/">Byoky ↗</a><a class="jump" href="#byoky">看評價 ↓</a></th><td data-label="首選情境">瀏覽器自動補全</td><td data-label="App 取得">錢包工作階段</td><td data-label="扣款來源">作者的供應商帳戶</td><td data-label="主要缺點">需安裝錢包</td></tr>
       <tr><th scope="row"><a href="https://www.litellm.ai/">LiteLLM ↗</a><a class="jump" href="#litellm">看評價 ↓</a></th><td data-label="首選情境">企業批次作業</td><td data-label="App 取得">虛擬金鑰</td><td data-label="扣款來源">出版社帳戶</td><td data-label="主要缺點">需維運代理與資料庫</td></tr>
       <tr><th scope="row"><a href="https://vercel.com/ai-gateway">Vercel AI Gateway ↗</a><a class="jump" href="#vercel-ai-gateway">看評價 ↓</a></th><td data-label="首選情境">代管模型路由</td><td data-label="App 取得">閘道憑證¹</td><td data-label="扣款來源">團隊帳戶或閘道點數</td><td data-label="主要缺點">備援可能改變扣款來源</td></tr>
-      <tr><th scope="row"><a href="/">Keyala ↗</a><a class="jump" href="#keyala">看評價 ↓</a></th><td data-label="首選情境">送出前逐筆審閱</td><td data-label="App 取得">限定範圍的權杖</td><td data-label="扣款來源">作者的供應商帳戶</td><td data-label="主要缺點">需等手機核准並信任伺服器</td></tr>
     </tbody>
   </table>
   <p class="note">¹ Vercel 以控制台儲存憑證的設定為例。OpenRouter、Byoky 與 Keyala 採個人帳戶，LiteLLM 與 Vercel 採企業帳戶。</p>
@@ -146,39 +171,64 @@ X-Keyala-Wait: 0
   <h2>實際開發時，我們會選哪一款？</h2>
   <p>以下五種做法中，編輯器都能讀到選取的文字與回傳的摘要。藏好金鑰也無法隱藏草稿。檢查實際送出的內容，尤其是選取範圍之外的段落、文件標題和額外指令。</p>
   <section class="review" id="openrouter">
+    <div class="review-text">
     <p class="pick">已有 OpenRouter 帳戶</p>
     <h3>OpenRouter</h3>
     <p class="verdict">若寫作網站的客群已在用 OpenRouter，我們會優先選它。登入一次就能接著改稿。若產品承諾編輯器絕不持有能扣款的金鑰，我們會改選 Byoky，因為只做 OAuth 還無法兌現這個承諾。</p>
     <p>作者在 OpenRouter 登入，App 用授權碼換到綁定作者額度的新 API 金鑰。PKCE 保護換取金鑰的過程。取得金鑰後，App 可在授權範圍內繼續送出其他草稿。適合已使用 OpenRouter 且願意授予這項權限的作者。產品需提供解除連線的方式，並確認舊金鑰失效。</p>
     <div class="links"><a href="https://openrouter.ai/">OpenRouter ↗</a><a class="source" href="https://openrouter.ai/docs/guides/overview/auth/oauth">官方文件 ↗</a></div>
-  </section>
-  <section class="review" id="byoky">
-    <p class="pick">瀏覽器自動補全</p>
-    <h3>Byoky</h3>
-    <p class="verdict">如果作者整天在支援的瀏覽器裡寫稿，我們首選 Byoky。每停筆一次就得拿手機核准，自動補全幾乎失去意義。代價是初次到訪就得裝錢包。若只想讓人試寫一句，我們會由網站負擔這次費用。工作階段額度耗盡時，應停下建議並說明原因。</p>
-    <p>在擴充套件模式下，編輯器取得工作階段，由套件附上金鑰並聯絡模型供應商。網頁拿不到供應商金鑰，作者得信任安裝的套件與後續更新。要用於背景工作前，先測試第二次點擊能沿用哪些權限，以及關閉瀏覽器後能否完成任務。</p>
-    <div class="links"><a href="https://byoky.com/">Byoky ↗</a><a class="source" href="https://byoky.com/docs">官方文件 ↗</a></div>
-  </section>
-  <section class="review" id="litellm">
-    <p class="pick">企業批次作業</p>
-    <h3>LiteLLM</h3>
-    <p class="verdict">半夜要處理 200 篇稿件，我們會給背景程式獨立的虛擬金鑰，限定可用模型。這樣就能單獨停掉批次工作，編輯器仍能使用。對有維運團隊的出版社，這份控制力值得投入。只缺一顆登入按鈕的個人開發者，我們不建議從這裡開始。</p>
-    <p>出版社自管代理，設定供應商憑證，再發一把虛擬金鑰給編輯器。可限制模型並追蹤支出，請求經過出版社的代理，費用記在設定的帳戶。若改由 App 開發商代管，同一家公司又能接觸服務。要先問清楚部署、日誌和金鑰輪替由誰負責。</p>
-    <div class="links"><a href="https://www.litellm.ai/">LiteLLM ↗</a><a class="source" href="https://docs.litellm.ai/docs/proxy/virtual_keys">官方文件 ↗</a></div>
-  </section>
-  <section class="review" id="vercel-ai-gateway">
-    <p class="pick">代管模型路由</p>
-    <h3>Vercel AI Gateway</h3>
-    <p class="verdict">如果出版社在供應商出錯時仍想取得摘要，而且能接受切換帳戶付費，我們會選它。若產品承諾「只從使用者帳戶扣款」，上線前務必測試憑證失效的情境，查清楚哪個帳戶被扣款。畫面成功顯示摘要，帳單卻可能違背承諾。</p>
-    <p>團隊可在控制台把供應商金鑰交給閘道。預設情況下，憑證失效可能改用 Vercel 的金鑰重試，消耗閘道點數。也可以每次請求各自帶入憑證。關閉備援有資格限制，另按請求收費，估算成本前要查最新條件。</p>
-    <div class="links"><a href="https://vercel.com/ai-gateway">Vercel AI Gateway ↗</a><a class="source" href="https://vercel.com/docs/ai-gateway/authentication-and-byok/byok">官方文件 ↗</a></div>
+    </div>
+    <a class="product-shot" href="https://openrouter.ai/">
+      <img src="/byok/screens/openrouter.webp" width="1280" height="820" loading="lazy" decoding="async" alt="OpenRouter 首頁截圖">
+    </a>
   </section>
   <section class="review" id="keyala">
+    <div class="review-text">
     <p class="pick">送出前逐筆審閱</p>
     <h3>Keyala</h3>
     <p class="verdict">作者準備把整章交給 AI 講評時，我們會選 Keyala。手機上的預覽讓作者有機會發現送錯章節，或抓出意料之外的指令。逐句補全我們偏好 Byoky。若未公開稿件不得離開公司網路，我們會直接排除代管版 Keyala。</p>
     <p>編輯器取得範圍受限的權杖。預設由作者在手機確認提示詞和預估費用，再由 Keyala 解密金鑰並轉送。營運方能接觸草稿與金鑰，提示詞和回覆加密保存 30 天。設定次數或預算授權後，後續請求可能自動執行。若稿件不得經第三方處理，或工作無法等待核准，就不適合這個做法。</p>
     <div class="links"><a href="/">Keyala ↗</a><a class="source" href="https://github.com/iamjoseph331/Keyala/blob/main/docs/PLAN.md">官方文件 ↗</a></div>
+    </div>
+    <a class="product-shot" href="/">
+      <img src="/byok/screens/keyala.webp" width="1280" height="820" loading="lazy" decoding="async" alt="Keyala 首頁截圖">
+    </a>
+  </section>
+  <section class="review" id="byoky">
+    <div class="review-text">
+    <p class="pick">瀏覽器自動補全</p>
+    <h3>Byoky</h3>
+    <p class="verdict">如果作者整天在支援的瀏覽器裡寫稿，我們首選 Byoky。每停筆一次就得拿手機核准，自動補全幾乎失去意義。代價是初次到訪就得裝錢包。若只想讓人試寫一句，我們會由網站負擔這次費用。工作階段額度耗盡時，應停下建議並說明原因。</p>
+    <p>和 Keyala 一樣，Byoky 讓編輯器取得有限權限，不把供應商金鑰交給網頁。差別在核准的時機與位置。使用 Byoky 瀏覽器版時，作者在同一台裝置的錢包核准連線，後續請求由擴充套件在授權範圍內轉送。手機錢包無法替電腦上的 App 核准連線。Keyala 預設可在手機逐筆審閱電腦送出的請求，代價是請求會經過 Keyala 伺服器。</p>
+    <div class="links"><a href="https://byoky.com/">Byoky ↗</a><a class="source" href="https://byoky.com/docs">官方文件 ↗</a></div>
+    </div>
+    <a class="product-shot" href="https://byoky.com/">
+      <img src="/byok/screens/byoky.webp" width="1280" height="820" loading="lazy" decoding="async" alt="Byoky 首頁截圖">
+    </a>
+  </section>
+  <section class="review" id="litellm">
+    <div class="review-text">
+    <p class="pick">企業批次作業</p>
+    <h3>LiteLLM</h3>
+    <p class="verdict">半夜要處理 200 篇稿件，我們會給背景程式獨立的虛擬金鑰，限定可用模型。這樣就能單獨停掉批次工作，編輯器仍能使用。對有維運團隊的出版社，這份控制力值得投入。只缺一顆登入按鈕的個人開發者，我們不建議從這裡開始。</p>
+    <p>出版社自管代理，設定供應商憑證，再發一把虛擬金鑰給編輯器。可限制模型並追蹤支出，請求經過出版社的代理，費用記在設定的帳戶。若改由 App 開發商代管，同一家公司又能接觸服務。要先問清楚部署、日誌和金鑰輪替由誰負責。</p>
+    <div class="links"><a href="https://www.litellm.ai/">LiteLLM ↗</a><a class="source" href="https://docs.litellm.ai/docs/proxy/virtual_keys">官方文件 ↗</a></div>
+    </div>
+    <a class="product-shot" href="https://www.litellm.ai/">
+      <img src="/byok/screens/litellm.webp" width="1280" height="820" loading="lazy" decoding="async" alt="LiteLLM 首頁截圖">
+    </a>
+  </section>
+  <section class="review" id="vercel-ai-gateway">
+    <div class="review-text">
+    <p class="pick">代管模型路由</p>
+    <h3>Vercel AI Gateway</h3>
+    <p class="verdict">如果出版社在供應商出錯時仍想取得摘要，而且能接受切換帳戶付費，我們會選它。若產品承諾「只從使用者帳戶扣款」，上線前務必測試憑證失效的情境，查清楚哪個帳戶被扣款。畫面成功顯示摘要，帳單卻可能違背承諾。</p>
+    <p>團隊可在控制台把供應商金鑰交給閘道。預設情況下，憑證失效可能改用 Vercel 的金鑰重試，消耗閘道點數。也可以每次請求各自帶入憑證。關閉備援有資格限制，另按請求收費，估算成本前要查最新條件。</p>
+    <div class="links"><a href="https://vercel.com/ai-gateway">Vercel AI Gateway ↗</a><a class="source" href="https://vercel.com/docs/ai-gateway/authentication-and-byok/byok">官方文件 ↗</a></div>
+    </div>
+    <a class="product-shot" href="https://vercel.com/ai-gateway">
+      <img src="/byok/screens/vercel-ai-gateway.webp" width="1280" height="820" loading="lazy" decoding="async" alt="Vercel AI Gateway 首頁截圖">
+    </a>
   </section>
   <h3>為什麼我們不建議直接貼上金鑰？</h3>
   <p>密碼欄只遮住螢幕上的字，頁面腳本仍能讀取。若送到後端，執行中的服務能讀取，請求日誌也可能留下副本。資料庫加密能保護備份，轉送時服務仍需明文。OpenAI 明確提醒避免分享金鑰或部署在前端。收取客戶金鑰前先查供應商規定。</p>
@@ -232,10 +282,10 @@ X-Keyala-Wait: 0
     <thead><tr><th scope="col">製品</th><th scope="col">向いている用途</th><th scope="col">アプリが受け取るもの</th><th scope="col">請求先</th><th scope="col">主な弱点</th></tr></thead>
     <tbody>
       <tr><th scope="row"><a href="https://openrouter.ai/">OpenRouter ↗</a><a class="jump" href="#openrouter">評価を読む ↓</a></th><td data-label="向いている用途">OpenRouter 利用者向け</td><td data-label="アプリが受け取るもの">新しい API キー</td><td data-label="請求先">ユーザーの残高</td><td data-label="主な弱点">アプリが再度利用できる</td></tr>
+      <tr><th scope="row"><a href="/">Keyala ↗</a><a class="jump" href="#keyala">評価を読む ↓</a></th><td data-label="向いている用途">送信前の個別確認</td><td data-label="アプリが受け取るもの">権限を絞ったトークン</td><td data-label="請求先">ユーザーの API 契約</td><td data-label="主な弱点">承認の待ち時間とサーバーへの信頼</td></tr>
       <tr><th scope="row"><a href="https://byoky.com/">Byoky ↗</a><a class="jump" href="#byoky">評価を読む ↓</a></th><td data-label="向いている用途">ブラウザーでの入力補完</td><td data-label="アプリが受け取るもの">セッション</td><td data-label="請求先">ユーザーの API 契約</td><td data-label="主な弱点">ウォレットの導入が必要</td></tr>
       <tr><th scope="row"><a href="https://www.litellm.ai/">LiteLLM ↗</a><a class="jump" href="#litellm">評価を読む ↓</a></th><td data-label="向いている用途">社内のバッチ処理</td><td data-label="アプリが受け取るもの">仮想キー</td><td data-label="請求先">出版社の契約</td><td data-label="主な弱点">プロキシと DB の運用</td></tr>
       <tr><th scope="row"><a href="https://vercel.com/ai-gateway">Vercel AI Gateway ↗</a><a class="jump" href="#vercel-ai-gateway">評価を読む ↓</a></th><td data-label="向いている用途">ルーティングの運用を任せる</td><td data-label="アプリが受け取るもの">ゲートウェイの認証情報¹</td><td data-label="請求先">チーム契約または残高</td><td data-label="主な弱点">代替経路で請求先が変わる</td></tr>
-      <tr><th scope="row"><a href="/">Keyala ↗</a><a class="jump" href="#keyala">評価を読む ↓</a></th><td data-label="向いている用途">送信前の個別確認</td><td data-label="アプリが受け取るもの">権限を絞ったトークン</td><td data-label="請求先">ユーザーの API 契約</td><td data-label="主な弱点">承認の待ち時間とサーバーへの信頼</td></tr>
     </tbody>
   </table>
   <p class="note">¹ Vercel は管理画面に認証情報を登録した場合。OpenRouter、Byoky、Keyala は個人契約、LiteLLM と Vercel は法人契約を想定。</p>
@@ -251,39 +301,64 @@ X-Keyala-Wait: 0
   <h2>用途別のおすすめと選んだ理由</h2>
   <p>どの方式でもエディターは選択範囲と要約結果を読める。キーを隠しても原稿は隠れない。送信内容に前後の段落や文書名、画面に出ていない指示まで含まれていないか確認したい。</p>
   <section class="review" id="openrouter">
+    <div class="review-text">
     <p class="pick">OpenRouter 利用者向け</p>
     <h3>OpenRouter</h3>
     <p class="verdict">既存ユーザーが OpenRouter を使っている執筆サービスなら、まずこれを選ぶ。一度のログインで続けて推敲できる。課金できるキーをエディターに持たせないと約束するなら、Byoky を選ぶ。OAuth だけではその約束を守れない。</p>
     <p>書き手が OpenRouter にログインすると、アプリは認可コードをユーザーの残高に紐づく新しい API キーと交換する。PKCE が守るのは交換の過程だ。取得後は権限の範囲で次の原稿も送れる。すでに OpenRouter を使い、その権限をアプリに任せられる人に向く。連携解除後に古いキーが使えないことも確かめたい。</p>
     <div class="links"><a href="https://openrouter.ai/">OpenRouter ↗</a><a class="source" href="https://openrouter.ai/docs/guides/overview/auth/oauth">公式ドキュメント ↗</a></div>
-  </section>
-  <section class="review" id="byoky">
-    <p class="pick">ブラウザーでの入力補完</p>
-    <h3>Byoky</h3>
-    <p class="verdict">対応ブラウザーで一日中書く人には Byoky を推す。手を止めるたびにスマホを開いていては、補完の利点が消えてしまう。弱点は初回にウォレットの導入が必要なこと。一文だけ試すデモなら開発者が費用を持つ。セッションの上限に達したら候補の表示を止め、理由を伝えたい。</p>
-    <p>拡張機能を使う構成では、エディターが受け取るのはセッション。拡張機能がキーを付けてプロバイダーに送る。ページにキーを渡さずに済む分、拡張機能とその更新を信頼する必要がある。二回目の操作に残る権限と、ブラウザーを閉じたときの挙動を確認したい。</p>
-    <div class="links"><a href="https://byoky.com/">Byoky ↗</a><a class="source" href="https://byoky.com/docs">公式ドキュメント ↗</a></div>
-  </section>
-  <section class="review" id="litellm">
-    <p class="pick">社内のバッチ処理</p>
-    <h3>LiteLLM</h3>
-    <p class="verdict">深夜に 200 本の原稿を処理するなら、バッチ専用の仮想キーを発行し、使えるモデルを絞る。エディターを動かしたままバッチだけを止められるからだ。運用チームのいる出版社にはその手間をかける価値がある。ログイン機能だけ欲しい個人開発者には負担が重い。</p>
-    <p>出版社がプロキシを運用し、プロバイダーの認証情報を設定してエディターに仮想キーを発行する。モデルを制限でき、支出も追える。原稿は社内のプロキシを通り、設定した契約先に課金される。アプリ会社に運用を任せるなら、その会社がアクセスできる範囲を改めて確認する。</p>
-    <div class="links"><a href="https://www.litellm.ai/">LiteLLM ↗</a><a class="source" href="https://docs.litellm.ai/docs/proxy/virtual_keys">公式ドキュメント ↗</a></div>
-  </section>
-  <section class="review" id="vercel-ai-gateway">
-    <p class="pick">ルーティングの運用を任せる</p>
-    <h3>Vercel AI Gateway</h3>
-    <p class="verdict">障害時にも要約を返すことを優先し、請求先の切り替えを許容できる出版社なら選びたい。「ユーザーの契約だけで課金する」と約束するなら、認証に失敗したときの請求先を公開前に確認する。要約が返ってきても、約束どおりの請求とは限らない。</p>
-    <p>管理画面でチームのプロバイダーキーを登録できる。初期設定では認証に失敗すると Vercel のキーで再試行し、ゲートウェイの残高を使う場合がある。リクエストごとに認証情報を渡す方式もある。代替経路を無効にするには利用条件があり、別途リクエスト料金がかかる。</p>
-    <div class="links"><a href="https://vercel.com/ai-gateway">Vercel AI Gateway ↗</a><a class="source" href="https://vercel.com/docs/ai-gateway/authentication-and-byok/byok">公式ドキュメント ↗</a></div>
+    </div>
+    <a class="product-shot" href="https://openrouter.ai/">
+      <img src="/byok/screens/openrouter.webp" width="1280" height="820" loading="lazy" decoding="async" alt="OpenRouter のトップページ">
+    </a>
   </section>
   <section class="review" id="keyala">
+    <div class="review-text">
     <p class="pick">送信前の個別確認</p>
     <h3>Keyala</h3>
     <p class="verdict">章全体を講評に出すなら Keyala を選ぶ。スマホで送信内容を読めば、章の取り違えや想定外の指示に気づける。入力補完なら Byoky のほうが使いやすい。未公開原稿を社外に出せない場合は、最初から Keyala のホスト版を候補から外す。</p>
     <p>エディターが持つのは権限を絞ったトークン。初期設定では書き手がスマホでプロンプトと概算料金を確認し、承認後に Keyala がキーを復号して転送する。運営者は原稿とキーにアクセスできる。プロンプトと回答は暗号化して 30 日間保存する。回数や予算を指定すると、以後は範囲内で自動実行される場合がある。第三者に原稿を預けられない場合や応答を待てない用途には向かない。</p>
     <div class="links"><a href="/">Keyala ↗</a><a class="source" href="https://github.com/iamjoseph331/Keyala/blob/main/docs/PLAN.md">公式ドキュメント ↗</a></div>
+    </div>
+    <a class="product-shot" href="/">
+      <img src="/byok/screens/keyala.webp" width="1280" height="820" loading="lazy" decoding="async" alt="Keyala のトップページ">
+    </a>
+  </section>
+  <section class="review" id="byoky">
+    <div class="review-text">
+    <p class="pick">ブラウザーでの入力補完</p>
+    <h3>Byoky</h3>
+    <p class="verdict">対応ブラウザーで一日中書く人には Byoky を推す。手を止めるたびにスマホを開いていては、補完の利点が消えてしまう。弱点は初回にウォレットの導入が必要なこと。一文だけ試すデモなら開発者が費用を持つ。セッションの上限に達したら候補の表示を止め、理由を伝えたい。</p>
+    <p>Byoky も Keyala も、プロバイダーのキーをページに渡さずにエディターから AI を呼び出せる。違いは承認のタイミングと場所だ。Byoky のブラウザー版では、同じ端末のウォレットで接続を許可し、その範囲で拡張機能がリクエストを転送する。スマホのウォレットから PC の接続を承認する仕組みはない。Keyala の初期設定では PC からの依頼をスマホで一件ずつ確認できる一方、原稿は Keyala のサーバーを通る。</p>
+    <div class="links"><a href="https://byoky.com/">Byoky ↗</a><a class="source" href="https://byoky.com/docs">公式ドキュメント ↗</a></div>
+    </div>
+    <a class="product-shot" href="https://byoky.com/">
+      <img src="/byok/screens/byoky.webp" width="1280" height="820" loading="lazy" decoding="async" alt="Byoky のトップページ">
+    </a>
+  </section>
+  <section class="review" id="litellm">
+    <div class="review-text">
+    <p class="pick">社内のバッチ処理</p>
+    <h3>LiteLLM</h3>
+    <p class="verdict">深夜に 200 本の原稿を処理するなら、バッチ専用の仮想キーを発行し、使えるモデルを絞る。エディターを動かしたままバッチだけを止められるからだ。運用チームのいる出版社にはその手間をかける価値がある。ログイン機能だけ欲しい個人開発者には負担が重い。</p>
+    <p>出版社がプロキシを運用し、プロバイダーの認証情報を設定してエディターに仮想キーを発行する。モデルを制限でき、支出も追える。原稿は社内のプロキシを通り、設定した契約先に課金される。アプリ会社に運用を任せるなら、その会社がアクセスできる範囲を改めて確認する。</p>
+    <div class="links"><a href="https://www.litellm.ai/">LiteLLM ↗</a><a class="source" href="https://docs.litellm.ai/docs/proxy/virtual_keys">公式ドキュメント ↗</a></div>
+    </div>
+    <a class="product-shot" href="https://www.litellm.ai/">
+      <img src="/byok/screens/litellm.webp" width="1280" height="820" loading="lazy" decoding="async" alt="LiteLLM のトップページ">
+    </a>
+  </section>
+  <section class="review" id="vercel-ai-gateway">
+    <div class="review-text">
+    <p class="pick">ルーティングの運用を任せる</p>
+    <h3>Vercel AI Gateway</h3>
+    <p class="verdict">障害時にも要約を返すことを優先し、請求先の切り替えを許容できる出版社なら選びたい。「ユーザーの契約だけで課金する」と約束するなら、認証に失敗したときの請求先を公開前に確認する。要約が返ってきても、約束どおりの請求とは限らない。</p>
+    <p>管理画面でチームのプロバイダーキーを登録できる。初期設定では認証に失敗すると Vercel のキーで再試行し、ゲートウェイの残高を使う場合がある。リクエストごとに認証情報を渡す方式もある。代替経路を無効にするには利用条件があり、別途リクエスト料金がかかる。</p>
+    <div class="links"><a href="https://vercel.com/ai-gateway">Vercel AI Gateway ↗</a><a class="source" href="https://vercel.com/docs/ai-gateway/authentication-and-byok/byok">公式ドキュメント ↗</a></div>
+    </div>
+    <a class="product-shot" href="https://vercel.com/ai-gateway">
+      <img src="/byok/screens/vercel-ai-gateway.webp" width="1280" height="820" loading="lazy" decoding="async" alt="Vercel AI Gateway のトップページ">
+    </a>
   </section>
   <h3>キーの直接入力を候補から外した理由</h3>
   <p>伏せ字にしてもページのスクリプトはキーを読める。サーバーへ送れば処理中のメモリに載り、ログにも残り得る。保存時に暗号化しても、送信時には復号が必要だ。OpenAI はキーの共有やクライアント側への配置を避けるよう案内している。導入前に各社の利用条件を確認したい。</p>
