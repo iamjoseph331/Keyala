@@ -18,3 +18,18 @@ pre { white-space: pre-wrap; overflow-wrap: anywhere; }
 figure p:last-child { margin-bottom: 0; }
 .next { display: flex; flex-wrap: wrap; align-items: center; gap: 16px 24px; margin-top: 2rem; }
 .next a { padding-block: 12px; line-height: 1.35; }
+
+.scope { font-size:.92rem; color:var(--muted); border-inline-start:3px solid var(--amber); padding-inline-start:16px; }
+.choices { display:grid; grid-template-columns:minmax(130px,1fr) 3fr; background:var(--card); border-radius:var(--radius); padding:8px 24px; }
+.choices dt, .choices dd { margin:0; padding-block:18px; border-bottom:1px solid var(--line); }
+.choices dt { font-weight:700; color:var(--green); padding-inline-end:16px; }
+.choices dt:last-of-type, .choices dd:last-child { border:0; }
+#guide h3 { border-top:1px solid var(--line); padding-top:24px; margin-top:24px; font-size:1.35rem; }
+#guide h3 + p { margin-bottom:6px; }
+.source { font-size:.95rem; text-underline-offset:3px; }
+.source + .eyebrow { margin-top:48px; }
+@media (max-width:600px) {
+  .choices { display:block; padding:4px 18px; }
+  .choices dt { border:0; padding-bottom:4px; }
+  .choices dd { padding-top:0; }
+}

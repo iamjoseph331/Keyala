@@ -44,7 +44,7 @@ test('every locale has static content, matching metadata and reciprocal language
     assert.equal(all(doc,n=>n.tagName==='a' && attr(n,'data-language-link')!==undefined).length,3);
     if(page==='home') {
       assert.equal(text(one(doc, n=>n.tagName==='h1')), 'Your key, your call.');
-      assert.equal(title, 'Keyala — Your Key, Your Call');
+      assert.match(title, /^Keyala — .+BYOK/);
       one(doc, n=>attr(n,'id')==='main');
     }
     if(page==='docs') {
@@ -240,8 +240,11 @@ test('homepage renders three localized paths, an idle receipt and trust details 
     }
     assert.doesNotMatch(text(doc), /preview|experimental|staging|coming soon/i);
     one(doc, n => attr(n, 'href') === 'https://app.keyala.io/console');
-    const form = one(main, n => attr(n, 'target') === '_blank');
-    assert.equal(attr(form, 'href'), 'https://docs.google.com/forms/d/e/1FAIpQLSddMRVhjBQLox1MpTvwVm9EW3-hT8ZfHLHZLMSJdGFO6qSLZA/viewform?usp=sharing&ouid=111024711440171315161');
+    one(main, n => attr(n, 'href') === 'https://apps.apple.com/app/id6838141240');
+    assert(!all(main,n=>attr(n,'href')?.includes('docs.google.com/forms')).length);
+    const steps = one(main,n=>attr(n,'class')==='flow-steps');
+    assert.equal(all(steps,n=>n.tagName==='li').length,4);
+    assert.doesNotMatch(text(main), /你|あなた/);
     const live = one(main, n => attr(n, 'aria-live') === 'polite');
     for (const [state, cost] of Object.entries({idle:'$0.0056', allowed:'$0.0016', denied:'$0.00'})) {
       const receipt = one(live, n => attr(n, 'data-state') === state);
@@ -261,6 +264,10 @@ test('static integration guides link to local comparisons, setup and each other'
     one(article, n => n.tagName === 'h1');
     for (const target of ['byok/alternatives', app ? 'docs' : 'agents', app ? 'agents/api-keys' : 'byok'])
       one(article, n => n.tagName === 'a' && attr(n, 'href')?.split('#')[0] === route(target, lang));
+    if (app) {
+      assert.equal(all(article,n=>attr(n,'class')==='source').length,5);
+      for (const product of ['Byoky','LiteLLM','OpenRouter','Keyala']) assert(text(article).includes(product));
+    }
     assert.match(text(article), app ? /grant_token[\s\S]*202/ : /Staging preview[\s\S]*keyala_get/);
   }
 });
@@ -290,6 +297,12 @@ test('localized journeys retain deep links, separate Build from Docs and render 
         assert.equal(text(doc).split('Make 10 beginner Japanese flashcards about food.').length,3);
         assert(text(doc).includes('$0.0032'));
         one(doc,n=>attr(n,'id')==='allow');
+      }
+      if (page === 'developers' || page === 'agents') {
+        const panel = one(doc,n=>attr(n,'class')==='teach');
+        assert.equal(panel.tagName,'details');
+        one(panel,n=>n.tagName==='summary');
+        assert.match(text(one(panel,n=>n.tagName==='code')), /https:\/\/keyala.io/);
       }
       if (page === 'developers') {
         const decision = one(doc,n=>attr(n,'id')==='handle-the-result');
