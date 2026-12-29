@@ -224,25 +224,48 @@ dd { margin:0; font-weight:700; max-width:60%; }
   .personal { gap:0; }
 }
 
-.tickets article.departing {
-  background:linear-gradient(white calc(100% - var(--stub-height)),transparent 0);
+/* Ticket transition: torn card, flying stub, full-screen cover. */
+.t-people { --back:#CFE3C8; --print:#245E3E; }
+.t-developers { --back:#F7DFA8; --print:#6B4500; }
+.t-agents { --back:#CDD5EF; --print:#34416F; }
+
+/* The card keeps teeth where the stub came off. */
+.tickets article.torn {
   box-shadow:none;
+  -webkit-mask:linear-gradient(#000 0 0) top / 100% calc(100% - var(--stub-h)) no-repeat,
+    conic-gradient(from -45deg at 50% 100%,#000 90deg,#0000 0) 0 calc(100% - var(--stub-h) + 6px) / 12px 6px repeat-x;
+  mask:linear-gradient(#000 0 0) top / 100% calc(100% - var(--stub-h)) no-repeat,
+    conic-gradient(from -45deg at 50% 100%,#000 90deg,#0000 0) 0 calc(100% - var(--stub-h) + 6px) / 12px 6px repeat-x;
 }
-.departing .stub { visibility:hidden; }
-.paper-flight {
-  position:fixed; z-index:100; pointer-events:none; transform-style:preserve-3d;
+.torn .stub { visibility:hidden; }
+.torn .tear { border-color:transparent; }
+
+.t-stage { position:fixed; inset:0; z-index:100; pointer-events:none; }
+.t-shadow { position:absolute; left:50%; top:50%; background:radial-gradient(closest-side,#1d2b2240,#1d2b2200); }
+.t-face { position:absolute; backface-visibility:hidden; -webkit-backface-visibility:hidden; }
+.t-front { overflow:hidden; }
+.t-paper { position:absolute; inset:0; background:var(--back); }
+.t-clip { overflow:hidden; background:none; }
+.t-shade { position:absolute; inset:0; background:#1d2b22; opacity:0; }
+.t-front .stub {
+  position:absolute; margin:0; background:white; border-radius:0 0 26px 26px; transform-origin:0 0;
+  -webkit-mask:linear-gradient(#000 0 0) bottom / 100% calc(100% - 5.5px) no-repeat,
+    conic-gradient(from 135deg at 50% 0,#000 90deg,#0000 0) 6px 0 / 12px 6px repeat-x;
+  mask:linear-gradient(#000 0 0) bottom / 100% calc(100% - 5.5px) no-repeat,
+    conic-gradient(from 135deg at 50% 0,#000 90deg,#0000 0) 6px 0 / 12px 6px repeat-x;
 }
-.paper-flight > div, .paper-flight .stub, .paper-back {
-  position:absolute; inset:0; transform-style:preserve-3d;
+.t-print {
+  position:absolute; left:0; display:grid; place-content:center; justify-items:center; gap:18px;
+  background:var(--back); color:var(--print);
 }
-.paper-flight .stub, .paper-back {
-  background:white; border-radius:0 0 26px 26px; backface-visibility:hidden;
+.t-print img { width:clamp(104px,15vmin,150px); }
+.t-print span { font:600 clamp(17px,2.4vmin,22px)/1.2 var(--mono); }
+
+/* The same sheet on the next page. It lifts off with a torn lower edge. */
+.t-cover { position:fixed; z-index:100; inset:0 0 -14px; overflow:hidden; pointer-events:none;
+  -webkit-mask:linear-gradient(#000 0 0) top / 100% calc(100% - 13.5px) no-repeat,
+    conic-gradient(from -45deg at 50% 100%,#000 90deg,#0000 0) 0 100% / 28px 14px repeat-x;
+  mask:linear-gradient(#000 0 0) top / 100% calc(100% - 13.5px) no-repeat,
+    conic-gradient(from -45deg at 50% 100%,#000 90deg,#0000 0) 0 100% / 28px 14px repeat-x;
 }
-.paper-back {
-  transform:rotateX(180deg); border-radius:26px 26px 0 0;
-  background:linear-gradient(115deg,#fff2,#ced7ca44,transparent),white url(/brand/koala.svg) center / auto 60% no-repeat;
-}
-.paper-flight::before {
-  content:""; position:absolute; inset:5%; border-radius:24px;
-  background:#1d2b2226; filter:blur(22px); transform:translateY(28px);
-}
+.t-cover .t-print { top:0; width:100%; height:calc(100% - 14px); box-shadow:0 14px 0 var(--back); }

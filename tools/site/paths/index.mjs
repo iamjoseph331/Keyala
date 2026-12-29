@@ -64,7 +64,7 @@ export function renderPath(home, page, lang, labels) {
     <link rel="stylesheet" href="/base.css"><link rel="stylesheet" href="/home.css">
     <link rel="stylesheet" href="/paths.css">
     <script defer src="/home.js"></script><script defer src="/paths.js"></script>
-  </head><body class="path ${current}-page">
+  </head><body class="path ${current}-page"><script src="/ticket.js"></script>
     <a class="skip" href="#main">Skip to content</a>${nav}
     <main class="wrap" id="main">
       <article lang="${lang}" data-language="${lang}"${page==='agents/api-keys'?' id="guide"':''}>${pathPages[page](ctx)}</article>

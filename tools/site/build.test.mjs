@@ -255,6 +255,22 @@ test('homepage renders three localized paths, an idle receipt and trust details 
   }
 });
 
+test('the three doors share one ticket transition on both sides of the navigation', () => {
+  const scripts = doc => all(doc, n => n.tagName === 'script' && attr(n, 'src') === '/ticket.js');
+  for (const lang of LANGS) {
+    const home = read(route('home', lang));
+    assert.equal(scripts(home).length, 1);
+    for (const n of all(home, n => n.tagName === 'article')) assert(['people', 'developers', 'agents'].includes(attr(n, 'class')));
+    for (const page of ['guide', 'developers', 'agents']) {
+      const doc = read(route(page, lang));
+      const [script] = scripts(doc);
+      // It must run before the page content paints, so it is first in the body and not deferred.
+      assert.equal(script, one(doc, n => n.tagName === 'body').childNodes[0]);
+      assert.equal(attr(script, 'defer'), undefined);
+    }
+  }
+});
+
 test('static integration guides link to local comparisons, setup and each other', () => {
   for (const lang of LANGS) for (const page of ['byok', 'agents/api-keys']) {
     const app = page === 'byok';
