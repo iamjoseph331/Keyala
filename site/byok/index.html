@@ -12,9 +12,41 @@
 </div></header>
 <main class="wrap" id="guide">
 <article data-language="en">
-  <p class="eyebrow">Developer guide / Bring your own key</p>
-  <h1>How can my app support BYOK without collecting API keys?</h1>
-  <p class="intro">Replace the API key field with a “Connect Keyala” button. Users store their provider key in Keyala and pay their provider directly. Your backend gets a revocable token scoped to that user, app and provider.</p>
+  <p class="eyebrow">Architecture notes / December 2026</p>
+  <h1>BYOK for AI apps: who holds the key and who can spend?</h1>
+  <p class="intro">A writer asks for a “Summarize” button. You can afford to run the writing app, but a few heavy users could spend your entire hosting budget on inference. A writer already paying for API access might ask, “Why would I paste a key that can spend my money into a site I just found?”</p>
+  <p>Bring your own key (BYOK) puts usage on the writer’s provider account. It leaves two decisions open. Which software can read a reusable secret? Which software can start another paid request after the writer closes the tab?</p>
+  <p class="scope">Written by Keyala. We compared the documented request paths below. We did not audit the products or benchmark their speed. The examples assume personal accounts unless a team is named.</p>
+  <h2>Start with the work the app has to do</h2>
+  <dl class="choices">
+  <dt>A single free trial</dt>
+  <dd>Pay for one bounded summary yourself. Cap input, output and requests per account. A new user can try it without opening a provider account. Abuse still lands on your bill.</dd>
+  <dt>Interactive editing</dt>
+  <dd>Try a local wallet for frequent completions. For a deliberate action like submitting a draft for critique, a separate approval screen may be worth the wait.</dd>
+  <dt>Nightly batch</dt>
+  <dd>Choose a credential that can run unattended under a defined budget. For a company account, start with a gateway the company operates. Waiting for a sleeping user’s phone will stall the queue.</dd>
+  </dl>
+  <h2>Follow one draft through five designs</h2>
+  <p>In every example the editor can read the selected text and the returned summary. A hidden key does nothing to hide the draft. Check the actual outgoing body for surrounding paragraphs, document titles and hidden instructions.</p>
+  <h3>01　Paste a provider key</h3>
+  <p>A password field masks the text on screen. Page scripts can still read it. Sending it to your backend puts the key in reach of that process and potentially its request logs. Encryption at rest protects a database copy, while the running service still needs the plaintext. OpenAI advises against key sharing and client-side deployment. Check provider rules before accepting any customer key.</p>
+  <a class="source" href="https://help.openai.com/en/articles/5112595-best-practices-for-api-key-safety">OpenAI ↗</a>
+  <h3>02　OpenRouter OAuth + PKCE</h3>
+  <p>The writer signs in at OpenRouter. The app exchanges an authorization code for a new API key tied to the writer’s credits. PKCE protects the code exchange. Once the app holds the key it can submit another draft within the authorization. A good fit for existing OpenRouter users who trust the app with that power. Provide a way to disconnect and verify the old key stops working.</p>
+  <a class="source" href="https://openrouter.ai/docs/guides/overview/auth/oauth">OpenRouter ↗</a>
+  <h3>03　Byoky browser wallet</h3>
+  <p>In the extension flow the editor gets a session. The extension attaches the key and contacts the model provider. The writer trusts the installed extension and its updates. This keeps the provider key out of the page. Test what the session permits on the second click and what happens when the browser closes before relying on it for background work.</p>
+  <a class="source" href="https://byoky.com/docs">Byoky ↗</a>
+  <h3>04　LiteLLM virtual keys</h3>
+  <p>A publisher runs the proxy, configures provider credentials and issues a virtual key for the editor. It can restrict models and track spend. The publisher sees the request path and pays through the configured account. Moving the proxy into the app company’s infrastructure gives that company operational access again. Ask who owns the deployment, logs and rotation schedule.</p>
+  <a class="source" href="https://docs.litellm.ai/docs/proxy/virtual_keys">LiteLLM ↗</a>
+  <h3>05　Keyala phone approval</h3>
+  <p>The editor holds a scoped grant. By default the writer checks the prompt and estimate on a phone. Keyala decrypts the key to forward the approved request. Its operator has access to the draft and key. Prompt and response are stored encrypted for 30 days. A count or spending allowance can let later calls run without another tap. Reject this design if another operator cannot handle the manuscript or if the task cannot wait.</p>
+  <a class="source" href="https://github.com/iamjoseph331/Keyala/blob/main/docs/PLAN.md">Keyala ↗</a>
+  <h2>What happens after a double click?</h2>
+  <p>Suppose 100 writers each summarize 12 passages. If every passage triggers a draft and a rewrite, that is 2,400 calls. Retrying both calls for 5% of passages adds 120 attempts. Count billable calls in provider records. A timeout alone cannot tell you whether a request ran.</p>
+  <p>Before launch, try a double click, a lost response and a revoked grant against a mock provider. Record the task ID, attempt count and upstream calls without logging the draft or credentials. Check that revocation blocks new work and explain that it cannot recall text already sent.</p>
+  <p class="eyebrow">Worked example / Keyala</p>
   <h2>Connect a writing app</h2>
   <ol>
     <li>Register the app and keep its secret on your backend. Use it to call <code>POST /v1/connect</code> with <code>{"vendor":"openai"}</code>. Show the returned QR code or link.</li>
@@ -30,7 +62,7 @@ Idempotency-Key: summary-demo-01
 X-Keyala-Wait: 0
 
 {
-  "model": "gpt-4o-mini",
+  "model": "&lt;YOUR_ENABLED_MODEL&gt;",
   "max_tokens": 80,
   "messages": [
     {
@@ -50,9 +82,41 @@ X-Keyala-Wait: 0
   </div>
 </article>
 <article data-language="zh-Hant" hidden>
-  <p class="eyebrow">開發者指南 / 自備金鑰（BYOK）</p>
-  <h1>應用不收使用者的 API 金鑰，怎麼導入 BYOK？</h1>
-  <p class="intro">把填寫 API 金鑰的欄位換成「連接 Keyala」按鈕。使用者把金鑰存入 Keyala，直接向供應商付費。你的後端會取得可撤銷的授權權杖，僅適用於該使用者、應用與供應商的組合。</p>
+  <p class="eyebrow">架構研究 / 2026 年 12 月</p>
+  <h1>AI App 如何導入 BYOK？誰保管金鑰，誰能動用額度？</h1>
+  <p class="intro">作者希望寫作工具加一顆「摘要」按鈕。開發者負擔得起網站主機，卻可能因為幾位重度使用者就花光整月預算。已經付 API 費用的作者則會問：「我只是想試一次摘要，為什麼要把能動用帳戶額度的金鑰貼進陌生網站？」</p>
+  <p>BYOK（Bring Your Own Key，使用者自備金鑰）讓用量記在使用者的供應商帳戶。接著還得決定兩件事。哪些軟體能讀取可重複使用的密鑰？使用者關掉分頁後，誰還能再送一筆付費請求？</p>
+  <p class="scope">本文由 Keyala 撰寫，依下方官方文件比對請求路徑。未進行產品安全稽核或速度實測。除團隊情境外，均假設使用個人帳戶。</p>
+  <h2>先看 App 要完成什麼工作</h2>
+  <dl class="choices">
+  <dt>只試用一次</dt>
+  <dd>由開發者負擔一次摘要，限制輸入、輸出與每個帳戶的請求次數。新使用者免辦供應商帳戶，但濫用成本仍由開發者承擔。</dd>
+  <dt>邊寫邊改</dt>
+  <dd>頻繁的自動補全可先評估本機錢包。送出整份草稿請 AI 審閱時，使用者可能願意多花幾秒在另一個畫面確認。</dd>
+  <dt>夜間批次</dt>
+  <dd>選擇可在預算內自動執行的憑證。若由企業付費，先評估企業自管的閘道。半夜等使用者拿手機核准，會讓佇列停住。</dd>
+  </dl>
+  <h2>同一份草稿，五種傳送方式</h2>
+  <p>以下五種做法中，編輯器都能讀到選取的文字與回傳的摘要。藏好金鑰也無法隱藏草稿。檢查實際送出的內容，尤其是選取範圍之外的段落、文件標題和額外指令。</p>
+  <h3>01　直接貼上金鑰</h3>
+  <p>密碼欄只遮住螢幕上的字，頁面腳本仍能讀取。若送到後端，執行中的服務能讀取，請求日誌也可能留下副本。資料庫加密能保護備份，轉送時服務仍需明文。OpenAI 明確提醒避免分享金鑰或部署在前端。收取客戶金鑰前先查供應商規定。</p>
+  <a class="source" href="https://help.openai.com/en/articles/5112595-best-practices-for-api-key-safety">OpenAI ↗</a>
+  <h3>02　OpenRouter OAuth + PKCE</h3>
+  <p>作者在 OpenRouter 登入，App 用授權碼換到綁定作者額度的新 API 金鑰。PKCE 保護換取金鑰的過程。取得金鑰後，App 可在授權範圍內繼續送出其他草稿。適合已使用 OpenRouter 且願意授予這項權限的作者。產品需提供解除連線的方式，並確認舊金鑰失效。</p>
+  <a class="source" href="https://openrouter.ai/docs/guides/overview/auth/oauth">OpenRouter ↗</a>
+  <h3>03　Byoky 瀏覽器錢包</h3>
+  <p>在擴充套件模式下，編輯器取得工作階段，由套件附上金鑰並聯絡模型供應商。網頁拿不到供應商金鑰，作者得信任安裝的套件與後續更新。要用於背景工作前，先測試第二次點擊能沿用哪些權限，以及關閉瀏覽器後能否完成任務。</p>
+  <a class="source" href="https://byoky.com/docs">Byoky ↗</a>
+  <h3>04　LiteLLM 虛擬金鑰</h3>
+  <p>出版社自管代理，設定供應商憑證，再發一把虛擬金鑰給編輯器。可限制模型並追蹤支出，請求經過出版社的代理，費用記在設定的帳戶。若改由 App 開發商代管，同一家公司又能接觸服務。要先問清楚部署、日誌和金鑰輪替由誰負責。</p>
+  <a class="source" href="https://docs.litellm.ai/docs/proxy/virtual_keys">LiteLLM ↗</a>
+  <h3>05　Keyala 手機核准</h3>
+  <p>編輯器取得範圍受限的權杖。預設由作者在手機確認提示詞和預估費用，再由 Keyala 解密金鑰並轉送。營運方能接觸草稿與金鑰，提示詞和回覆加密保存 30 天。設定次數或預算授權後，後續請求可能自動執行。若稿件不得經第三方處理，或工作無法等待核准，就不適合這個做法。</p>
+  <a class="source" href="https://github.com/iamjoseph331/Keyala/blob/main/docs/PLAN.md">Keyala ↗</a>
+  <h2>連按兩次摘要會怎樣？</h2>
+  <p>假設 100 位作者各摘要 12 段，每段都先產生初稿再潤飾，共 2,400 次呼叫。若有 5% 的段落兩步都重試，就多出 120 次嘗試。實際計費次數得查供應商紀錄，逾時本身無法證明請求有沒有執行。</p>
+  <p>上線前用模擬供應商測試連點、回覆遺失和授權撤銷。記錄任務編號、嘗試次數和上游呼叫數，避免記下原稿與憑證。確認撤銷能阻止新任務，並說明已送出的文字無法收回。</p>
+  <p class="eyebrow">串接實例 / Keyala</p>
   <h2>以寫作工具為例</h2>
   <ol>
     <li>註冊應用，把應用密鑰留在後端。用它呼叫 <code>POST /v1/connect</code>，送出 <code>{"vendor":"openai"}</code>，再顯示回傳的 QR Code 或連結。</li>
@@ -68,7 +132,7 @@ Idempotency-Key: summary-demo-01
 X-Keyala-Wait: 0
 
 {
-  "model": "gpt-4o-mini",
+  "model": "&lt;YOUR_ENABLED_MODEL&gt;",
   "max_tokens": 80,
   "messages": [
     {
@@ -88,14 +152,46 @@ X-Keyala-Wait: 0
   </div>
 </article>
 <article data-language="ja" hidden>
-  <p class="eyebrow">開発者ガイド / BYOK</p>
-  <h1>ユーザーの API キーを預からずに BYOK を導入するには？</h1>
-  <p class="intro">API キーの入力欄を「Keyala に接続」ボタンに置き換えます。ユーザーは自分のキーを Keyala に登録し、利用料をプロバイダーに直接支払います。アプリのバックエンドには、そのユーザー、アプリ、プロバイダーの組み合わせに限って使える、取り消し可能なトークンが発行されます。</p>
+  <p class="eyebrow">設計ノート / 2026 年 12 月</p>
+  <h1>AI アプリの BYOK 設計。キーは誰が預かり、誰が使えるのか</h1>
+  <p class="intro">執筆アプリに「要約」ボタンが欲しいという声が届いた。サーバー代なら払える。でも、数人が大量の原稿を処理するだけで、推論費用が月の予算を超えかねない。一方、すでに API を契約している書き手にも言い分がある。「一度試すだけなのに、初めて開いたサイトに、課金までできるキーを渡すの？」</p>
+  <p>BYOK（Bring Your Own Key）では、ユーザー自身の API 契約で利用料を支払う。設計で決めることはまだ二つある。繰り返し使えるキーをどのソフトウェアが読めるのか。タブを閉じた後も、誰が有料のリクエストを送れるのか。</p>
+  <p class="scope">執筆は Keyala。各社の公開資料をもとに送信経路を比較した。セキュリティ監査や速度測定は行っていない。チーム利用を除き、個人契約を想定している。</p>
+  <h2>何を自動化したいかで候補を絞る</h2>
+  <dl class="choices">
+  <dt>一度だけ試す</dt>
+  <dd>初回の要約は開発者負担にする。入力と出力の長さ、アカウントごとの回数を制限すれば、ユーザーは API 契約なしで試せる。不正利用の費用も開発者が負う。</dd>
+  <dt>執筆中の補完</dt>
+  <dd>入力のたびに補完するなら、端末上のウォレットが候補になる。原稿全体を講評に出す場面なら、別の画面で送信前に確認する時間にも意味がある。</dd>
+  <dt>夜間の一括処理</dt>
+  <dd>予算を決めて無人で使える認証情報を選ぶ。会社が支払うなら、まず社内運用のゲートウェイを検討する。深夜にスマホの承認を待つ設計では処理が止まる。</dd>
+  </dl>
+  <h2>同じ原稿を五つの方式で送る</h2>
+  <p>どの方式でもエディターは選択範囲と要約結果を読める。キーを隠しても原稿は隠れない。送信内容に前後の段落や文書名、画面に出ていない指示まで含まれていないか確認したい。</p>
+  <h3>01　キーを直接入力</h3>
+  <p>伏せ字にしてもページのスクリプトはキーを読める。サーバーへ送れば処理中のメモリに載り、ログにも残り得る。保存時に暗号化しても、送信時には復号が必要だ。OpenAI はキーの共有やクライアント側への配置を避けるよう案内している。導入前に各社の利用条件を確認したい。</p>
+  <a class="source" href="https://help.openai.com/en/articles/5112595-best-practices-for-api-key-safety">OpenAI ↗</a>
+  <h3>02　OpenRouter OAuth + PKCE</h3>
+  <p>書き手が OpenRouter にログインすると、アプリは認可コードをユーザーの残高に紐づく新しい API キーと交換する。PKCE が守るのは交換の過程だ。取得後は権限の範囲で次の原稿も送れる。すでに OpenRouter を使い、その権限をアプリに任せられる人に向く。連携解除後に古いキーが使えないことも確かめたい。</p>
+  <a class="source" href="https://openrouter.ai/docs/guides/overview/auth/oauth">OpenRouter ↗</a>
+  <h3>03　Byoky のブラウザー拡張</h3>
+  <p>拡張機能を使う構成では、エディターが受け取るのはセッション。拡張機能がキーを付けてプロバイダーに送る。ページにキーを渡さずに済む分、拡張機能とその更新を信頼する必要がある。二回目の操作に残る権限と、ブラウザーを閉じたときの挙動を確認したい。</p>
+  <a class="source" href="https://byoky.com/docs">Byoky ↗</a>
+  <h3>04　LiteLLM の仮想キー</h3>
+  <p>出版社がプロキシを運用し、プロバイダーの認証情報を設定してエディターに仮想キーを発行する。モデルを制限でき、支出も追える。原稿は社内のプロキシを通り、設定した契約先に課金される。アプリ会社に運用を任せるなら、その会社がアクセスできる範囲を改めて確認する。</p>
+  <a class="source" href="https://docs.litellm.ai/docs/proxy/virtual_keys">LiteLLM ↗</a>
+  <h3>05　Keyala のスマホ承認</h3>
+  <p>エディターが持つのは権限を絞ったトークン。初期設定では書き手がスマホでプロンプトと概算料金を確認し、承認後に Keyala がキーを復号して転送する。運営者は原稿とキーにアクセスできる。プロンプトと回答は暗号化して 30 日間保存する。回数や予算を指定すると、以後は範囲内で自動実行される場合がある。第三者に原稿を預けられない場合や応答を待てない用途には向かない。</p>
+  <a class="source" href="https://github.com/iamjoseph331/Keyala/blob/main/docs/PLAN.md">Keyala ↗</a>
+  <h2>要約ボタンを二度押したら？</h2>
+  <p>100 人が 12 段落ずつ要約し、各段落で下書きと推敲を一回ずつ実行すると、合計 2,400 回。5% の段落で両方をやり直すと、さらに 120 回の送信を試みる。タイムアウトだけでは実行の有無は分からない。課金件数はプロバイダーの記録と照合する。</p>
+  <p>公開前にモックで二度押し、応答の消失、権限の取り消しを試す。原稿や認証情報をログに残さず、処理 ID、試行回数、上流への送信回数を照合する。取り消し後の新規送信が止まることを確かめ、送信済みの文章は回収できないと伝える。</p>
+  <p class="eyebrow">実装例 / Keyala</p>
   <h2>執筆アプリでの接続手順</h2>
   <ol>
-    <li>アプリを登録し、アプリシークレットをバックエンドで管理します。シークレットで認証し、<code>POST /v1/connect</code> に <code>{"vendor":"openai"}</code> を送信します。返された QR コードかリンクを表示します。</li>
-    <li>書き手がスマホでキーを選び、接続を承認します。バックエンドはアプリシークレットで <code>GET /v1/connect/{code}</code> をポーリングし、一度だけ返される <code>grant_token</code> をユーザーごとに安全に保管します。</li>
-    <li>書き手が「要約」を押したら、トークンを使って選択範囲の文章を Keyala に送ります。新しい処理ごとに別の冪等性キーを使います。初回は書き手がスマホでプロンプトと概算費用を確認し、承認するまで待ちます。</li>
+    <li>アプリを登録し、アプリシークレットをバックエンドで管理する。シークレットで認証し、<code>POST /v1/connect</code> に <code>{"vendor":"openai"}</code> を送信する。返された QR コードかリンクを表示する。</li>
+    <li>書き手がスマホでキーを選び、接続を承認する。バックエンドはアプリシークレットで <code>GET /v1/connect/{code}</code> をポーリングし、一度だけ返される <code>grant_token</code> をユーザーごとに安全に保管する。</li>
+    <li>書き手が「要約」を押したら、トークンを使って選択範囲の文章を Keyala に送る。新しい処理ごとに別の冪等性キーを使う。初回は書き手がスマホでプロンプトと概算費用を確認し、承認するまで待つ。</li>
   </ol>
   <figure class="card">
     <figcaption>app.keyala.io へのリクエスト例</figcaption>
@@ -106,19 +202,19 @@ Idempotency-Key: summary-demo-01
 X-Keyala-Wait: 0
 
 {
-  "model": "gpt-4o-mini",
+  "model": "&lt;YOUR_ENABLED_MODEL&gt;",
   "max_tokens": 80,
   "messages": [
     {
       "role": "user",
-      "content": "次のお知らせを一文で要約してください。発表会は金曜日に延期します。会場に変更はありません。"
+      "content": "次のお知らせを一文で要約すること。発表会は金曜日に延期。会場に変更はない。"
     }
   ]
 }</code></pre>
-    <p><code>202</code> が返ったら「承認待ち」と表示し、同じトークンで <code>GET /v1/requests/{request_id}</code> をポーリングします。完了したら要約を表示し、拒否されたら処理を終了します。</p>
+    <p><code>202</code> が返ったら「承認待ち」と表示し、同じトークンで <code>GET /v1/requests/{request_id}</code> をポーリングする。完了したら要約を表示し、拒否されたら処理を終了する。</p>
   </figure>
   <h2>キーや原稿は誰が読める？</h2>
-  <p>Keyala のサーバーは承認済みのリクエストを転送する際にキーを復号するため、運営者への信頼が前提です。書き手が Keyala とプロバイダーに共有してよい文章だけを送ります。トークンはログに残さず、初回の承認にかかる時間も見込んでください。</p>
+  <p>Keyala のサーバーは承認済みのリクエストを転送する際にキーを復号するため、運営者への信頼が前提となる。書き手が Keyala とプロバイダーに送ってよい文章だけを送る。トークンはログに残さず、初回の承認にかかる時間も見込んでおく。</p>
   <div class="next">
     <a class="btn primary" href="/docs/">導入手順を読む →</a>
     <a href="/byok/alternatives/">BYOK の構成を比較する</a>
