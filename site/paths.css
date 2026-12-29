@@ -66,8 +66,7 @@
 .needs { background:white; border:1px solid var(--line); border-radius:20px; padding:18px 20px; font-size:15px; margin-bottom:22px; }
 .needs p, .notice, .pair .card:not(.rules) p { display:flex; gap:10px; margin:8px 0 0; }
 .needs svg, .notice svg { flex:none; color:var(--green); margin-top:2px; }
-.path .release { margin-block:18px 6px; }
-.path .join a { padding-inline:clamp(12px,1.6vw,24px); }
+.path .join > * { padding-inline:clamp(12px,1.6vw,24px); }
 .annotated { position:relative; padding-block:48px 0; margin-left:28px; }
 .annotated::before { content:""; position:absolute; background:var(--green-soft); width:90%; max-width:440px; border-radius:50%; aspect-ratio:1; inset:10% 0 auto; margin:auto; }
 .annotated .device { margin:auto; }
@@ -88,7 +87,6 @@
 .mock-buttons span { flex:1; text-align:center; font:700 15px/46px var(--font); border-radius:50px; background:var(--green); color:white; }
 .mock-buttons span:first-child { color:var(--red); border:1px solid #e5b6a7; background:white; }
 .backdrop { display:grid; place-items:center; background:#e8eee3; position:relative; padding:32px; border-radius:26px; }
-.backdrop .image-label { top:14px; right:14px; }
 .wait, .mini { color:var(--muted); font-size:14px; }
 .wait p { margin:16px 0; }
 .wait p:first-of-type { color:var(--green); font-weight:650; }
@@ -129,8 +127,7 @@
 .copy { background:none; color:inherit; border:1px solid #c8d5c4; padding:8px 12px; min-height:44px; font:600 13px var(--font); border-radius:11px; cursor:pointer; }
 .snippet .copy { border-color:#638673; color:white; }
 .snippet :focus-visible { outline-color:#acf0c3; outline-offset:-3px; }
-.teach { display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:10px; font-size:15px; padding:9px 12px 9px 18px; border-radius:16px; background:white; border:1px solid var(--line); margin-top:22px; }
-.teach code { width:100%; white-space:pre-wrap; }
+
 .feedback:not(:empty) { position:fixed; bottom:28px; left:50%; transform:translateX(-50%); padding:10px 20px; background:var(--ink); color:white; border-radius:16px; z-index:5; }
 
 /* Build */
@@ -145,7 +142,7 @@
 .layout .station { grid-template-columns:48% 50%; }
 .layout .decision { grid-template-columns:48% 52%; }
 .layout .snippet { font-size:13px; }
-.layout .teach { justify-content:start; border-style:dashed; }
+
 .diagram { display:grid; grid-template-columns:23% 14% 26% 14% 23%; align-items:stretch; margin-top:28px; font-size:14px; line-height:1.4; }
 .node { border:1px solid var(--line); border-radius:18px; overflow:hidden; }
 .node b, .node div { display:block; padding:13px; }
@@ -240,8 +237,7 @@
   .lead { font-size:18px; }
   .cta { display:grid; }
   .path .join, .path .cta { grid-template-columns:100%; }
-  .path .join a { padding-inline:8px; }
-  .path .release { text-align:left; margin-top:22px; }
+  .path .join > * { padding-inline:8px; }
   .needs { padding:16px; }
   .layout, .instruction, .pair, .questions, .others > div { grid-template-columns:100%; }
   .station { padding:26px 0; gap:16px; }
@@ -254,7 +250,6 @@
   .decision .visual { padding:22px 20px; }
   .guide-page .decision .demo { display:flex; padding-top:34px; }
   .path .device { padding:19px 16px; }
-  .path .image-label { font-size:11px; }
   .four { gap:14px; }
   .example { padding:15px; }
   .example h3 { font-size:19px; }
@@ -273,12 +268,11 @@
   .client { background:var(--sun); }
   .proxy { background:var(--green-soft); }
   .provider { background:#e9ecf6; }
-  .layout .teach { flex-wrap:nowrap; justify-content:space-between; gap:4px; font-size:14px; padding:8px 10px; }
-  .layout .teach:has(code:not([hidden])) { flex-wrap:wrap; }
+
   .layout .walk { margin-top:28px; }
   .session { padding-top:32px; margin:0 auto; }
   .session .device { margin-top:-22px; }
-  .agents-page .teach .copy { width:100%; }
+
   .sequence { gap:9px; }
   .sequence li { padding:12px; }
   .rules p { flex-wrap:wrap; }
@@ -292,3 +286,9 @@
   .sequence li { padding:8px; }
   .sequence code { font-size:11px; }
 }
+
+.teach { margin-top:22px; padding:0 16px; background:white; border:1px dashed var(--line); border-radius:16px; font-size:15px; }
+.teach summary { cursor:pointer; padding:14px 0; color:var(--green); }
+.teach summary span { font-size:13px; margin-inline-start:6px; text-decoration:underline; }
+.teach code { display:block; white-space:pre-wrap; overflow-wrap:anywhere; padding:14px; background:var(--code); border-radius:12px; }
+.teach .copy { margin-block:12px; }
