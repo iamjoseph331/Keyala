@@ -8,7 +8,7 @@ const icons = {
 };
 const icon = name => `<svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><path d="${icons[name]}"/></svg>`;
 
-export function guide({t,part,labels:l,link,step,fine,faq}) {
+export function guide({lang,t,part,labels:l,link,step,fine,faq}) {
   const app = 'Flashcards';
   const prompt = 'Make 10 beginner Japanese flashcards about food.';
   const phone = (interactive) => `<div class="device">
@@ -55,7 +55,7 @@ export function guide({t,part,labels:l,link,step,fine,faq}) {
   <section class="walk"><h2>${t('Your first approval|第一次核准|初めての承認')}</h2>
   ${step(1,'s1','Install Keyala|安裝 Keyala|Keyala をインストール',
     'Download Keyala from the App Store on your iPhone. Android is coming in January 2027.|在 iPhone 上從 App Store 下載 Keyala。Android 版將於 2027 年 1 月推出。|iPhone で App Store から Keyala をダウンロード。Android 版は 2027 年 1 月公開予定。',
-    mock(part('join')))}
+    `<a class="desktop" href="/news/2026-12-30-keyala-ios/${lang}/"><img class="launch-art" loading="lazy" src="/media/news/ios-launch.${lang}.webp" alt="${t('Keyala for iPhone release announcement|Keyala iPhone 版上架公告|iPhone 版 Keyala の公開のお知らせ')}" width="1440" height="617"></a>`)}
   ${step(2,'s2','Add your key|新增金鑰|キーを追加',
     'Keys › Add a provider. Paste a key, add it from your computer, or connect OpenRouter.|在「金鑰」選擇「新增供應商」。貼上金鑰、從電腦新增，或連接 OpenRouter。|「キー」から「プロバイダーを追加」を選びます。キーを貼り付けるか、パソコンから追加するか、OpenRouter に接続します。',
     mock('<div class="mini"><strong>‹　　 Add a provider</strong><p><b>Paste provider key</b>On this phone</p><p><b>Add from computer</b>Scan a QR, paste on the computer</p><p><b>Connect OpenRouter</b>Sign in, no key to copy</p>Checked without a billable call.</div>'))}
