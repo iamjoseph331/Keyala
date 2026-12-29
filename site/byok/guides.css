@@ -1,3 +1,4 @@
+.byok-review { --paper:#fff; background:#fff; }
 .wrap { max-width: 820px; }
 main { padding-block: clamp(32px, 7vw, 76px); overflow-wrap: anywhere; }
 .eyebrow { color: var(--green); font-weight: 700; letter-spacing: .04em; }
@@ -35,7 +36,7 @@ figure p:last-child { margin-bottom: 0; }
 }
 
 #guide:has(.comparison) { max-width:1060px; }
-#guide article > :not(.comparison,.note) { max-width:760px; margin-inline:auto; }
+#guide article > :not(.comparison,.note,.review) { max-width:760px; margin-inline:auto; }
 .comparison { width:100%; border-spacing:0; margin-top:40px; line-height:1.45; font-size:1rem; }
 .comparison caption { text-align:left; font-weight:750; font-size:1.6rem; margin-bottom:16px; }
 .comparison th, .comparison td { padding:18px 14px; text-align:left; vertical-align:top; background:white; border-bottom:1px solid var(--line); }
@@ -45,7 +46,17 @@ figure p:last-child { margin-bottom: 0; }
 .comparison tbody th { width:20%; }
 .comparison .jump { display:block; margin-top:6px; color:var(--muted); font-size:.86rem; font-weight:500; }
 .note { margin:12px 0 42px; color:var(--muted); font-size:.88rem; }
-.review { padding:28px clamp(18px,4vw,38px); margin-block:24px; background:white; border-radius:var(--radius); scroll-margin-top:20px; }
+.review {
+  display:grid; grid-template-columns:minmax(0,1.1fr) minmax(0,1fr);
+  align-items:start; gap:clamp(24px,4vw,52px); padding-block:40px;
+  border-top:1px solid var(--line); scroll-margin-top:64px;
+}
+.product-shot { position:sticky; top:90px; display:block; }
+.product-shot img { display:block; border:1px solid var(--line); border-radius:14px; box-shadow:var(--shadow); }
+@media (max-width:800px) {
+  .review { grid-template-columns:1fr; gap:16px; padding-block:28px; }
+  .product-shot { position:static; }
+}
 .review .pick { margin:0; font-weight:700; font-size:.94rem; color:var(--green); }
 #guide .review h3 { border:0; margin:8px 0 16px; padding:0; font:700 clamp(1.6rem,4vw,2.2rem)/1.2 var(--serif); }
 .verdict { font-size:1.13rem; font-weight:550; }

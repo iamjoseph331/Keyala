@@ -283,7 +283,17 @@ test('static integration guides link to local comparisons, setup and each other'
     if (app) {
       const table = one(article,n=>n.tagName==='table');
       assert.equal(all(table,n=>attr(n,'scope')==='row').length,5);
-      for (const link of all(table,n=>attr(n,'class')==='jump')) {
+      const jumps = all(table,n=>attr(n,'class')==='jump');
+      assert.equal(attr(jumps[1],'href'),'#keyala');
+      const reviews = all(article,n=>attr(n,'class')==='review');
+      assert.equal(reviews.length,5);
+      for (const [i,link] of jumps.entries()) {
+        const id = attr(reviews[i],'id');
+        assert.equal(attr(link,'href'),'#'+id);
+        const image = one(reviews[i],n=>n.tagName==='img');
+        assert.equal(attr(image,'src'),'/byok/screens/'+id+'.webp');
+        assert(attr(image,'alt'));
+        assert(fs.existsSync(path.join(out,attr(image,'src'))));
         const review = one(article,n=>attr(n,'id')===attr(link,'href').slice(1));
         one(review,n=>attr(n,'class')==='source' && attr(n,'href').startsWith('https://'));
       }
