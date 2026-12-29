@@ -48,7 +48,7 @@ export function guide({t,part,labels:l,link,step,fine,faq}) {
       <p>${icon('phone')}${t('An iPhone or Android phone|一支 iPhone 或 Android 手機|iPhone または Android スマートフォン')}</p>
       <p>${icon('key')}${t('An API key from OpenAI, Anthropic, Gemini, xAI or OpenRouter. ChatGPT and Claude subscriptions don’t include API credit.|OpenAI、Anthropic、Gemini、xAI 或 OpenRouter 的 API 金鑰。ChatGPT 和 Claude 訂閱不含 API 額度。|OpenAI、Anthropic、Gemini、xAI、OpenRouter のいずれかの API キー。ChatGPT や Claude のサブスクリプションに API 利用料は含まれません。')}</p>
       <p>${icon('settings')}${l.limit}</p>
-    </div>${part('join')}${part('release')}
+    </div>${part('join')}
     <a class="jump" href="#s3">${t('Already installed? Connect an app ↓|已安裝？連接 App ↓|インストール済みならアプリを接続 ↓')}</a></div>
     <div class="annotated desktop">${phone(false)}<ol>${notes}</ol></div>
   </section>

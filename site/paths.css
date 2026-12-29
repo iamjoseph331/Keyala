@@ -66,7 +66,6 @@
 .needs { background:white; border:1px solid var(--line); border-radius:20px; padding:18px 20px; font-size:15px; margin-bottom:22px; }
 .needs p, .notice, .pair .card:not(.rules) p { display:flex; gap:10px; margin:8px 0 0; }
 .needs svg, .notice svg { flex:none; color:var(--green); margin-top:2px; }
-.path .release { margin-block:18px 6px; }
 .path .join > * { padding-inline:clamp(12px,1.6vw,24px); }
 .annotated { position:relative; padding-block:48px 0; margin-left:28px; }
 .annotated::before { content:""; position:absolute; background:var(--green-soft); width:90%; max-width:440px; border-radius:50%; aspect-ratio:1; inset:10% 0 auto; margin:auto; }
@@ -239,7 +238,6 @@
   .cta { display:grid; }
   .path .join, .path .cta { grid-template-columns:100%; }
   .path .join > * { padding-inline:8px; }
-  .path .release { text-align:left; margin-top:22px; }
   .needs { padding:16px; }
   .layout, .instruction, .pair, .questions, .others > div { grid-template-columns:100%; }
   .station { padding:26px 0; gap:16px; }
