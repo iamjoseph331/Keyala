@@ -39,7 +39,7 @@ export function guide({t,part,labels:l,link,step,fine,faq}) {
     ['lock','Revoke an app|撤銷 App 授權|アプリの許可を取り消す','It loses access. Your key and history stay.|停止該 App 存取，保留金鑰和紀錄。|キーと履歴を残してアクセスを止めます。'],
     ['stop','Stop all|全部停止|すべて停止','Every app loses access. Unsent requests are denied.|停止所有 App 存取，拒絕尚未送出的請求。|全アプリのアクセスを止め、未送信の依頼を拒否します。']
   ];
-  const mock = body => `<div class="backdrop desktop" lang="en"><span class="image-label">Image</span>${body}</div>`;
+  const mock = body => `<div class="backdrop desktop" lang="en">${body}</div>`;
   return `<section class="intro">
     <div><b class="badge people">${l.people}</b>
     <h1>${t('Use AI apps with<wbr> my own key|用自己的金鑰<wbr>使用 AI App|自分のキーで<wbr>AI アプリを使う')}</h1>
@@ -48,14 +48,14 @@ export function guide({t,part,labels:l,link,step,fine,faq}) {
       <p>${icon('phone')}${t('An iPhone or Android phone|一支 iPhone 或 Android 手機|iPhone または Android スマートフォン')}</p>
       <p>${icon('key')}${t('An API key from OpenAI, Anthropic, Gemini, xAI or OpenRouter. ChatGPT and Claude subscriptions don’t include API credit.|OpenAI、Anthropic、Gemini、xAI 或 OpenRouter 的 API 金鑰。ChatGPT 和 Claude 訂閱不含 API 額度。|OpenAI、Anthropic、Gemini、xAI、OpenRouter のいずれかの API キー。ChatGPT や Claude のサブスクリプションに API 利用料は含まれません。')}</p>
       <p>${icon('settings')}${l.limit}</p>
-    </div>${part('join')}${part('release')}
+    </div>${part('join')}
     <a class="jump" href="#s3">${t('Already installed? Connect an app ↓|已安裝？連接 App ↓|インストール済みならアプリを接続 ↓')}</a></div>
-    <div class="annotated desktop"><span class="image-label">Image</span>${phone(false)}<ol>${notes}</ol></div>
+    <div class="annotated desktop">${phone(false)}<ol>${notes}</ol></div>
   </section>
   <section class="walk"><h2>${t('Your first approval|第一次核准|初めての承認')}</h2>
-  ${step(1,'s1','Join the test|加入測試|テストに参加',
-    'Joining and installing are two steps. iPhone: open the TestFlight invitation. Android: the form asks for an invite. Install from the invitation when it arrives.|申請與安裝分成兩步。iPhone 請開啟 TestFlight 邀請。Android 請先填表申請，收到邀請後再安裝。|申し込みとインストールは別です。iPhone では TestFlight の招待を開きます。Android ではフォームで参加を申し込み、招待が届いてからインストールします。',
-    mock('<div class="card wait"><small>Android test / Status</small><p>✓　Form sent</p><p>②　Waiting for your invitation</p><p>③　Install from the invitation</p>The form doesn’t install anything.</div>'))}
+  ${step(1,'s1','Install Keyala|安裝 Keyala|Keyala をインストール',
+    'Download Keyala from the App Store on your iPhone. Android is coming in January 2027.|在 iPhone 上從 App Store 下載 Keyala。Android 版將於 2027 年 1 月推出。|iPhone で App Store から Keyala をダウンロード。Android 版は 2027 年 1 月公開予定。',
+    mock(part('join')))}
   ${step(2,'s2','Add your key|新增金鑰|キーを追加',
     'Keys › Add a provider. Paste a key, add it from your computer, or connect OpenRouter.|在「金鑰」選擇「新增供應商」。貼上金鑰、從電腦新增，或連接 OpenRouter。|「キー」から「プロバイダーを追加」を選びます。キーを貼り付けるか、パソコンから追加するか、OpenRouter に接続します。',
     mock('<div class="mini"><strong>‹　　 Add a provider</strong><p><b>Paste provider key</b>On this phone</p><p><b>Add from computer</b>Scan a QR, paste on the computer</p><p><b>Connect OpenRouter</b>Sign in, no key to copy</p>Checked without a billable call.</div>'))}
@@ -65,7 +65,7 @@ export function guide({t,part,labels:l,link,step,fine,faq}) {
     `<p class="muted">${t('A first connection always asks each time.|首次連線一律逐次詢問。|初回の接続では毎回承認を求めます。')}</p>`)}
   ${step(4,'s4','Approve or deny|核准或拒絕|承認または拒否',
     'Each request shows the app, the model, the text and an estimate. Try it here.|每筆請求都會顯示 App、模型、文字與預估費用。在這裡試試看。|アプリ、モデル、送信する文章、概算費用を確認します。ここで試してみましょう。',
-    `<div class="demo" aria-label="${t('Example approval request|核准請求示例|承認リクエストの例')}"><span class="image-label">Image</span>${phone(true)}${part('slip').replaceAll('$0.0056','$0.0101').replaceAll('$0.0016','$0.0032')}</div>`,
+    `<div class="demo" aria-label="${t('Example approval request|核准請求示例|承認リクエストの例')}">${phone(true)}${part('slip').replaceAll('$0.0056','$0.0101').replaceAll('$0.0016','$0.0032')}</div>`,
     `<ol class="mobile">${notes}</ol><p class="muted">${t('A real approval may cost money. Your provider bills you.|核准真實請求可能產生費用，由供應商向你收費。|実際に承認するとプロバイダーから料金を請求される場合があります。')}</p>
     <a class="btn" href="/examples/flashcards/">${t('Try Flashcards|試用 Flashcards|Flashcards を試す')} →</a><br>
     ${link('/guide/full/#s4',t('No request arrived?|沒收到請求？|リクエストが届かない場合'))}`)}

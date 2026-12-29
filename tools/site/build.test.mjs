@@ -44,7 +44,7 @@ test('every locale has static content, matching metadata and reciprocal language
     assert.equal(all(doc,n=>n.tagName==='a' && attr(n,'data-language-link')!==undefined).length,3);
     if(page==='home') {
       assert.equal(text(one(doc, n=>n.tagName==='h1')), 'Your key, your call.');
-      assert.equal(title, 'Keyala — Your Key, Your Call');
+      assert.match(title, /^Keyala — .+BYOK/);
       one(doc, n=>attr(n,'id')==='main');
     }
     if(page==='docs') {
@@ -240,8 +240,11 @@ test('homepage renders three localized paths, an idle receipt and trust details 
     }
     assert.doesNotMatch(text(doc), /preview|experimental|staging|coming soon/i);
     one(doc, n => attr(n, 'href') === 'https://app.keyala.io/console');
-    const form = one(main, n => attr(n, 'target') === '_blank');
-    assert.equal(attr(form, 'href'), 'https://docs.google.com/forms/d/e/1FAIpQLSddMRVhjBQLox1MpTvwVm9EW3-hT8ZfHLHZLMSJdGFO6qSLZA/viewform?usp=sharing&ouid=111024711440171315161');
+    one(main, n => attr(n, 'href') === 'https://apps.apple.com/app/id6838141240');
+    assert(!all(main,n=>attr(n,'href')?.includes('docs.google.com/forms')).length);
+    const steps = one(main,n=>attr(n,'class')==='flow-steps');
+    assert.equal(all(steps,n=>n.tagName==='li').length,4);
+    assert.doesNotMatch(text(main), /你|あなた/);
     const live = one(main, n => attr(n, 'aria-live') === 'polite');
     for (const [state, cost] of Object.entries({idle:'$0.0056', allowed:'$0.0016', denied:'$0.00'})) {
       const receipt = one(live, n => attr(n, 'data-state') === state);
@@ -249,6 +252,22 @@ test('homepage renders three localized paths, an idle receipt and trust details 
       assert(text(receipt).includes(cost));
     }
     for (const tag of ['dt', 'dd']) assert.equal(all(main, n => n.tagName === tag).length, 7);
+  }
+});
+
+test('the three doors share one ticket transition on both sides of the navigation', () => {
+  const scripts = doc => all(doc, n => n.tagName === 'script' && attr(n, 'src') === '/ticket.js');
+  for (const lang of LANGS) {
+    const home = read(route('home', lang));
+    assert.equal(scripts(home).length, 1);
+    for (const n of all(home, n => n.tagName === 'article')) assert(['people', 'developers', 'agents'].includes(attr(n, 'class')));
+    for (const page of ['guide', 'developers', 'agents']) {
+      const doc = read(route(page, lang));
+      const [script] = scripts(doc);
+      // It must run before the page content paints, so it is first in the body and not deferred.
+      assert.equal(script, one(doc, n => n.tagName === 'body').childNodes[0]);
+      assert.equal(attr(script, 'defer'), undefined);
+    }
   }
 });
 
@@ -261,6 +280,27 @@ test('static integration guides link to local comparisons, setup and each other'
     one(article, n => n.tagName === 'h1');
     for (const target of ['byok/alternatives', app ? 'docs' : 'agents', app ? 'agents/api-keys' : 'byok'])
       one(article, n => n.tagName === 'a' && attr(n, 'href')?.split('#')[0] === route(target, lang));
+    if (app) {
+      const table = one(article,n=>n.tagName==='table');
+      assert.equal(all(table,n=>attr(n,'scope')==='row').length,5);
+      const jumps = all(table,n=>attr(n,'class')==='jump');
+      assert.equal(attr(jumps[1],'href'),'#keyala');
+      const reviews = all(article,n=>attr(n,'class')==='review');
+      assert.equal(reviews.length,5);
+      for (const [i,link] of jumps.entries()) {
+        const id = attr(reviews[i],'id');
+        assert.equal(attr(link,'href'),'#'+id);
+        const image = one(reviews[i],n=>n.tagName==='img');
+        assert.equal(attr(image,'src'),'/byok/screens/'+id+'.webp');
+        assert(attr(image,'alt'));
+        assert(fs.existsSync(path.join(out,attr(image,'src'))));
+        const review = one(article,n=>attr(n,'id')===attr(link,'href').slice(1));
+        one(review,n=>attr(n,'class')==='source' && attr(n,'href').startsWith('https://'));
+      }
+      for (const host of ['openrouter.ai','byoky.com','www.litellm.ai','vercel.com'])
+        one(table,n=>attr(n,'href')?.startsWith('https://'+host+'/'));
+      for (const product of ['Byoky','LiteLLM','OpenRouter','Vercel AI Gateway','Keyala']) assert(text(article).includes(product));
+    }
     assert.match(text(article), app ? /grant_token[\s\S]*202/ : /Staging preview[\s\S]*keyala_get/);
   }
 });
@@ -290,6 +330,12 @@ test('localized journeys retain deep links, separate Build from Docs and render 
         assert.equal(text(doc).split('Make 10 beginner Japanese flashcards about food.').length,3);
         assert(text(doc).includes('$0.0032'));
         one(doc,n=>attr(n,'id')==='allow');
+      }
+      if (page === 'developers' || page === 'agents') {
+        const panel = one(doc,n=>attr(n,'class')==='teach');
+        assert.equal(panel.tagName,'details');
+        one(panel,n=>n.tagName==='summary');
+        assert.match(text(one(panel,n=>n.tagName==='code')), /https:\/\/keyala.io/);
       }
       if (page === 'developers') {
         const decision = one(doc,n=>attr(n,'id')==='handle-the-result');
