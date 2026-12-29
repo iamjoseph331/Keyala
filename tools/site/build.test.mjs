@@ -265,8 +265,15 @@ test('static integration guides link to local comparisons, setup and each other'
     for (const target of ['byok/alternatives', app ? 'docs' : 'agents', app ? 'agents/api-keys' : 'byok'])
       one(article, n => n.tagName === 'a' && attr(n, 'href')?.split('#')[0] === route(target, lang));
     if (app) {
-      assert.equal(all(article,n=>attr(n,'class')==='source').length,5);
-      for (const product of ['Byoky','LiteLLM','OpenRouter','Keyala']) assert(text(article).includes(product));
+      const table = one(article,n=>n.tagName==='table');
+      assert.equal(all(table,n=>attr(n,'scope')==='row').length,5);
+      for (const link of all(table,n=>attr(n,'class')==='jump')) {
+        const review = one(article,n=>attr(n,'id')===attr(link,'href').slice(1));
+        one(review,n=>attr(n,'class')==='source' && attr(n,'href').startsWith('https://'));
+      }
+      for (const host of ['openrouter.ai','byoky.com','www.litellm.ai','vercel.com'])
+        one(table,n=>attr(n,'href')?.startsWith('https://'+host+'/'));
+      for (const product of ['Byoky','LiteLLM','OpenRouter','Vercel AI Gateway','Keyala']) assert(text(article).includes(product));
     }
     assert.match(text(article), app ? /grant_token[\s\S]*202/ : /Staging preview[\s\S]*keyala_get/);
   }

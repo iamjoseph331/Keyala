@@ -73,8 +73,8 @@
       "Request deletion of your Keyala account and associated data, in the app or by email."
     ],
     "byok": [
-      "BYOK for AI apps: who holds the key and who can spend? | Keyala",
-      "Compare API key storage, OpenRouter OAuth, Byoky, LiteLLM and Keyala for an AI writing app. Trace billing, prompt access, revocation and retries."
+      "Five BYOK tools for AI apps, and when to choose each | Keyala",
+      "Compare OpenRouter, Byoky, LiteLLM, Vercel AI Gateway and Keyala for autocomplete, batch jobs and human review. See who pays and what each app can access."
     ],
     "agents/api-keys": [
       "How agents can call APIs without provider keys | Keyala",
@@ -163,8 +163,8 @@
       "在 App 內或透過 Email，要求刪除 Keyala 帳號與相關資料。"
     ],
     "byok": [
-      "AI App 如何導入 BYOK？誰保管金鑰，誰能動用額度？ | Keyala",
-      "以寫作 App 比較直接保管金鑰、OpenRouter OAuth、Byoky、LiteLLM 和 Keyala，逐一追蹤付費、提示詞、撤銷與重試。"
+      "AI App 的 5 款 BYOK 工具評比，哪一款適合自己的產品？ | Keyala",
+      "比較 OpenRouter、Byoky、LiteLLM、Vercel AI Gateway 與 Keyala，從自動補全、夜間批次到人工審閱，釐清誰付費、App 能取得哪些權限。"
     ],
     "agents/api-keys": [
       "如何讓 Agent 呼叫 API，無須交出供應商金鑰 | Keyala",
@@ -253,8 +253,8 @@
       "アプリまたはメールで、Keyalaアカウントと関連データの削除を依頼できます。"
     ],
     "byok": [
-      "AI アプリの BYOK 設計。キーは誰が預かり、誰が使えるのか | Keyala",
-      "執筆アプリを例に、キーの直接管理、OpenRouter OAuth、Byoky、LiteLLM、Keyala を比較。課金、原稿の送信先、権限の取り消し、再試行まで検討する。"
+      "AI アプリ向け BYOK ツール 5 選。用途別に比べてみた | Keyala",
+      "OpenRouter、Byoky、LiteLLM、Vercel AI Gateway、Keyala の違いを入力補完、夜間処理、送信前の確認で比較。請求先とアプリの権限も整理する。"
     ],
     "agents/api-keys": [
       "プロバイダーのキーを渡さずにエージェントから API を呼び出す方法 | Keyala",
