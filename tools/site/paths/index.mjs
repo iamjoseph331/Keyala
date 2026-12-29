@@ -51,9 +51,10 @@ export function renderPath(home, page, lang, labels) {
   const code = (body,file='terminal',cls='') => `<div class="snippet ${cls}">
     <div>${file}${button()}</div><pre tabindex="0"><code>${body}</code></pre>
   </div>`;
-  const teach = (name,prompt,action) => `<div class="teach"><strong>&lt; &gt;　${t(name)}</strong>
-    ${button(action)}<code hidden>${t(prompt)}</code>
-    <noscript><p>${t(prompt)}</p></noscript></div>`;
+  const teach = (name,prompt,action) => `<details class="teach">
+    <summary><strong>${t(name)}</strong> <span>${t('Read prompt|查看全文|全文を読む')}</span></summary>
+    <code>${t(prompt)}</code>${button(action)}
+  </details>`;
   const ctx = { lang,t,labels,part,faq,fine,step,code,link,teach };
   return `<!doctype html><html lang="${lang}"><head>
     <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">

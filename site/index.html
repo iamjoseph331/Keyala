@@ -33,11 +33,11 @@ window.KEYALA_STRINGS = {
     "news": "News",
     "login": "Log in",
     "hero.subhead": "Use AI apps without sharing your API key.",
-    "hero.body": "Review the prompt and estimated cost on your phone. You decide what runs.",
-    "hero.price": "Pay your provider directly. Keyala is free and open source.",
-    "ios": "Join the iOS beta",
-    "android": "Request the Android test",
-    "release": "Public on the App Store and Google Play in early 2027.",
+    "hero.body": "Apps ask. You approve. Your key stays yours.",
+    "hero.price": "When an AI app wants to use your OpenAI or Anthropic key, Keyala shows you the request and its cost on your phone before anything runs.",
+    "ios": "Get it on the App Store",
+    "android": "Coming January 2027",
+    "release": "Your provider bills you directly for AI usage.",
     "receipt": "Receipt",
     "status": "Status",
     "call": "your call",
@@ -47,14 +47,14 @@ window.KEYALA_STRINGS = {
     "fee": "Keyala fee",
     "approved": "Approved",
     "by": "Approved by",
-    "you": "you",
+    "you": "You",
     "cost": "Final cost",
     "paid": "You paid",
     "denied": "Denied",
     "sent": "Sent to provider",
     "no": "no",
     "replay": "Replay",
-    "doors": "What do you want to do?",
+    "doors": "Where do you stand?",
     "people": "People",
     "developers": "Developers",
     "people.title": "Use AI apps with my own key",
@@ -64,9 +64,9 @@ window.KEYALA_STRINGS = {
     "developers.line": "Users bring their own key. You never hold it or pay their token bill.",
     "developers.link": "Build with Keyala",
     "agents.title": "Give my coding agent a second opinion",
-    "agents.line": "Claude Code or Codex asks Gemini, GPT or Grok. You approve each call.",
+    "agents.line": "Claude Code or Codex asks another model. You approve each call.",
     "agents.link": "Set up your agent",
-    "server": "# one line on your server",
+    "server": "# SDK base URL",
     "phone": "Approved on phone",
     "trust": "Trust",
     "tr.h": "Trust, in plain words",
@@ -88,7 +88,28 @@ window.KEYALA_STRINGS = {
     "privacy": "Privacy",
     "support": "Support",
     "examples": "Examples",
-    "beta.url": "https://docs.google.com/forms/d/e/1FAIpQLSddMRVhjBQLox1MpTvwVm9EW3-hT8ZfHLHZLMSJdGFO6qSLZA/viewform"
+    "flow.title": "The app never sees your key.",
+    "flow.developer": "Developer",
+    "flow.user": "You",
+    "flow.app": "AI app",
+    "flow.phone": "Your phone",
+    "flow.provider": "AI provider",
+    "flow.vendors": "OpenAI, Anthropic, OpenRouter",
+    "flow.prompt": "Prompt",
+    "flow.allow": "Allow",
+    "flow.withkey": "Prompt + <span>your key</span>",
+    "flow.answer": "Answer",
+    "flow.stored": "Your key, encrypted",
+    "flow.received": "Key received",
+    "flow.never": "never",
+    "flow.review": "You see",
+    "flow.reviewed": "prompt, cost",
+    "flow.s1": "The AI app sends a prompt to Keyala.",
+    "flow.s2": "You check the prompt and cost on your phone, then allow it.",
+    "flow.s3": "Keyala sends the prompt with your key to the AI provider.",
+    "flow.s4": "The answer goes back to the app through Keyala. The app never receives the key.",
+    "hero.tag": "Free, open-source BYOK tool",
+    "intent": "I want to..."
   },
   "zh-Hant": {
     "use": "使用 App",
@@ -97,63 +118,84 @@ window.KEYALA_STRINGS = {
     "docs": "文件",
     "news": "最新消息",
     "login": "登入",
-    "hero.subhead": "用 AI App，無須交出 API 金鑰。",
-    "hero.body": "在手機上確認提示詞與預估費用，由你決定是否執行。",
-    "hero.price": "直接付費給供應商。Keyala 免費且開放原始碼。",
-    "ios": "加入 iOS 測試",
-    "android": "申請 Android 測試",
-    "release": "預計 2027 年初於 App Store 與 Google Play 正式上架。",
+    "hero.subhead": "不必交出 API 金鑰，也能使用 AI App。",
+    "hero.body": "App 發出請求，使用者決定是否核准。金鑰始終由使用者掌握。",
+    "hero.price": "AI App 要使用 OpenAI 或 Anthropic 金鑰時，Keyala 會先在手機上顯示請求內容和預估費用，經使用者核准後才執行。",
+    "ios": "在 App Store 下載",
+    "android": "2027 年 1 月推出",
+    "release": "AI 使用費由供應商直接向使用者收取。",
     "receipt": "收據",
     "status": "狀態",
-    "call": "由你決定",
+    "call": "等待核准",
     "estimate": "預估費用",
     "shared": "分享金鑰",
     "never": "從未分享",
     "fee": "Keyala 費用",
     "approved": "已核准",
     "by": "核准人",
-    "you": "你",
+    "you": "使用者",
     "cost": "實際費用",
-    "paid": "你支付了",
+    "paid": "實付金額",
     "denied": "已拒絕",
     "sent": "已送至供應商？",
     "no": "否",
     "replay": "再試一次",
-    "doors": "你想做什麼？",
+    "doors": "從哪個角色開始？",
     "people": "使用者",
     "developers": "開發者",
-    "people.title": "用自己的金鑰使用 AI App",
-    "people.line": "在手機逐筆核准請求，由供應商直接向你收費。",
+    "people.title": "用自己的金鑰跑 AI App",
+    "people.line": "使用者在手機上逐筆核准，直接向供應商付費。",
     "people.link": "開始使用",
     "developers.title": "在我的 App 加入 BYOK",
-    "developers.line": "使用者自備金鑰，你無須保管金鑰或負擔他們的 Token 費用。",
+    "developers.line": "使用者自備金鑰，開發者無須保管金鑰或負擔 Token 費用。",
     "developers.link": "用 Keyala 開發",
-    "agents.title": "讓我的程式 Agent 取得第二意見",
-    "agents.line": "Claude Code 或 Codex 向 Gemini、GPT 或 Grok 提問，每次呼叫都由你核准。",
+    "agents.title": "讓程式 Agent 多問一個模型",
+    "agents.line": "Claude Code 或 Codex 向其他模型提問，使用者逐筆核准。",
     "agents.link": "設定 Agent",
-    "server": "# 伺服器端的一行設定",
+    "server": "# SDK 端點",
     "phone": "已在手機核准",
     "trust": "信任",
-    "tr.h": "用白話說明信任",
+    "tr.h": "哪些資料要交給 Keyala？",
     "see": "能看到金鑰的 App",
     "none": "沒有",
     "get": "App 取得什麼",
-    "token": "權限有限的權杖，不含你的金鑰",
+    "token": "權限有限的權杖，不含使用者的金鑰",
     "keep": "提示詞與回覆的保存方式",
     "days": "加密保存 30 天",
     "new": "新連線",
     "ask": "逐次詢問",
-    "decrypt": "我們的伺服器能解密你的金鑰嗎？",
-    "yes": "能，用來轉送你核准的請求",
+    "decrypt": "Keyala 伺服器能解密使用者的金鑰嗎？",
+    "yes": "能，用來轉送使用者核准的請求",
     "advice": "我們的建議",
     "limit": "另用一把低額度金鑰",
     "personal": "Keyala 是公開開發的個人專案。",
-    "data": "我們如何儲存你的資料",
+    "data": "使用者資料的儲存方式",
     "source": "在 GitHub 查看原始碼",
     "privacy": "隱私權",
     "support": "支援",
     "examples": "範例",
-    "beta.url": "https://docs.google.com/forms/d/e/1FAIpQLScZ6H3MQPmWKsn67xAm0i98mfkRwOAguFTYtPIQwpgvSNqANw/viewform"
+    "flow.title": "<span>App 從頭到尾</span><span>看不到使用者的金鑰。</span>",
+    "flow.developer": "開發者",
+    "flow.user": "使用者",
+    "flow.app": "AI App",
+    "flow.phone": "手機",
+    "flow.provider": "AI 供應商",
+    "flow.vendors": "OpenAI、Anthropic、OpenRouter",
+    "flow.prompt": "提示詞",
+    "flow.allow": "核准",
+    "flow.withkey": "提示詞 + <span>使用者的金鑰</span>",
+    "flow.answer": "回覆",
+    "flow.stored": "使用者的金鑰，加密保存",
+    "flow.received": "收到金鑰",
+    "flow.never": "從未",
+    "flow.review": "核准前確認",
+    "flow.reviewed": "提示詞、費用",
+    "flow.s1": "AI App 把提示詞送到 Keyala。",
+    "flow.s2": "使用者在手機確認提示詞與費用後核准。",
+    "flow.s3": "Keyala 把提示詞和使用者的金鑰一起送到 AI 供應商。",
+    "flow.s4": "回覆經由 Keyala 送回 App，App 不會收到金鑰。",
+    "hero.tag": "免費、開放原始碼的 BYOK 工具",
+    "intent": "我想要⋯"
   },
   "ja": {
     "use": "アプリを使う",
@@ -162,12 +204,12 @@ window.KEYALA_STRINGS = {
     "docs": "ドキュメント",
     "news": "ニュース",
     "login": "ログイン",
-    "hero.subhead": "API キーを渡さずに AI アプリを使えます。",
-    "hero.body": "スマホでプロンプトと概算費用を確認。実行するかはあなたが決めます。",
-    "hero.price": "支払いはプロバイダーへ直接。Keyala は無料でオープンソースです。",
-    "ios": "iOS ベータに参加",
-    "android": "Android テストを申し込む",
-    "release": "2027年初頭に App Store と Google Play で公開予定。",
+    "hero.subhead": "アプリに API キーを渡さずに AI を使う。",
+    "hero.body": "アプリからの依頼を、ユーザーが承認。キーはアプリに渡さない。",
+    "hero.price": "AI アプリが OpenAI や Anthropic のキーを使うときは、実行前にスマホの Keyala でリクエストの内容と概算料金を確認できる。",
+    "ios": "App Store からダウンロード",
+    "android": "2027 年 1 月公開予定",
+    "release": "AI の利用料はプロバイダーに直接支払う。",
     "receipt": "利用明細",
     "status": "状態",
     "call": "承認待ち",
@@ -177,29 +219,29 @@ window.KEYALA_STRINGS = {
     "fee": "Keyala 手数料",
     "approved": "承認済み",
     "by": "承認者",
-    "you": "あなた",
+    "you": "ユーザー",
     "cost": "確定額",
     "paid": "支払額",
     "denied": "拒否済み",
     "sent": "送信先への転送",
     "no": "なし",
     "replay": "もう一度",
-    "doors": "何をしたいですか？",
-    "people": "利用者",
+    "doors": "どの立場で使う？",
+    "people": "ユーザー",
     "developers": "開発者",
     "people.title": "自分のキーで AI アプリを使う",
-    "people.line": "スマホでリクエストごとに承認。利用料はプロバイダーから請求されます。",
+    "people.line": "スマホで一件ずつ承認し、利用料はプロバイダーに直接支払う。",
     "people.link": "使い方を見る",
     "developers.title": "自分のアプリに BYOK を追加",
-    "developers.line": "ユーザーが自分のキーを使うので、開発者がキーを預かったり利用料を負担したりする必要はありません。",
+    "developers.line": "ユーザーが自分のキーを使う。開発者はキーの管理も利用料の負担も不要。",
     "developers.link": "Keyala で開発",
-    "agents.title": "コーディングエージェントに別のモデルの意見を聞かせる",
-    "agents.line": "Claude Code や Codex が Gemini、GPT、Grok に相談。呼び出しごとにあなたが承認します。",
+    "agents.title": "コーディング中に別の AI の意見も聞く",
+    "agents.line": "Claude Code や Codex が別のモデルに相談し、ユーザーがその都度承認する。",
     "agents.link": "エージェントを設定",
-    "server": "# サーバー側の設定は1行",
+    "server": "# SDK の接続先",
     "phone": "スマホで承認済み",
     "trust": "信頼",
-    "tr.h": "信頼について、率直に",
+    "tr.h": "Keyala に何を預ける？",
     "see": "キーが見えるアプリ",
     "none": "なし",
     "get": "アプリが受け取るもの",
@@ -209,16 +251,37 @@ window.KEYALA_STRINGS = {
     "new": "新しい接続",
     "ask": "毎回確認",
     "decrypt": "サーバーはキーを復号できる？",
-    "yes": "はい、承認したリクエストを転送するためです",
+    "yes": "できる。承認済みのリクエストを転送するときに復号する",
     "advice": "おすすめ",
     "limit": "上限額の低い専用キーを使う",
-    "personal": "Keyala は開発過程を公開している個人プロジェクトです。",
+    "personal": "Keyala は開発過程を公開している個人プロジェクト。",
     "data": "データの保存方法",
     "source": "GitHub でソースを公開",
     "privacy": "プライバシー",
     "support": "サポート",
     "examples": "使用例",
-    "beta.url": "https://docs.google.com/forms/d/e/1FAIpQLScOsjVCVL7aF0uxFCZnQ1nd2Da1DHQhVUQ3o6Ze7bTOvLDuew/viewform"
+    "flow.title": "<span>キーはアプリに</span><span>渡さない。</span>",
+    "flow.developer": "開発者",
+    "flow.user": "ユーザー",
+    "flow.app": "AI アプリ",
+    "flow.phone": "スマホ",
+    "flow.provider": "AI プロバイダー",
+    "flow.vendors": "OpenAI、Anthropic、OpenRouter",
+    "flow.prompt": "プロンプト",
+    "flow.allow": "許可",
+    "flow.withkey": "プロンプト + <span>ユーザーのキー</span>",
+    "flow.answer": "回答",
+    "flow.stored": "ユーザーのキー（暗号化）",
+    "flow.received": "キーの受け取り",
+    "flow.never": "なし",
+    "flow.review": "確認する内容",
+    "flow.reviewed": "プロンプト、費用",
+    "flow.s1": "AI アプリが Keyala にプロンプトを送る。",
+    "flow.s2": "ユーザーがスマホでプロンプトと費用を確認し、許可する。",
+    "flow.s3": "Keyala がプロンプトにユーザーのキーを付けて AI プロバイダーへ送る。",
+    "flow.s4": "回答は Keyala 経由でアプリに戻る。アプリがキーを受け取ることはない。",
+    "hero.tag": "無料で使えるオープンソースの BYOK ツール",
+    "intent": "やりたいことから選ぶ"
   }
 };
 </script>
@@ -248,24 +311,24 @@ window.KEYALA_STRINGS = {
     <div>
       <h1 lang="en">Your key, <span>your call.</span></h1>
       <p class="sub"><span data-i18n="hero.subhead">Use AI apps without sharing your API key.</span></p>
-      <p class="body"><span data-i18n="hero.body">Review the prompt and estimated cost on your phone. You decide what runs.</span></p>
-      <p class="price"><span data-i18n="hero.price">Pay your provider directly. Keyala is free and open source.</span></p>
+      <p class="byok-tag"><a href="/byok/" data-i18n="hero.tag">Free, open-source BYOK tool</a></p>
+      <p class="body"><span data-i18n="hero.body">Apps ask. You approve. Your key stays yours.</span></p>
+      <p class="price"><span data-i18n="hero.price">When an AI app wants to use your OpenAI or Anthropic key, Keyala shows you the request and its cost on your phone before anything runs.</span></p>
       <div class="join">
-        <a href="https://docs.google.com/forms/d/e/1FAIpQLSddMRVhjBQLox1MpTvwVm9EW3-hT8ZfHLHZLMSJdGFO6qSLZA/viewform" data-i18n-href="beta.url">
+        <a href="https://apps.apple.com/app/id6838141240">
           <svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><rect x="5" y="2" width="14" height="20" rx="3"/><path d="M10 19h4"/></svg>
-          <span><small>iPhone</small><span data-i18n="ios">Join the iOS beta</span></span>
+          <span><small>iPhone</small><span data-i18n="ios">Get it on the App Store</span></span>
         </a>
-        <a href="https://docs.google.com/forms/d/e/1FAIpQLSddMRVhjBQLox1MpTvwVm9EW3-hT8ZfHLHZLMSJdGFO6qSLZA/viewform?usp=sharing&amp;ouid=111024711440171315161" target="_blank" rel="noopener">
+        <span class="upcoming">
           <svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><rect x="5" y="2" width="14" height="20" rx="2"/><circle cx="12" cy="19" r=".5"/></svg>
-          <span><small>Android</small><span data-i18n="android">Request the Android test</span></span>
-        </a>
+          <span><small>Android</small><span data-i18n="android">Coming January 2027</span></span>
+        </span>
       </div>
-      <p class="release"><span data-i18n="release">Public on the App Store and Google Play in early 2027.</span></p>
+      <p class="release"><span data-i18n="release">Your provider bills you directly for AI usage.</span></p>
     </div>
     <section class="demo" aria-label="Example approval request">
-      <span class="image-label">Image</span>
       <div class="device">
-        <svg class="face" aria-hidden="true" viewBox="80 200 864 630"><circle cx="250" cy="370" r="170" fill="#D8D2C6"/>
+        <svg class="face" aria-hidden="true" viewBox="80 200 864 630"><g id="koala-face"><circle cx="250" cy="370" r="170" fill="#D8D2C6"/>
 <circle cx="774" cy="370" r="170" fill="#D8D2C6"/>
 <circle cx="262" cy="382" r="100" fill="#FAF7F2"/>
 <circle cx="762" cy="382" r="100" fill="#FAF7F2"/>
@@ -276,7 +339,7 @@ window.KEYALA_STRINGS = {
 <circle cx="640" cy="491" r="8" fill="#FAF7F2"/>
 <circle cx="340" cy="610" r="34" fill="#E9B8A6" opacity=".7"/>
 <circle cx="684" cy="610" r="34" fill="#E9B8A6" opacity=".7"/>
-<path d="M512 470a72 72 0 0 1 40 132l22 118h-124l22-118a72 72 0 0 1 40-132Z" fill="#1F1B16"/>
+<path d="M512 470a72 72 0 0 1 40 132l22 118h-124l22-118a72 72 0 0 1 40-132Z" fill="#1F1B16"/></g>
 </svg>
         <div lang="en">
           <div class="bar"><span>Inbox</span>Review request</div>
@@ -307,7 +370,7 @@ window.KEYALA_STRINGS = {
         </div>
         <div data-state="allowed" hidden>
           <strong><span data-i18n="receipt">Receipt</span></strong>
-          <div><span data-i18n="by">Approved by</span> <span data-i18n="you">you</span></div>
+          <div><span data-i18n="by">Approved by</span> <span data-i18n="you">You</span></div>
           <div><span data-i18n="cost">Final cost</span> <span>$0.0016</span></div>
           <div><span data-i18n="shared">Key shared</span> <span data-i18n="never">never</span></div>
           <div><span data-i18n="fee">Keyala fee</span> <span>$0.00</span></div>
@@ -322,8 +385,49 @@ window.KEYALA_STRINGS = {
       </div>
     </section>
   </section>
+  <section class="flow">
+    <h2 data-i18n-html="flow.title">The app never sees your key.</h2>
+    <ol class="flow-steps">
+      <li><span data-i18n="flow.s1">The AI app sends a prompt to Keyala.</span></li>
+      <li><span data-i18n="flow.s2">You check the prompt and cost on your phone, then allow it.</span></li>
+      <li><span data-i18n="flow.s3">Keyala sends the prompt with your key to the AI provider.</span></li>
+      <li><span data-i18n="flow.s4">The answer goes back to the app through Keyala. The app never receives the key.</span></li>
+    </ol>
+    <div class="flow-map" aria-hidden="true">
+      <div class="flow-side flow-app">
+        <div class="flow-window"><svg class="icon" viewBox="0 0 24 24"><path d="M5 4h14a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2h-8l-5 4v-4H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2Z"/><path d="M7.5 8.5h9M7.5 12.5H13"/></svg></div>
+        <b class="flow-role"><span data-i18n="flow.developer">Developer</span></b>
+        <strong><span data-i18n="flow.app">AI app</span></strong>
+        <div class="flow-fact"><span><span data-i18n="flow.received">Key received</span></span> <b><span data-i18n="flow.never">never</span></b></div>
+      </div>
+      <div class="flow-links flow-app-links">
+        <div class="flow-link out"><span class="flow-label"><i>1</i><span data-i18n="flow.prompt">Prompt</span></span><span class="flow-arrow"></span></div>
+        <div class="flow-link back"><span class="flow-label"><i>4</i><span data-i18n="flow.answer">Answer</span></span><span class="flow-arrow"></span></div>
+      </div>
+      <div class="flow-keyala">
+        <svg class="flow-koala" viewBox="80 200 864 630"><use href="#koala-face"/></svg>
+        <strong>Keyala</strong>
+        <span class="flow-stored"><svg class="flow-key" aria-hidden="true" viewBox="0 0 48 24"><path fill-rule="evenodd" d="M12 1a11 11 0 1 0 10.4 14.5H30v5h5v-5h4v4h5v-4h3v-7H22.400A11 11 0 0 0 12 1Zm0 7a4 4 0 1 1 0 8 4 4 0 0 1 0-8Z"/></svg><span data-i18n="flow.stored">Your key, encrypted</span></span>
+      </div>
+      <div class="flow-links flow-user-links">
+        <div class="flow-link allow"><span class="flow-label"><i>2</i><span data-i18n="flow.allow">Allow</span></span><span class="flow-arrow"></span></div>
+      </div>
+      <div class="flow-side flow-user">
+        <div class="flow-phone"><span></span><span></span><div><svg class="icon" viewBox="0 0 12 12"><path d="M3 3l6 6M9 3l-6 6"/></svg><svg class="icon" viewBox="0 0 12 12"><path d="M2.5 6.5l2.5 2.5 4.5-5.5"/></svg></div></div>
+        <b class="flow-role"><span data-i18n="flow.user">You</span></b>
+        <strong><span data-i18n="flow.phone">Your phone</span></strong>
+        <div class="flow-fact"><span><span data-i18n="flow.review">You see</span></span> <b><span data-i18n="flow.reviewed">prompt, cost</span></b></div>
+      </div>
+      <div class="flow-links flow-provider-links">
+        <div class="flow-link send"><span class="flow-label"><i>3</i><span data-i18n-html="flow.withkey">Prompt + <span>your key</span></span><svg class="flow-key" aria-hidden="true" viewBox="0 0 48 24"><path fill-rule="evenodd" d="M12 1a11 11 0 1 0 10.4 14.5H30v5h5v-5h4v4h5v-4h3v-7H22.400A11 11 0 0 0 12 1Zm0 7a4 4 0 1 1 0 8 4 4 0 0 1 0-8Z"/></svg></span><span class="flow-arrow"></span></div>
+        <div class="flow-link return"><span class="flow-arrow"></span><span class="flow-label"><i>4</i><span data-i18n="flow.answer">Answer</span></span></div>
+      </div>
+      <div class="flow-provider"><strong><span data-i18n="flow.provider">AI provider</span></strong> <span data-i18n="flow.vendors">OpenAI, Anthropic, OpenRouter</span></div>
+    </div>
+  </section>
   <section>
-    <h2><span data-i18n="doors">What do you want to do?</span></h2>
+    <h2><span data-i18n="doors">Where do you stand?</span></h2>
+    <p class="intent" data-i18n="intent">I want to...</p>
     <div class="tickets">
       <article class="people">
         <div class="pitch">
@@ -346,7 +450,7 @@ window.KEYALA_STRINGS = {
         </div>
         <div class="tear"></div>
         <div class="stub">
-          <pre><span data-i18n="server"># one line on your server</span>&#10;base_url=&#10;  "https://app.keyala.io/v1/openai"</pre>
+          <pre><span data-i18n="server"># SDK base URL</span>&#10;base_url=&#10;  "https://app.keyala.io/v1/openai"</pre>
           <a href="/developers/"><span data-i18n="developers.link">Build with Keyala</span> <span aria-hidden="true">→</span></a>
         </div>
       </article>
@@ -355,7 +459,7 @@ window.KEYALA_STRINGS = {
         <div class="pitch">
           <div class="number">No. 03 <b><span data-i18n="agents">Coding agents</span></b></div>
           <h3><span data-i18n="agents.title">Give my coding agent a second opinion</span></h3>
-          <p><span data-i18n="agents.line">Claude Code or Codex asks Gemini, GPT or Grok. You approve each call.</span></p>
+          <p><span data-i18n="agents.line">Claude Code or Codex asks another model. You approve each call.</span></p>
         </div>
         <div class="tear"></div>
         <div class="stub">

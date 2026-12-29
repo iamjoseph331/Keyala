@@ -8,7 +8,6 @@ const setup = 'Set up Keyala for me using https://keyala.io/agents/keyala-for-ag
 function terminal(t,part) {
   const prompt = 'We retry a payment after a timeout. What could go wrong?';
   return `<div class="demo session" aria-label="${t('Example agent request|Agent 請求示例|エージェントの依頼例')}">
-    <span class="image-label">Image</span>
     <div class="transcript" lang="en">
       <div>● ● ●　claude — ~/payments</div>
       <p><em>you ›</em> Ask Gemini to review this retry plan.</p>
@@ -91,7 +90,7 @@ keyala_get      ${t('same request_id until done|沿用 request_id|同じ request
     [l.estimate,t('Not an invoice|非實際帳單|請求額とは異なります'),'desktop'],
     [l.decrypt,l.yes,'red'],[t('Input|輸入|入力'),t('Text only. No streaming or tools|純文字，不支援串流或工具|テキストのみ。ストリーミングとツールは非対応'),'desktop']
   ],link('/developers/',l['developers.link']))}
-  ${faq('/agents/api-keys/','Direct HTTP guide|直接使用 HTTP|HTTP での呼び出し',[
+  ${faq('/agents/api-keys/','Direct HTTPS guide|直接使用 HTTPS|HTTPS での呼び出し',[
     ['Does my whole workspace get shared?|整個工作區都會被分享嗎？|作業フォルダー全体が送信されますか？','Keyala forwards the submitted request. Check for file contents or secrets in the prompt before approving.|Keyala 轉送的是提交的請求。核准前請檢查提示詞是否含有檔案內容或機密。|Keyala が転送するのは送信された依頼です。承認前にファイルの内容や秘密情報が含まれていないか確認してください。'],
     ['Do I approve every call?|每筆請求都要核准嗎？|毎回承認しますか？','Yes by default. A count or budget can allow later calls automatically within limits. Trust mode is unavailable.|預設逐筆核准。設定次數或預算後，範圍內可自動核准。Agent 不支援信任模式。|初期設定では毎回承認します。回数や金額の範囲で自動承認もできます。信頼モードは使えません。'],
     ['Which providers?|支援哪些供應商？|対応するプロバイダーは？','OpenAI, OpenRouter and Gemini. xAI awaits validation. Check keyala_status for allowed models.|OpenAI、OpenRouter 與 Gemini。xAI 尚待驗證。用 keyala_status 確認可用模型。|OpenAI、OpenRouter、Gemini です。xAI は検証待ちです。利用可能なモデルは keyala_status で確認します。'],
@@ -119,16 +118,16 @@ export function keys({t,labels:l,link,code,fine}) {
     <div><b class="badge agents">${l.agents}</b>
     <h1>${t('How can an agent call an API without my key?|如何讓 Agent<wbr> 呼叫 API，<wbr>又不交出金鑰？|キーを渡さずに<wbr> API を呼ぶには？')}</h1>
     <p class="lead">${t('Keep the provider key in Keyala. A local client stores a limited grant so the model can request a call without seeing either credential.|將供應商金鑰存入 Keyala，由本機用戶端保管有限授權。模型可提出請求，無須取得任一憑證。|プロバイダーのキーは Keyala に、権限を限定したトークンはローカルクライアントに保存します。モデルにはどちらも渡さずに依頼できます。')}</p>
-    <div class="cta"><a class="btn primary" href="/agents/#setup">${l['agents.link']} →</a><a class="btn" href="${brief}">${t('HTTP reference|HTTP 文件|HTTP 仕様')}</a></div>
-    <p class="availability">Staging preview / ${t('Example only. Use an enabled server.|以下為示例，限已啟用的測試環境。|検証環境用の例です。')}</p></div>
+    <div class="cta"><a class="btn primary" href="/agents/#setup">${l['agents.link']} →</a><a class="btn" href="${brief}">${t('HTTPS reference|HTTPS 文件|HTTPS 仕様')}</a></div>
+    <p class="availability">Staging preview / ${t('Send the example requests over HTTPS to an enabled staging server.|以下範例透過 HTTPS 傳送至已啟用的測試伺服器。|以下の例では、機能を有効にした検証サーバーに HTTPS で送信する。')}</p></div>
     <div class="card rules">${[
       ['Provider key|供應商金鑰|プロバイダーのキー','Keyala server|Keyala 伺服器|Keyala サーバー'],
       ['Grant token|授權權杖|トークン','Local client|本機用戶端|ローカルクライアント'],
       ['First approval|首次核准|初回の承認','Your phone|你的手機|スマホ'],
       ['Default lifetime|預設期限|標準の有効期間','24 hours|24 小時|24 時間']].map(([k,v])=>`<p><span>${t(k)}</span><b>${t(v)}</b></p>`).join('')}</div>
   </section>
-  <section class="walk"><h2>${t('One review over HTTP|用 HTTP 完成一次複查|HTTP でレビューを依頼する')}</h2>
-    ${stages.map(([title,body,sample],i)=>`<div class="station"><div class="instruction"><small>No. 0${i+1}</small><div><h3>${t(title)}</h3>${t(body)}</div></div><div class="visual">${code(sample,'HTTP')}</div></div>`).join('')}
+  <section class="walk"><h2>${t('One review over HTTPS|用 HTTPS 完成一次複查|HTTPS でレビューを依頼する')}</h2>
+    ${stages.map(([title,body,sample],i)=>`<div class="station"><div class="instruction"><small>No. 0${i+1}</small><div><h3>${t(title)}</h3>${t(body)}</div></div><div class="visual">${code(sample,'HTTPS')}</div></div>`).join('')}
   </section>
   ${fine('Protect both credentials|保護兩種憑證|二つの認証情報を守る',[
     [l.decrypt,l.yes,'red'],[t('Prompts and logs|提示詞與日誌|プロンプトとログ'),t('No keys or grants|不含金鑰或權杖|キーやトークンを含めない'),'amber'],
