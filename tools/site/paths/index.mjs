@@ -52,7 +52,7 @@ export function renderPath(home, page, lang, labels) {
     <div>${file}${button()}</div><pre tabindex="0"><code>${body}</code></pre>
   </div>`;
   const teach = (name,prompt,action) => `<details class="teach">
-    <summary><strong>${t(name)}</strong> <span>${t('Read prompt|查看全文|全文を読む')}</span></summary>
+    <summary><strong>${t(name)}</strong></summary>
     <code>${t(prompt)}</code>${button(action)}
   </details>`;
   const ctx = { lang,t,labels,part,faq,fine,step,code,link,teach };
