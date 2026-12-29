@@ -334,7 +334,8 @@ test('localized journeys retain deep links, separate Build from Docs and render 
       if (page === 'developers' || page === 'agents') {
         const panel = one(doc,n=>attr(n,'class')==='teach');
         assert.equal(panel.tagName,'details');
-        one(panel,n=>n.tagName==='summary');
+        const summary = one(panel,n=>n.tagName==='summary');
+        assert.equal(text(summary).trim(),text(one(summary,n=>n.tagName==='strong')).trim());
         assert.match(text(one(panel,n=>n.tagName==='code')), /https:\/\/keyala.io/);
       }
       if (page === 'developers') {
@@ -349,5 +350,31 @@ test('localized journeys retain deep links, separate Build from Docs and render 
         assert(text(doc).includes('keyala-agent pair --vendor gemini'));
       }
     }
+  }
+});
+
+test('localized store artwork and iPhone launch news are available without JavaScript', () => {
+  const store = 'https://apps.apple.com/app/id6838141240';
+  const feed = fs.readFileSync(path.join(out,'news/feed.xml'),'utf8');
+  for (const lang of LANGS) {
+    const home = read(route('home',lang));
+    const join = one(home,n=>attr(n,'class')==='join');
+    const apple = one(join,n=>n.tagName==='a');
+    assert.equal(attr(apple,'href'),store);
+    const badge = one(apple,n=>n.tagName==='img');
+    assert.equal(attr(badge,'src'),`/media/stores/app-store.${lang}.svg`);
+    assert(attr(badge,'alt').includes('App Store'));
+    const upcoming = one(join,n=>attr(n,'class')==='upcoming');
+    assert.match(text(upcoming),/2027.*Google Play/);
+    const url = `/news/2026-12-30-keyala-ios/${lang}/`;
+    one(read(route('news',lang)),n=>attr(n,'href')===url);
+    const guide = read(route('guide',lang));
+    one(guide,n=>attr(n,'href')===store);
+    one(guide,n=>attr(n,'href')===url);
+    assert(feed.includes(SITE+url));
+    const post = one(read(url),n=>n.tagName==='article');
+    one(post,n=>attr(n,'href')===store);
+    one(post,n=>attr(n,'href')===route('guide',lang));
+    one(post,n=>attr(n,'src')===`/media/news/ios-launch.${lang}.webp`);
   }
 });
