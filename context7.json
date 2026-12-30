@@ -1,5 +1,7 @@
 {
   "$schema": "https://context7.com/schema/context7.json",
+  "url": "https://context7.com/iamjoseph331/keyala",
+  "public_key": "pk_7cukn4rueHHB83133t36K",
   "projectTitle": "Keyala",
   "description": "Open-source bring-your-own-key (BYOK) proxy for AI apps and coding agents. Users pair by phone and authorize model calls through scoped grants.",
   "branch": "main",
