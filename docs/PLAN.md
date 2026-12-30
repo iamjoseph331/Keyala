@@ -609,7 +609,7 @@ secret and submits calls through the ordinary proxy; the phone approves each one
 `docs/keyala-for-agents.md`.
 - **Switch.** `KEYALA_AGENTS=1` turns this on; unset = off. Off: `/v1/agent/*` is
   404 and any agent grant is refused
-  (403 `agents_disabled`). Staging sets it; production does not until supporting app versions are out. The switch
+  (403 `agents_disabled`). Staging and production set it (production since 2026-12-17). The switch
   also governs requests that already exist when it is turned off (restart with `KEYALA_AGENTS` unset): the phone cannot
   approve a pending agent request (403 `agents_disabled`, it stays pending), and an agent request that is `approved` but
   not yet `sending` (startup resume, sweeper, any send) is never sent: it is denied and its reservation refunded once,

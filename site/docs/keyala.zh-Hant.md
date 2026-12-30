@@ -150,7 +150,7 @@ else:
     reply = result.parse()
 ```
 
-Anthropic SDK 會附加 `/v1/messages`；Keyala 同時提供 `/v1/anthropic/messages` 與 `/v1/anthropic/v1/messages`，兩條路徑皆接受 `x-api-key` 或 bearer token 中的授權權杖。OpenRouter 授權使用 OpenAI 請求格式，路徑為 `/v1/openrouter/chat/completions`，OpenAI SDK 的 base URL 為 `https://app.keyala.io/v1/openrouter`，模型須用完整 slug，例如 `openai/gpt-4.1-mini`。
+Anthropic SDK 會附加 `/v1/messages`；Keyala 同時提供 `/v1/anthropic/messages` 與 `/v1/anthropic/v1/messages`，兩條路徑皆接受 `x-api-key` 或 bearer token 中的授權權杖。OpenRouter 授權使用 OpenAI 請求格式，路徑為 `/v1/openrouter/chat/completions`，OpenAI SDK 的 base URL 為 `https://app.keyala.io/v1/openrouter`，模型須用完整 slug，例如 `anthropic/claude-haiku-5.5`。
 
 直接使用 HTTP：
 
@@ -226,9 +226,9 @@ curl https://app.keyala.io/v1/requests/REQUEST_ID -H "Authorization: Bearer $KEY
 
 | 服務商 | 模型名稱 |
 |---|---|
-| OpenAI | `gpt-6.1-terra`, `gpt-4.1-mini` |
+| OpenAI | `gpt-6.1-terra` |
 | Anthropic | `claude-opus-5-5`, `claude-sonnet-5-5`, `claude-haiku-5-5` |
-| OpenRouter | `openai/gpt-4.1`, `openai/gpt-4.1-mini`, `anthropic/claude-opus-5.5`, `anthropic/claude-sonnet-5.5`, `anthropic/claude-haiku-5.5` |
+| OpenRouter | `openai/gpt-4.1`, `anthropic/claude-opus-5.5`, `anthropic/claude-sonnet-5.5`, `anthropic/claude-haiku-5.5` |
 
 **不支援的選項會被拒絕，不會被忽略。** 允許清單以外的 key 回傳 `400 unsupported_option` 並指明 key；圖片、音訊、檔案、工具回傳 `400 unsupported_content`；`stream: true` 回傳 `400 streaming_unsupported`；`n` 不等於 1 也會被拒絕。OpenRouter 的 `models`、`provider`、`plugins` 會影響價格，因此不支援。
 

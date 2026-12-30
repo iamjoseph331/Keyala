@@ -22,11 +22,11 @@ Homebrew 安裝第三方 tap 前要先信任它；`brew trust --cask` 只信任�
 ## 2. 配對（由你在自己的終端機執行）
 
 ```bash
-keyala-agent pair --vendor gemini --server https://staging.keyala.io
+keyala-agent pair --vendor gemini
 ```
 
 可用的服務：`gemini`、`openai`、`openrouter`、`xai`。加上 `--label "我 Mac 上的 Codex"` 可為連線命名。
-預覽版請使用測試版 App 和上方的 staging 伺服器。
+請先在 [Keyala iPhone App](https://apps.apple.com/app/id6838141240) 存入 Key。自架伺服器請加上 `--server` 與網址。
 
 1. 終端機會顯示 8 碼配對碼。打開手機上的 Keyala 輸入它（10 分鐘內有效）。
 2. 在手機上選擇 Key，允許這個連線。

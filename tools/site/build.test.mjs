@@ -210,9 +210,10 @@ test('search favicon assets and site name are available to crawlers', () => {
 });
 
 
-test('KFA offers a static agent brief and makes release limits visible in every locale', () => {
+test('KFA offers a static agent brief and names the public server and app in every locale', () => {
   const brief = fs.readFileSync(path.join(out, 'agents/keyala-for-agents.md'), 'utf8');
-  assert(brief.includes('not enabled on the public production service'));
+  assert(brief.includes('Use the production server `https://app.keyala.io`'));
+  assert.doesNotMatch(brief + fs.readFileSync(path.join(out, 'llms.txt'), 'utf8'), /by invitation|only if invited|staging/i);
   assert(brief.includes('Idempotency-Key'));
   assert(brief.includes('Do not automatically retry uncertain calls'));
   for (const lang of LANGS) {
@@ -304,7 +305,7 @@ test('static integration guides link to local comparisons, setup and each other'
         one(table,n=>attr(n,'href')?.startsWith('https://'+host+'/'));
       for (const product of ['Byoky','LiteLLM','OpenRouter','Vercel AI Gateway','Keyala']) assert(text(article).includes(product));
     }
-    assert.match(text(article), app ? /grant_token[\s\S]*202/ : /Staging preview[\s\S]*keyala_get/);
+    assert.match(text(article), app ? /grant_token[\s\S]*202/ : /app\.keyala\.io[\s\S]*keyala_get/);
   }
 });
 

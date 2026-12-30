@@ -1,10 +1,10 @@
 const requestPayload = {
-  model: "gpt-4.1-mini",
+  model: "gpt-6.1-terra",
   messages: [
     { role: "system", content: "You are a concise assistant." },
     { role: "user", content: "Summarize these meeting notes and list the next steps: ..." }
   ],
-  max_tokens: 300
+  max_completion_tokens: 300
 };
 
 const scopeNames = {

@@ -545,13 +545,12 @@ const MODELS = [
   { id: 'claude-sonnet-5-5', vendor: 'anthropic', label: 'Claude Sonnet 5.5', i: 2, o: 10 },
   { id: 'claude-opus-5-5', vendor: 'anthropic', label: 'Claude Opus 5.5', i: 4, o: 20 },
   { id: 'gpt-4o-mini', vendor: 'openai', label: 'GPT-4o mini', i: 0.15, o: 0.60 },
-  { id: 'gpt-4.1-mini', vendor: 'openai', label: 'GPT-4.1 mini', i: 0.40, o: 1.60 },
+  { id: 'gpt-6.1-terra', vendor: 'openai', label: 'GPT-6.1 Terra', i: 1, o: 5 },
   { id: 'gpt-4.1', vendor: 'openai', label: 'GPT-4.1', i: 2, o: 8 },
   { id: 'gpt-4o', vendor: 'openai', label: 'GPT-4o', i: 2.50, o: 10 },
   { id: 'anthropic/claude-haiku-5.5', vendor: 'openrouter', label: 'Claude Haiku 5.5', i: 0.10, o: 0.50 },
   { id: 'anthropic/claude-sonnet-5.5', vendor: 'openrouter', label: 'Claude Sonnet 5.5', i: 2, o: 10 },
   { id: 'openai/gpt-4o-mini', vendor: 'openrouter', label: 'GPT-4o mini', i: 0.15, o: 0.60 },
-  { id: 'openai/gpt-4.1-mini', vendor: 'openrouter', label: 'GPT-4.1 mini', i: 0.40, o: 1.60 },
 ];
 const MAX_TOKENS = 4096; // the server's per-model output cap; a full resume fits
 
@@ -593,10 +592,13 @@ function prompt({ resume, jd, language, tone, extra }) {
   return { system, user };
 }
 
+// Terra is a reasoning model: it takes max_completion_tokens, and effort none keeps the cap for the resume.
+const cap = (id) => id === 'gpt-6.1-terra' ? { max_completion_tokens: MAX_TOKENS, reasoning_effort: 'none' } : { max_tokens: MAX_TOKENS };
+
 function requestFor(model, input) {
   const { system, user } = prompt(input);
   return openaiShape(model.vendor)
-    ? [`/v1/${model.vendor}/chat/completions`, { model: model.id, max_tokens: MAX_TOKENS, messages: [{ role: 'system', content: system }, { role: 'user', content: user }] }]
+    ? [`/v1/${model.vendor}/chat/completions`, { model: model.id, ...cap(model.id), messages: [{ role: 'system', content: system }, { role: 'user', content: user }] }]
     : ['/v1/anthropic/messages', { model: model.id, max_tokens: MAX_TOKENS, system, messages: [{ role: 'user', content: user }] }];
 }
 

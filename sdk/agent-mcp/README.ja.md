@@ -24,11 +24,11 @@ Homebrew はサードパーティの tap を信頼してからでないとイン
 ## 2. ペアリング（ご自身のターミナルで実行）
 
 ```bash
-keyala-agent pair --vendor gemini --server https://staging.keyala.io
+keyala-agent pair --vendor gemini
 ```
 
 対応サービス：`gemini`、`openai`、`openrouter`、`xai`。`--label "Mac の Codex"` で接続に名前を付けられます。
-プレビュー版ではステージング版アプリと上記のステージングサーバーを使用してください。
+[Keyala の iPhone アプリ](https://apps.apple.com/app/id6838141240)にキーを登録しておいてください。自分で立てたサーバーを使う場合は `--server` で URL を指定します。
 
 1. ターミナルに 8 文字のコードが表示されます。スマートフォンで Keyala を開いて入力します（有効期限 10 分）。
 2. スマートフォンでキーを選び、接続を許可します。
