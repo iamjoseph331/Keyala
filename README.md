@@ -156,9 +156,8 @@ Keyala for Agents lets Claude Code or Codex ask another model for a second opini
 [`keyala-agent`](sdk/agent-mcp/), a local MCP server. Each agent connection lasts 24 hours.
 You approve each call by default. Check the models and limits on your grant before sending a request.
 
-**Tested setup.** Claude Code and Codex have both completed Gemini calls on staging.
-The steps below require the staging app and a Gemini key. Your provider may charge for approved calls.
-Production testing is underway with invited testers. General access is still pending.
+**What you need.** A Mac, the [Keyala iPhone app](https://apps.apple.com/app/id6838141240) and your own Gemini key saved in it.
+Your provider may charge for approved calls. The Android app is not released yet.
 
 **1. Install on macOS** (Apple silicon or Intel). The binary is signed and notarized.
 The trust command applies only to this cask.
@@ -174,7 +173,7 @@ brew install --cask keyala-agent
 **2. Pair in your own terminal.**
 
 ```sh
-keyala-agent pair --vendor gemini --server https://staging.keyala.io
+keyala-agent pair --vendor gemini
 ```
 
 Enter the code in Keyala within 10 minutes, choose your Gemini key and approve.

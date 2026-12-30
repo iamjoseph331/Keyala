@@ -25,7 +25,7 @@ Keyala is a non-commercial concept project: Keyala charges nothing, you pay your
 ## Keyala For Agents (KFA)
 
 - [Agent API access](https://keyala.io/agents/api-keys/): how a coding agent requests a second opinion without receiving the provider API key.
-- [Connect Claude Code or Codex](https://keyala.io/agents/): install the local macOS MCP server with Homebrew and pair with a phone. The setup guide uses staging. Production access is by invitation.
+- [Connect Claude Code or Codex](https://keyala.io/agents/): install the local macOS MCP server with Homebrew and pair with a phone. Works with the production server and the Keyala iPhone app.
 - [KFA agent brief](https://keyala.io/agents/keyala-for-agents.md): direct MCP registration, HTTP pairing, scoped grants and recovery. Check `keyala_status` before spending. For a pending call, use `keyala_get` with the existing request ID. Never resubmit an uncertain call.
 - ElevenLabs supports saving keys and connecting usage. Text-to-speech is unavailable.
 
