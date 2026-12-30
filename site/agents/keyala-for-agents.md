@@ -11,13 +11,13 @@ Source and current contract: https://github.com/iamjoseph331/Keyala/blob/dev/doc
 
 ## Where to connect
 
-Use the server and matching phone app provided by your operator. The instructions below cover staging, where Claude Code and Codex have each completed Gemini calls. Use production only if invited to test it. Public support has not been announced. A 401 response only tells you that authentication failed. If your operator says KFA is not enabled on the public production service, stop and confirm the correct environment before pairing.
+Use the production server `https://app.keyala.io` with the [Keyala iPhone app](https://apps.apple.com/app/id6838141240). KFA is open to every Keyala account there. The Android app is not released yet. If you self-host Keyala, use the server URL from your operator and confirm that KFA is enabled. A 401 response only tells you that authentication failed.
 
 Check the grant for allowed models and limits. xAI still awaits validation. ElevenLabs text-to-speech is unavailable.
 
 ## Claude Code and Codex on macOS
 
-The local Model Context Protocol (MCP) server runs over stdio. Install the signed, notarized binary and pair in your own terminal. You need the Keyala staging app for this example. If you do not have access, stop before pairing.
+The local Model Context Protocol (MCP) server runs over stdio. Install the signed, notarized binary and pair in your own terminal. Before pairing, sign in to the iPhone app and add your Gemini key.
 
 Already installed the formula? [Migrate once](https://github.com/iamjoseph331/homebrew-keyala#switching-from-the-formula) to keep your pairing and MCP settings.
 
@@ -28,10 +28,10 @@ brew install --cask keyala-agent
 keyala-agent --version
 ```
 
-The CLI defaults to `https://app.keyala.io`. Keep the explicit `--server` argument for staging. Pairing changes the local connection.
+The CLI connects to `https://app.keyala.io` by default. For a self-hosted server, add `--server` with its URL. Pairing changes the local connection.
 
 ```sh
-keyala-agent pair --vendor gemini --server https://staging.keyala.io
+keyala-agent pair --vendor gemini
 ```
 
 Enter the code on the phone within 10 minutes, select the Gemini key and approve. Verify the account and key in the terminal and press Enter. Run `keyala-agent status` to check the connection locally. Keep account and key details out of chat. Pair again when the grant expires.
@@ -51,14 +51,14 @@ Check the vendor, allowed models and expiry with `keyala_status`. This checks th
 ## What you need for direct HTTP integration
 
 - A human with a Keyala account, a supported phone app and their own provider API key stored in Keyala.
-- An operator-enabled KFA server URL.
+- The server URL: `https://app.keyala.io`, or a self-hosted server with KFA enabled.
 - A private place for the scoped grant token. It is a credential, even though it is not the provider key. Never include it in model prompts, tool results, source control or logs.
 
 No app registration or developer app secret is required for agent pairing. Do not ask the human to paste a provider API key into chat or a source file.
 
 ## HTTP workflow
 
-Paths below are relative to the operator-provided server URL. This is a protocol outline, not a claim that every deployment exposes these routes.
+Paths below are relative to the server URL. A self-hosted server exposes these routes only when its operator enables KFA.
 
 1. **Start pairing.** `POST /v1/agent/connect` with JSON such as `{"vendor":"openai","client_label":"My local assistant"}`. The response contains `connect_code`, `connect_url`, `connect_qr_url`, `expires_at` and `connect_secret`. The label is self-reported, not a verified client identity. Pairing expires after 10 minutes.
 2. **Ask the human to review.** Present the returned connect URL or QR. They choose their key and approve the connection in Keyala. Pairing begins with `ask`: calls need approval unless the human later sets a count or budget.

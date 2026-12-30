@@ -66,7 +66,7 @@
     ],
     "agents": [
       "Keyala For Agents — Use APIs Without Receiving the API Key",
-      "Set up the Keyala MCP server for Claude Code or Codex. Approve calls on your phone without sharing a provider key. Production access is by invitation."
+      "Set up the Keyala MCP server for Claude Code or Codex. Approve calls on your phone without sharing a provider key."
     ],
     "account-deletion": [
       "Delete your Keyala account",
@@ -78,7 +78,7 @@
     ],
     "agents/api-keys": [
       "How agents can call APIs without provider keys | Keyala",
-      "Use a scoped grant for a coding agent. Walk through a second opinion with phone approval, request tracking and a 24-hour expiry on staging."
+      "Use a scoped grant for a coding agent. Walk through a second opinion with phone approval, request tracking and a 24-hour expiry."
     ],
     "guide/full": [
       "Keyala User Guide — Connect Apps and Control API Access",
@@ -164,7 +164,7 @@
     ],
     "agents": [
       "Keyala For Agents — Agent 使用 API，不必取得你的金鑰",
-      "為 Claude Code 或 Codex 設定 Keyala MCP 伺服器。在手機核准呼叫，無須將供應商金鑰交給 AI 助手。正式環境目前採邀請制。"
+      "為 Claude Code 或 Codex 設定 Keyala MCP 伺服器。在手機核准呼叫，無須將供應商金鑰交給 AI 助手。"
     ],
     "account-deletion": [
       "刪除你的 Keyala 帳號",
@@ -176,7 +176,7 @@
     ],
     "agents/api-keys": [
       "如何讓 Agent 呼叫 API，無須交出供應商金鑰 | Keyala",
-      "以程式碼複查為例，了解 KFA 測試環境的限時授權、手機核准與請求追蹤，以及授權的 24 小時期限。"
+      "以程式碼複查為例，了解 KFA 的限時授權、手機核准與請求追蹤，以及授權的 24 小時期限。"
     ],
     "guide/full": [
       "Keyala 使用指南 — 連結 AI 應用，掌握 API 授權",
@@ -262,7 +262,7 @@
     ],
     "agents": [
       "Keyala For Agents — APIキーを渡さずにエージェントとAPIを使う",
-      "Claude Code や Codex に Keyala の MCP サーバーを設定します。API キーをエージェントに渡さずにスマホでリクエストを承認できます。本番環境は招待制です。"
+      "Claude Code や Codex に Keyala の MCP サーバーを設定します。API キーをエージェントに渡さずにスマホでリクエストを承認できます。"
     ],
     "account-deletion": [
       "Keyalaアカウントの削除",
@@ -274,7 +274,7 @@
     ],
     "agents/api-keys": [
       "プロバイダーのキーを渡さずにエージェントから API を呼び出す方法 | Keyala",
-      "コードレビューを例に、KFA のステージング環境でのスマホ承認、結果の取得、24 時間で失効する権限について解説します。"
+      "コードレビューを例に、KFA でのスマホ承認、結果の取得、24 時間で失効する権限について解説します。"
     ],
     "guide/full": [
       "Keyala ユーザーガイド — AI アプリの接続と API 利用の管理",

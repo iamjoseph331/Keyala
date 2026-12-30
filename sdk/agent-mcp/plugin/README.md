@@ -11,7 +11,7 @@ Already installed the formula? [Migrate once](https://github.com/iamjoseph331/ho
 brew tap iamjoseph331/keyala
 brew trust --cask iamjoseph331/keyala/keyala-agent
 brew install --cask keyala-agent
-keyala-agent pair --vendor gemini --server https://staging.keyala.io
+keyala-agent pair --vendor gemini
 ```
 
 Full guide: [English](../README.md) · [繁體中文](../README.zh-Hant.md) · [日本語](../README.ja.md)

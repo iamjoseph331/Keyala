@@ -51,10 +51,10 @@ export function agents({lang,t,labels:l,part,link,teach,code,step,fine,faq}) {
   <section class="walk" id="setup"><h2>${t('Set up in four steps|四步完成設定|設定の 4 ステップ')}</h2>
   ${step(1,'install','Install on macOS|在 macOS 安裝|macOS にインストール',
     'Signed and notarized. Homebrew adds the tap, trusts the cask, then installs it.|安裝檔已簽署並通過公證。依序加入 Homebrew tap、信任 cask，再安裝。|署名・公証済みです。Homebrew で tap を追加し、cask を信頼してからインストールします。',
-    code(install),`<p class="availability">${t('Use production only by invitation. For staging, check the <a href="/agents/keyala-for-agents.md">current setup guide</a> before pairing.|正式環境僅限受邀測試。測試環境配對前請先核對<a href="/agents/keyala-for-agents.md">最新設定指南</a>。|本番環境は招待制です。検証環境ではペアリング前に<a href="/agents/keyala-for-agents.md">最新の手順</a>をご確認ください。')}</p>`)}
+    code(install),`<p class="availability">${t('You also need the <a href="https://apps.apple.com/app/id6838141240">Keyala iPhone app</a> with your provider key saved in it.|另需 <a href="https://apps.apple.com/app/id6838141240">Keyala iPhone App</a>，並先存入供應商金鑰。|<a href="https://apps.apple.com/app/id6838141240">Keyala の iPhone アプリ</a>にプロバイダーのキーを登録しておいてください。')}</p>`)}
   ${step(2,'pair','Pair with your phone|與手機配對|スマホとペアリング',
     'Run it in your own terminal. Enter the code on your phone within 10 minutes. Verify the account and key before pressing Enter. The connection lasts 24 hours by default.|請自己在終端機操作。10 分鐘內在手機輸入代碼，核對帳戶與金鑰後按 Enter。連線預設為 24 小時。|ご自身のターミナルで実行します。10 分以内にスマホでコードを入力し、アカウントとキーを確認して Enter を押します。接続は標準で 24 時間です。',
-    `<p class="muted">${t('Default server command. For staging, use the command in the guide instead.|下方為預設伺服器指令。測試環境請使用指南內的配對指令。|以下は既定サーバー用です。検証環境ではガイドのコマンドを使ってください。')}</p>${code(pair)}`,
+    `<p class="muted">${t('Connects to app.keyala.io. For a self-hosted server, add --server with its URL.|預設連線至 app.keyala.io。自架伺服器請加上 --server 與網址。|app.keyala.io に接続します。自分で立てたサーバーを使う場合は --server で URL を指定します。')}</p>${code(pair)}`,
     `<p class="muted">${t('Never paste an API key into chat.|請勿將 API 金鑰貼進對話。|チャットに API キーを貼らないでください。')}</p>`)}
   ${step(3,'client','Add it to your client|加入你的工具|クライアントに追加',
     'Register the server with the client you use.|在你使用的工具中註冊 MCP 伺服器。|お使いのクライアントに MCP サーバーを登録します。',
@@ -119,7 +119,7 @@ export function keys({t,labels:l,link,code,fine}) {
     <h1>${t('How can an agent call an API without my key?|如何讓 Agent<wbr> 呼叫 API，<wbr>又不交出金鑰？|キーを渡さずに<wbr> API を呼ぶには？')}</h1>
     <p class="lead">${t('Keep the provider key in Keyala. A local client stores a limited grant so the model can request a call without seeing either credential.|將供應商金鑰存入 Keyala，由本機用戶端保管有限授權。模型可提出請求，無須取得任一憑證。|プロバイダーのキーは Keyala に、権限を限定したトークンはローカルクライアントに保存します。モデルにはどちらも渡さずに依頼できます。')}</p>
     <div class="cta"><a class="btn primary" href="/agents/#setup">${l['agents.link']} →</a><a class="btn" href="${brief}">${t('HTTPS reference|HTTPS 文件|HTTPS 仕様')}</a></div>
-    <p class="availability">Staging preview / ${t('Send the example requests over HTTPS to an enabled staging server.|以下範例透過 HTTPS 傳送至已啟用的測試伺服器。|以下の例では、機能を有効にした検証サーバーに HTTPS で送信する。')}</p></div>
+    <p class="availability">${t('Send the example requests over HTTPS to app.keyala.io.|以下範例透過 HTTPS 傳送至 app.keyala.io。|以下の例では、app.keyala.io に HTTPS で送信します。')}</p></div>
     <div class="card rules">${[
       ['Provider key|供應商金鑰|プロバイダーのキー','Keyala server|Keyala 伺服器|Keyala サーバー'],
       ['Grant token|授權權杖|トークン','Local client|本機用戶端|ローカルクライアント'],

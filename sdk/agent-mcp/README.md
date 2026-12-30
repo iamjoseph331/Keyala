@@ -24,11 +24,11 @@ Update with `brew upgrade --cask keyala-agent`. `keyala-agent status` says when 
 ## 2. Pair (you, in your own terminal)
 
 ```bash
-keyala-agent pair --vendor gemini --server https://staging.keyala.io
+keyala-agent pair --vendor gemini
 ```
 
 Vendors: `gemini`, `openai`, `openrouter`, `xai`. Add `--label "Codex on my Mac"` to name the connection.
-The preview requires the staging app and server shown above.
+You need the [Keyala iPhone app](https://apps.apple.com/app/id6838141240) with the key saved in it. For a self-hosted server, add `--server` with its URL.
 
 1. The terminal shows an 8-character code. Open Keyala on your phone and enter it (valid 10 minutes).
 2. Choose the key on your phone and allow the connection.

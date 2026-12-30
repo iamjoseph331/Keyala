@@ -13,8 +13,8 @@ cask "keyala-agent" do
 
   caveats <<~EOS
     Check your connection with keyala-agent status.
-    For a new staging connection, run in your own terminal:
-      keyala-agent pair --vendor gemini --server https://staging.keyala.io
+    For a new connection, run in your own terminal:
+      keyala-agent pair --vendor gemini
     Connect Claude Code or Codex using the guide at https://github.com/iamjoseph331/Keyala/tree/dev/sdk/agent-mcp
   EOS
 end
