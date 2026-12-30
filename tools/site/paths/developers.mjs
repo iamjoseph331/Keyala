@@ -96,7 +96,7 @@ export function developers({t,labels:l,link,code,teach,step,fine,faq}) {
       code(browser,'index.html')+code(server,'server','desktop'))}
     ${step(3,'call','Make the call|發出請求|API を呼び出す',
       'Use the client above with the user’s grant. Read the raw response so you can handle 202 before parsing the model reply.|以使用者的授權初始化上方用戶端。先檢查原始回應是否為 202，再解析模型回覆。|先ほどのクライアントにユーザーのトークンを設定します。応答を解析する前にステータスが 202 か確認します。',
-      code(call,'server.py'),`<p class="muted">${t('Illustrative model only. Use a model enabled on your server. gpt-6.1-terra is gated pending verification.|模型僅供示意，請選擇伺服器已啟用的模型。gpt-6.1-terra 仍待驗證開放。|モデルは例です。サーバーで有効なものを選んでください。gpt-6.1-terra は検証待ちです。')}</p>`)}
+      code(call,'server.py'),`<p class="muted">${t('Illustrative model only. Use a model enabled on your server.|模型僅供示意，請選擇伺服器已啟用的模型。|モデルは例です。サーバーで有効なものを選んでください。')}</p>`)}
     ${step(4,'handle-the-result','Handle the result|處理結果|結果を処理する',
       'Keyala waits up to 60 seconds by default. Handle these five outcomes and catch SDK errors for non-2xx responses. <b>Design for 202.</b>|預設最多等待 60 秒。處理以下五種結果，並捕捉非 2xx 的 SDK 例外。<b>務必處理 202。</b>|標準の待ち時間は最大 60 秒です。次の五つの結果に対応し、2xx 以外は SDK の例外を処理します。<b>202 に備えましょう。</b>',
       `<div class="outcomes">${results.map(([n,name,body])=>`<div class="r${n}"><b>${n}</b> <small>${name}</small><p>${t(body)}</p>${n===202?code(poll):''}</div>`).join('')}</div>`,

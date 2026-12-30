@@ -150,7 +150,7 @@ else:
     reply = result.parse()
 ```
 
-Anthropic SDK は `/v1/messages` を付加します。Keyala は `/v1/anthropic/messages` と `/v1/anthropic/v1/messages` の両方を提供し、どちらも `x-api-key` または bearer token で許可トークンを受け付けます。OpenRouter の許可は OpenAI 形式で `/v1/openrouter/chat/completions` を使います。OpenAI SDK の base URL は `https://app.keyala.io/v1/openrouter`、モデルは `openai/gpt-4.1-mini` のような完全な slug です。
+Anthropic SDK は `/v1/messages` を付加します。Keyala は `/v1/anthropic/messages` と `/v1/anthropic/v1/messages` の両方を提供し、どちらも `x-api-key` または bearer token で許可トークンを受け付けます。OpenRouter の許可は OpenAI 形式で `/v1/openrouter/chat/completions` を使います。OpenAI SDK の base URL は `https://app.keyala.io/v1/openrouter`、モデルは `anthropic/claude-haiku-5.5` のような完全な slug です。
 
 HTTP を直接使う場合：
 
@@ -226,9 +226,9 @@ curl https://app.keyala.io/v1/requests/REQUEST_ID -H "Authorization: Bearer $KEY
 
 | プロバイダー | モデル名 |
 |---|---|
-| OpenAI | `gpt-6.1-terra`, `gpt-4.1-mini` |
+| OpenAI | `gpt-6.1-terra` |
 | Anthropic | `claude-opus-5-5`, `claude-sonnet-5-5`, `claude-haiku-5-5` |
-| OpenRouter | `openai/gpt-4.1`, `openai/gpt-4.1-mini`, `anthropic/claude-opus-5.5`, `anthropic/claude-sonnet-5.5`, `anthropic/claude-haiku-5.5` |
+| OpenRouter | `openai/gpt-4.1`, `anthropic/claude-opus-5.5`, `anthropic/claude-sonnet-5.5`, `anthropic/claude-haiku-5.5` |
 
 **非対応のオプションは無視せず拒否します。** 明示的な許可リスト外のキーは名前付きの `400 unsupported_option`、画像、音声、ファイル、ツールは `400 unsupported_content`、`stream: true` は `400 streaming_unsupported` です。`n` が 1 以外の場合も拒否します。OpenRouter の `models`、`provider`、`plugins` は価格を変えるため拒否します。
 
