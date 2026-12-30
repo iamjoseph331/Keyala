@@ -10,15 +10,15 @@
     ],
     "docs": [
       "Keyala Developer Docs — Add BYOK to Your AI App",
-      "Integrate Keyala with OpenAI, Anthropic or OpenRouter SDKs. Let users bring their own API keys, approve requests on iPhone, and control spending."
+      "Add BYOK to your AI app with Keyala. Pair by phone, configure the OpenAI or Anthropic SDK with a grant token and poll pending requests after HTTP 202."
     ],
     "privacy": [
       "Keyala Privacy — Data, API Keys and Your Controls",
       "How Keyala handles API keys, prompts, responses and account data, including encryption, retention, server trust and account deletion."
     ],
     "support": [
-      "Keyala Support — Beta Help and Contact",
-      "Get help with Keyala setup, app connections and the iPhone beta. Find troubleshooting information and contact the project maintainer."
+      "Keyala Support — Help and Contact",
+      "Get help with Keyala setup, app connections and the iPhone app. Find troubleshooting information and contact the project maintainer."
     ],
     "news": [
       "Keyala News — Product Updates and Development Notes",
@@ -66,7 +66,7 @@
     ],
     "agents": [
       "Keyala For Agents — Use APIs Without Receiving the API Key",
-      "Let AI agents request API calls without receiving your provider key. Phone approvals, scoped grants and request tracking. KFA experimental preview."
+      "Set up the Keyala MCP server for Claude Code or Codex. Approve calls on your phone without sharing a provider key. Production access is by invitation."
     ],
     "account-deletion": [
       "Delete your Keyala account",
@@ -78,7 +78,7 @@
     ],
     "agents/api-keys": [
       "How agents can call APIs without provider keys | Keyala",
-      "Use a scoped grant for a coding agent. Walk through a second opinion with phone approval, request tracking and a 24-hour expiry in the KFA staging preview."
+      "Use a scoped grant for a coding agent. Walk through a second opinion with phone approval, request tracking and a 24-hour expiry on staging."
     ],
     "guide/full": [
       "Keyala User Guide — Connect Apps and Control API Access",
@@ -108,15 +108,15 @@
     ],
     "docs": [
       "Keyala 開發者文件 — 為 AI 應用加入 BYOK 自帶金鑰",
-      "透過 OpenAI、Anthropic 或 OpenRouter SDK 整合 Keyala，讓使用者自帶 API 金鑰、在 iPhone 批准請求並掌握用量，應用不必接收使用者的金鑰。"
+      "為 AI 應用加入 BYOK。從手機配對、以授權權杖設定 OpenAI 或 Anthropic SDK，到收到 HTTP 202 後輪詢請求結果，逐步整合 Keyala。"
     ],
     "privacy": [
       "Keyala 隱私 — 資料、API 金鑰與你的控制權",
       "了解 Keyala 如何處理 API 金鑰、提示詞、回應與帳號資料，以及加密、保存期限、伺服器信任邊界與帳號刪除方式。"
     ],
     "support": [
-      "Keyala 支援 — Beta 使用協助與聯絡方式",
-      "查詢 Keyala 設定、應用連結與 iPhone beta 的使用協助、疑難排解及專案維護者聯絡方式。"
+      "Keyala 支援 — 使用協助與聯絡方式",
+      "查詢 Keyala 設定、應用連結與 iPhone 版 的使用協助、疑難排解及專案維護者聯絡方式。"
     ],
     "news": [
       "Keyala 最新消息 — 產品更新與開發筆記",
@@ -164,7 +164,7 @@
     ],
     "agents": [
       "Keyala For Agents — Agent 使用 API，不必取得你的金鑰",
-      "讓 AI agents 透過 Keyala 請求 API 呼叫，供應商金鑰留在伺服器。手機批准、授權範圍與請求追蹤。KFA 實驗預覽。"
+      "為 Claude Code 或 Codex 設定 Keyala MCP 伺服器。在手機核准呼叫，無須將供應商金鑰交給 AI 助手。正式環境目前採邀請制。"
     ],
     "account-deletion": [
       "刪除你的 Keyala 帳號",
@@ -206,15 +206,15 @@
     ],
     "docs": [
       "Keyala 開発者ドキュメント — AI アプリに BYOK を導入",
-      "OpenAI、Anthropic、OpenRouter SDK で Keyala を導入。利用者自身の API キーで、iPhone の承認と利用額の管理に対応できます。アプリはキーを受け取りません。"
+      "AI アプリに Keyala で BYOK を導入する手順を解説します。スマホでの接続承認、OpenAI や Anthropic の SDK に使うトークンの設定、HTTP 202 を受け取った後のポーリングまでを扱います。"
     ],
     "privacy": [
       "Keyala プライバシー — データ、API キー、利用者の操作",
       "Keyala の API キー、プロンプト、応答、アカウント情報の扱いと、暗号化、保存期間、サーバーへの信頼、アカウント削除について説明します。"
     ],
     "support": [
-      "Keyala サポート — ベータ版のヘルプとお問い合わせ",
-      "Keyala の設定、アプリの接続、iPhone ベータ版の使い方、トラブルへの対処、開発者への連絡方法を確認できます。"
+      "Keyala サポート — ヘルプとお問い合わせ",
+      "Keyala の設定、アプリの接続、iPhone 版の使い方、トラブルへの対処、開発者への連絡方法を確認できます。"
     ],
     "news": [
       "Keyala ニュース — 製品の更新と開発ノート",
@@ -262,7 +262,7 @@
     ],
     "agents": [
       "Keyala For Agents — APIキーを渡さずにエージェントとAPIを使う",
-      "Keyalaを通してAIエージェントがAPIを利用。スマートフォンでの許可、範囲を限定したgrant、リクエスト追跡。KFA実験プレビュー。"
+      "Claude Code や Codex に Keyala の MCP サーバーを設定します。API キーをエージェントに渡さずにスマホでリクエストを承認できます。本番環境は招待制です。"
     ],
     "account-deletion": [
       "Keyalaアカウントの削除",
