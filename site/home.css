@@ -8,7 +8,7 @@
 .top a, .top summary, .stub a, .personal a, .footer a { display:inline-flex; align-items:center; min-height:44px; }
 .top a:hover, .stub a:hover { text-decoration:underline; }
 .top .brand { font-size:23px; }
-#navigation { gap:clamp(10px,2vw,28px); flex-wrap:wrap; justify-content:end; }
+#navigation { gap:clamp(10px,calc(8vw - 72px),22px); flex-wrap:wrap; justify-content:end; }
 .login, .actions button, .actions b, .sample span {
   border:1.5px solid #c7d6c3; border-radius:50px; background:white; font-weight:700;
 }
@@ -213,12 +213,16 @@ dd { margin:0; font-weight:700; max-width:60%; }
 .footer .wrap { gap:0 22px; }
 @media (max-width:760px) {
   .wrap { padding-inline:20px; }
+}
+@media (max-width:1099px) {
   .top { flex-wrap:wrap; min-height:64px; gap:12px; padding-block:10px; }
   .login { order:0; }
   .menu { display:block; }
   #navigation { display:none; width:100%; }
   .menu[open] + #navigation { display:grid; justify-content:stretch; gap:0; }
   .language-picker nav { position:static; }
+}
+@media (max-width:760px) {
   .hero { display:block; padding:12px 0 46px; }
   h1 { font-size:58px; margin-bottom:18px; }
   h2 { font-size:34px; }
@@ -247,7 +251,7 @@ dd { margin:0; font-weight:700; max-width:60%; }
 .t-agents { --back:#CDD5EF; --print:#34416F; }
 
 /* The card keeps teeth where the stub came off. */
-.tickets article.torn {
+.tickets article.torn, .others a.torn {
   box-shadow:none;
   -webkit-mask:linear-gradient(#000 0 0) top / 100% calc(100% - var(--stub-h)) no-repeat,
     conic-gradient(from -45deg at 50% 100%,#000 90deg,#0000 0) 0 calc(100% - var(--stub-h) + 6px) / 12px 6px repeat-x;
@@ -286,3 +290,24 @@ dd { margin:0; font-weight:700; max-width:60%; }
     conic-gradient(from -45deg at 50% 100%,#000 90deg,#0000 0) 0 100% / 28px 14px repeat-x;
 }
 .t-cover .t-print { top:0; width:100%; height:calc(100% - 14px); box-shadow:0 14px 0 var(--back); }
+
+.features { margin-top:96px; }
+.features h2 { text-align:center; margin-bottom:32px; }
+.features > div { display:grid; grid-template-columns:1fr 1fr; gap:24px; }
+.features a { padding:32px; border-radius:26px; background:white; box-shadow:var(--shadow); text-decoration:none; color:var(--ink); display:flex; flex-direction:column; }
+.features h3 { font:700 clamp(24px,3vw,34px)/1.2 var(--serif); margin:24px 0 10px; }
+.features p { color:var(--muted); max-width:44ch; }
+.features strong { color:var(--green); margin-top:auto; }
+.features a:hover strong { text-decoration:underline; }
+.features a > div { border-radius:18px; height:154px; display:flex; justify-content:center; align-items:center; }
+.art-coupons { background:var(--sun); }
+.art-coupons b { background:var(--green); color:white; width:112px; text-align:center; font:700 36px/72px var(--serif); border-radius:12px; transform:rotate(-12deg); mask:radial-gradient(circle at 0 50%,transparent 7px,black 8px) left/51% 100% no-repeat,radial-gradient(circle at 100% 50%,transparent 7px,black 8px) right/51% 100% no-repeat; }
+.art-coupons b + b { margin-left:-26px; background:white; color:var(--green); transform:rotate(9deg); }
+.art-dashboard { background:var(--green-soft); gap:6px; padding:32px 0; }
+.art-dashboard i { width:14px; border-radius:5px 5px 1px 1px; background:var(--green); align-self:flex-end; }
+.art-dashboard i:nth-child(7) { background:var(--amber); }
+@media (max-width:760px) {
+  .features { margin-top:64px; }
+  .features > div { grid-template-columns:1fr; }
+  .features a { padding:20px; }
+}

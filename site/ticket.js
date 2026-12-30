@@ -217,14 +217,14 @@
   // Departure. Modified clicks and reduced motion keep the browser's own navigation.
   let leaving = false;
   document.addEventListener('click', async event => {
-    const link = event.target.closest?.('.tickets .stub a');
+    const link = event.target.closest?.('.tickets .stub a, .others a[data-door]');
     if (!link || event.defaultPrevented || event.button || event.metaKey || event.ctrlKey ||
         event.shiftKey || event.altKey || !link.animate || reduced()) return;
     event.preventDefault();
     if (leaving) return;
     leaving = true;
-    const card = link.closest('article'), number = card.querySelector('.number');
-    const kind = card.classList[0];
+    const card = link.closest('article') || link, number = card.querySelector('.number');
+    const kind = card.dataset.door || card.classList[0];
     const label = number.firstChild.textContent.trim() + ' ' + number.querySelector('b').textContent;
     const hint = document.createElement('link');
     hint.rel = 'prefetch';
