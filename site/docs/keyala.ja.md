@@ -1,10 +1,10 @@
 # Keyala 開発者ドキュメント
 
-Keyala を使うと、利用者自身の OpenAI、Anthropic、OpenRouter の API キーで AI アプリを動かせます。アプリがキーを受け取ることはありません。利用者が一度接続を許可すると、アプリには範囲を限定した許可トークンが渡されます。呼び出しはスマートフォンで承認するか、利用上限を設定します。公式 SDK はそのまま使い、base URL を変更します。この Markdown が開発者向けの全文で、AI コーディング支援にもそのまま渡せます。
+Keyala を使うと、利用者は自分の API キーをアプリに渡さずに使えます（BYOK）。まず `POST /v1/connect` で接続を申請します。利用者がスマホで承認したら、取得した `grant_token` とプロバイダー別の Keyala のベース URL を SDK に設定します。HTTP 202 が返ったら、同じトークンで `GET /v1/requests/{request_id}` を定期的に照会し、状態が `completed` になったら `response` を読み取ります。
 
-**BYOK の導入方法を選ぶ。** このガイドでは、ユーザー自身の API キーを使うアプリ向けの BYOK について説明します。Keyala のサーバーはリクエストの転送時にキーを復号するため、運営者を信頼できることが前提です。初回接続では承認待ちの時間を考慮してください。Claude Code や Codex との連携については、[エージェント向けプレビューの説明（英語）](https://keyala.io/agents/keyala-for-agents.md)をご覧ください。
+Keyala は承認済みのリクエストを転送するときに API キーを復号するため、サーバーの運営者を信頼できることが前提です。Claude Code や Codex との連携については、[Keyala For Agents のガイド（英語）](https://keyala.io/agents/keyala-for-agents.md)をご覧ください。
 
-ホスト先は本番 `https://app.keyala.io`、ステージング `https://staging.keyala.io` です。クーポンを含め、以下は両方で利用できます。登録、接続、呼び出し、レポートには同じサーバーを使ってください。Keyala は無料の実験的ベータ版です。制限は最終節を参照してください。
+ホスト先は本番 `https://app.keyala.io`、ステージング `https://staging.keyala.io` です。クーポンを含め、以下は両方で利用できます。登録、接続、呼び出し、レポートには同じサーバーを使ってください。
 
 ## スポンサーのクーポン
 
@@ -31,7 +31,7 @@ Console にログインしてアプリを選び、バッチ専用のプロバイ
 発行側はログイン済みのアプリ所有者、取得側はログイン済みの利用者だけが呼び出せます。作成時の本文：
 
 ```json
-{"vendor":"openai","models":["gpt-4o-mini"],"api_key":"REPLACE_WITH_DEDICATED_PROVIDER_KEY","per_coupon_usd":1,"total_usd":20,"validity_days":7,"claim_deadline":"2026-12-31T23:59:59.000Z"}
+{"vendor":"openai","models":["gpt-6.1-terra"],"api_key":"REPLACE_WITH_DEDICATED_PROVIDER_KEY","per_coupon_usd":1,"total_usd":20,"validity_days":7,"claim_deadline":"2027-12-31T23:59:59.000Z"}
 ```
 
 ```js
@@ -124,25 +124,33 @@ grant token を API キー、Keyala サーバーを base URL として使いま�
 from openai import OpenAI
 
 client = OpenAI(base_url="https://app.keyala.io/v1/openai", api_key=GRANT_TOKEN, max_retries=0)
-reply = client.chat.completions.create(
-    model="gpt-4o-mini",
-    max_tokens=256,
+result = client.chat.completions.with_raw_response.create(
+    model="gpt-6.1-terra",
+    max_completion_tokens=256, reasoning_effort="none",
     messages=[{"role": "user", "content": "Hello!"}],
 )
+if result.status_code == 202:
+    request_id = result.http_response.json()["request_id"]
+else:
+    reply = result.parse()
 ```
 
 ```python
 from anthropic import Anthropic
 
 client = Anthropic(base_url="https://app.keyala.io/v1/anthropic", api_key=GRANT_TOKEN, max_retries=0)
-reply = client.messages.create(
+result = client.messages.with_raw_response.create(
     model="claude-haiku-5-5",
     max_tokens=256,
     messages=[{"role": "user", "content": "Hello!"}],
 )
+if result.status_code == 202:
+    request_id = result.http_response.json()["request_id"]
+else:
+    reply = result.parse()
 ```
 
-Anthropic SDK は `/v1/messages` を付加します。Keyala は `/v1/anthropic/messages` と `/v1/anthropic/v1/messages` の両方を提供し、どちらも `x-api-key` または bearer token で許可トークンを受け付けます。OpenRouter の許可は OpenAI 形式で `/v1/openrouter/chat/completions` を使います。OpenAI SDK の base URL は `https://app.keyala.io/v1/openrouter`、モデルは `openai/gpt-4o-mini` のような完全な slug です。
+Anthropic SDK は `/v1/messages` を付加します。Keyala は `/v1/anthropic/messages` と `/v1/anthropic/v1/messages` の両方を提供し、どちらも `x-api-key` または bearer token で許可トークンを受け付けます。OpenRouter の許可は OpenAI 形式で `/v1/openrouter/chat/completions` を使います。OpenAI SDK の base URL は `https://app.keyala.io/v1/openrouter`、モデルは `openai/gpt-4.1-mini` のような完全な slug です。
 
 HTTP を直接使う場合：
 
@@ -152,7 +160,7 @@ curl -i https://app.keyala.io/v1/openai/chat/completions \
   -H 'Content-Type: application/json' \
   -H 'Idempotency-Key: job-2026-11-20-0001' \
   -H 'X-Keyala-Wait: 30' \
-  -d '{"model":"gpt-4o-mini","max_tokens":256,"messages":[{"role":"user","content":"Hello!"}]}'
+  -d '{"model":"gpt-6.1-terra","max_completion_tokens":256,"reasoning_effort":"none","messages":[{"role":"user","content":"Hello!"}]}'
 ```
 
 ### 2.4 承認待ち、待機時間、再試行
@@ -169,6 +177,30 @@ curl -i https://app.keyala.io/v1/openai/chat/completions \
 | `410 keyala_expired` | 承認期限を過ぎました。 |
 | `504 keyala_uncertain` | プロバイダーが受信した可能性があり、再試行はしていません。同じ request id をポーリングし、再送しないでください。 |
 | プロバイダーのエラーステータス | エラー本文とステータスを返します。ステータスがなければ 502 です。 |
+
+HTTP 202 が返ったら、Python と HTTPX で同じリクエストの状態を確認します。時間切れになった場合も、後で照会できるように ID を保存してください。
+
+```python
+import time
+import httpx
+
+def poll(request_id, grant_token):
+    url = f"https://app.keyala.io/v1/requests/{request_id}"
+    headers = {"Authorization": f"Bearer {grant_token}"}
+    with httpx.Client(headers=headers, timeout=10) as client:
+        for _ in range(60):
+            record = client.get(url).raise_for_status().json()
+            status = record["status"]
+            if status == "completed":
+                return record["response"]
+            if status not in {"pending", "approved", "sending"}:
+                raise RuntimeError(request_id, status)
+            time.sleep(2)
+    raise TimeoutError(request_id)
+
+if result.status_code == 202:
+    reply = poll(request_id, GRANT_TOKEN)
+```
 
 ```sh
 curl https://app.keyala.io/v1/requests/REQUEST_ID -H "Authorization: Bearer $KEYALA_GRANT_TOKEN"
@@ -188,15 +220,15 @@ curl https://app.keyala.io/v1/requests/REQUEST_ID -H "Authorization: Bearer $KEY
 
 **概算と報告された使用量。** 呼び出し前に、リクエスト JSON の UTF-8 サイズを入力 token 数とし、出力上限を加えた費用の上限を予約します。安全のための予約で、保証や予測ではありません。プロバイダーが token 使用量を返した場合、その値から実費を計算します。使用量がなければ費用は不明のままで、ゼロとは表示しません。金額はすべてプロバイダー請求の概算で、請求書ではありません。
 
-**出力上限。** `max_tokens` はモデルごとに制限され、現在のモデルは 4096 です。省略時は 1024 を補います。上限超過は `400 max_tokens_too_large` です。
+**出力上限。** OpenAI の `gpt-6.1-terra` を直接呼び出す場合は、`max_completion_tokens` で推論と出力の合計トークン数を制限します。Anthropic の例では `max_tokens` を使います。モデルの上限を超えると `400 max_tokens_too_large` が返ります。
 
-**対応モデル。** テキストのみ、許可リスト方式です。価格はサーバーの `backend/src/pricing.rs` にあります。現在の一覧：
+**対応モデル。** テキストのみ、許可リスト方式です。価格はサーバーの `backend/src/pricing.rs` にあります。以下は対応モデルの例です。
 
 | プロバイダー | モデル名 |
 |---|---|
-| OpenAI | `gpt-4o`, `gpt-4o-mini`, `gpt-4.1`, `gpt-4.1-mini` |
+| OpenAI | `gpt-6.1-terra`, `gpt-4.1-mini` |
 | Anthropic | `claude-opus-5-5`, `claude-sonnet-5-5`, `claude-haiku-5-5` |
-| OpenRouter | `openai/gpt-4o`, `openai/gpt-4o-mini`, `openai/gpt-4.1`, `openai/gpt-4.1-mini`, `anthropic/claude-opus-5.5`, `anthropic/claude-sonnet-5.5`, `anthropic/claude-haiku-5.5` |
+| OpenRouter | `openai/gpt-4.1`, `openai/gpt-4.1-mini`, `anthropic/claude-opus-5.5`, `anthropic/claude-sonnet-5.5`, `anthropic/claude-haiku-5.5` |
 
 **非対応のオプションは無視せず拒否します。** 明示的な許可リスト外のキーは名前付きの `400 unsupported_option`、画像、音声、ファイル、ツールは `400 unsupported_content`、`stream: true` は `400 streaming_unsupported` です。`n` が 1 以外の場合も拒否します。OpenRouter の `models`、`provider`、`plugins` は価格を変えるため拒否します。
 
@@ -271,7 +303,7 @@ curl 'https://app.keyala.io/v1/app/report?days=30' -H "Authorization: Bearer $KE
     "users": 14, "new_users": 6
   },
   "daily":     [{ "date": "2026-11-20", "requests": 7, "completed": 6, "cost_usd": 0.05 }],
-  "models":    [{ "vendor": "openai", "model": "gpt-4o-mini", "requests": 80, "completed": 75, "cost_usd": 0.4, "input_tokens": 1, "output_tokens": 1 }],
+  "models":    [{ "vendor": "openai", "model": "gpt-6.1-terra", "requests": 80, "completed": 75, "cost_usd": 0.4, "input_tokens": 1, "output_tokens": 1 }],
   "hours_utc": [[0, 0, 3, "...24 values per row, 7 rows, row 0 = Sunday"]],
   "countries": [{ "country": "JP", "users": 5, "requests": 60, "cost_usd": 0.7 }]
 }
@@ -329,8 +361,8 @@ KEYALA_DEV_LOGIN=1 KEYALA_VENDOR_MOCK=1 cargo run     # http://localhost:8080
 
 ## 8. 制限と信頼の前提
 
-- 個人運営の実験的ベータ版で、SLA はありません。無料のステージングサーバーはデータをリセットする場合があります。
-- ベータ期間はダッシュボードを含め無料です。モデル使用料は利用者自身のプロバイダーアカウントに請求されます。ChatGPT や Claude のサブスクリプションに API クレジットは含まれません。
+- 個人で運営しており、SLA はありません。ステージング環境のデータはリセットする場合があります。
+- ダッシュボードを含め無料です。モデル使用料は利用者自身のプロバイダーアカウントに請求されます。ChatGPT や Claude のサブスクリプションに API クレジットは含まれません。
 - 費用は概算と予約上限で、プロバイダーの請求書ではありません。使用量不明はゼロではありません。
 - サーバー運営者は、許可された呼び出しの転送のため保存キーを復号できます。利用者は運営者とプロバイダーを信頼する必要があります。アプリはキーを受け取りません。
 - テキストのみ、ストリーミングなし、固定のモデル許可リストです。非対応機能は黙って変更せず、明示的に失敗します。
