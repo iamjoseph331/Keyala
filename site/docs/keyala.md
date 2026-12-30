@@ -150,7 +150,7 @@ else:
     reply = result.parse()
 ```
 
-The Anthropic SDK appends `/v1/messages`; Keyala serves both `/v1/anthropic/messages` and `/v1/anthropic/v1/messages`, and accepts the grant token in `x-api-key` or as a bearer token on those routes. OpenRouter grants use the OpenAI request shape against `/v1/openrouter/chat/completions` (OpenAI SDK base URL `https://app.keyala.io/v1/openrouter`) with an exact slug such as `openai/gpt-4.1-mini`.
+The Anthropic SDK appends `/v1/messages`; Keyala serves both `/v1/anthropic/messages` and `/v1/anthropic/v1/messages`, and accepts the grant token in `x-api-key` or as a bearer token on those routes. OpenRouter grants use the OpenAI request shape against `/v1/openrouter/chat/completions` (OpenAI SDK base URL `https://app.keyala.io/v1/openrouter`) with an exact slug such as `anthropic/claude-haiku-5.5`.
 
 Raw HTTP:
 
@@ -226,9 +226,9 @@ Statuses: `pending`, `approved`, `sending`, `completed`, `denied`, `expired`, `f
 
 | Provider | Model names |
 |---|---|
-| OpenAI | `gpt-6.1-terra`, `gpt-4.1-mini` |
+| OpenAI | `gpt-6.1-terra` |
 | Anthropic | `claude-opus-5-5`, `claude-sonnet-5-5`, `claude-haiku-5-5` |
-| OpenRouter | `openai/gpt-4.1`, `openai/gpt-4.1-mini`, `anthropic/claude-opus-5.5`, `anthropic/claude-sonnet-5.5`, `anthropic/claude-haiku-5.5` |
+| OpenRouter | `openai/gpt-4.1`, `anthropic/claude-opus-5.5`, `anthropic/claude-sonnet-5.5`, `anthropic/claude-haiku-5.5` |
 
 **Unsupported options are rejected, not ignored.** Keys outside an explicit allowlist return `400 unsupported_option` naming the key; images, audio, files and tools return `400 unsupported_content`; `stream: true` returns `400 streaming_unsupported`; `n` other than 1 is rejected. For OpenRouter, `models`, `provider` and `plugins` are rejected because they change the price.
 
