@@ -87,6 +87,14 @@
     "developers": [
       "Add BYOK to your app | Keyala",
       "Register an app, connect a user and make your first request with a scoped grant. Handle pending approvals without resubmitting."
+    ],
+    "coupons": [
+      "Keyala Coupons — Let People Try Your AI App",
+      "Pay for someone’s first AI calls with a fixed budget. They need no API key and approve every call on their phone."
+    ],
+    "dashboard": [
+      "Keyala Dashboard — AI Costs by Key, Usage by App",
+      "See what each API key costs and how people use each app. Export the apps you choose as a PDF and CSV usage statement."
     ]
   },
   "zh-Hant": {
@@ -177,6 +185,14 @@
     "developers": [
       "在 App 導入 BYOK | Keyala",
       "註冊 App、連接使用者，透過授權權杖發出第一次請求。學會處理 HTTP 202，避免重複送出。"
+    ],
+    "coupons": [
+      "Keyala 優惠券 — 讓大家試用你的 AI App",
+      "用固定預算支付使用者的首批 AI 呼叫。對方不需要 API 金鑰，並在手機上逐次核准。"
+    ],
+    "dashboard": [
+      "Keyala 儀表板 — 每把金鑰的花費、每個 App 的用量",
+      "查看每把 API 金鑰的花費與每個 App 的使用情況，並將選定的 App 匯出為 PDF 與 CSV 使用明細。"
     ]
   },
   "ja": {
@@ -267,6 +283,14 @@
     "developers": [
       "アプリに BYOK を導入する | Keyala",
       "アプリを登録し、ユーザーの許可を得て最初のリクエストを送信。承認待ちのときに再送せず結果を取得する方法を紹介します。"
+    ],
+    "coupons": [
+      "Keyala クーポン — AI アプリを試してもらう",
+      "決めた予算で最初の AI 呼び出しを負担。相手に API キーは不要で、呼び出しごとにスマホで承認します。"
+    ],
+    "dashboard": [
+      "Keyala ダッシュボード — キー別の費用、アプリ別の利用状況",
+      "API キーごとの費用とアプリごとの使われ方を確認。選んだアプリの利用明細を PDF と CSV で書き出せます。"
     ]
   }
 }

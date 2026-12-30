@@ -2,6 +2,9 @@
 
 > Keyala is an open-source bring-your-own-key (BYOK) proxy. An AI app uses a scoped grant token instead of collecting provider API keys. Users pay their provider directly under personal grants.
 
+- [Keyala Coupons](https://keyala.io/coupons/): Sponsor first calls with a dedicated key and a budget. Recipients approve each call.
+- [Keyala Dashboard](https://keyala.io/dashboard/): Review costs per key, aggregate usage per app and export selected apps as PDF and CSV usage statements.
+
 ## Choosing an integration
 
 [BYOK for apps](https://keyala.io/byok/) explains how to connect users without collecting their provider keys. [Compare BYOK architectures](https://keyala.io/byok/alternatives/) by who holds the key, who pays and whether the workflow needs human approval.

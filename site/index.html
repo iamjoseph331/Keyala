@@ -26,6 +26,13 @@
 <script>
 window.KEYALA_STRINGS = {
   "en": {
+    "coupons": "Coupons",
+    "dashboard": "Dashboard",
+    "features": "Featured tools",
+    "sponsor": "Give people a first try. Set a budget and cover their first AI calls. No API key needed on their side.",
+    "track": "Track spending by key and usage by app. Pick work apps to export a statement for expenses.",
+    "calc": "Try the budget planner",
+    "explore": "Explore both dashboards",
     "use": "Use apps",
     "build": "Build",
     "agents": "Coding agents",
@@ -35,8 +42,7 @@ window.KEYALA_STRINGS = {
     "hero.subhead": "Use AI apps without sharing your API key.",
     "hero.body": "Apps ask. You approve. Your key stays yours.",
     "hero.price": "When an AI app wants to use your OpenAI or Anthropic key, Keyala shows you the request and its cost on your phone before anything runs.",
-    "ios": "Get it on the App Store",
-    "android": "Coming January 2027",
+    "android": "January 2027",
     "receipt": "Receipt",
     "status": "Status",
     "call": "your call",
@@ -111,6 +117,13 @@ window.KEYALA_STRINGS = {
     "intent": "I want to..."
   },
   "zh-Hant": {
+    "coupons": "優惠券",
+    "dashboard": "儀表板",
+    "features": "精選功能",
+    "sponsor": "開發者設定預算，贊助首次試用。使用者不用準備 API 金鑰，也能逐次核准。",
+    "track": "按金鑰看花費，按 App 看用量。勾選工作用的 App，就能匯出報帳明細。",
+    "calc": "試算優惠券預算",
+    "explore": "體驗兩種儀表板",
     "use": "使用 App",
     "build": "開發",
     "agents": "程式 Agent",
@@ -120,7 +133,6 @@ window.KEYALA_STRINGS = {
     "hero.subhead": "不必交出 API 金鑰，也能使用 AI App。",
     "hero.body": "App 發出請求，使用者決定是否核准。金鑰始終由使用者掌握。",
     "hero.price": "AI App 要使用 OpenAI 或 Anthropic 金鑰時，Keyala 會先在手機上顯示請求內容和預估費用，經使用者核准後才執行。",
-    "ios": "在 App Store 下載",
     "android": "2027 年 1 月推出",
     "receipt": "收據",
     "status": "狀態",
@@ -196,6 +208,13 @@ window.KEYALA_STRINGS = {
     "intent": "我想要⋯"
   },
   "ja": {
+    "coupons": "クーポン",
+    "dashboard": "ダッシュボード",
+    "features": "注目の機能",
+    "sponsor": "開発者が予算を決めて、最初の利用料を負担。ユーザーは API キーなしで試せる。",
+    "track": "キー別に費用を、アプリ別に利用状況を確認。仕事で使ったアプリだけ選んで明細を書き出せる。",
+    "calc": "予算を試算する",
+    "explore": "両方の画面を見る",
     "use": "アプリを使う",
     "build": "開発",
     "agents": "コーディングエージェント",
@@ -205,7 +224,6 @@ window.KEYALA_STRINGS = {
     "hero.subhead": "アプリに API キーを渡さずに AI を使う。",
     "hero.body": "アプリからの依頼を、ユーザーが承認。キーはアプリに渡さない。",
     "hero.price": "AI アプリが OpenAI や Anthropic のキーを使うときは、実行前にスマホの Keyala でリクエストの内容と概算料金を確認できる。",
-    "ios": "App Store からダウンロード",
     "android": "2027 年 1 月公開予定",
     "receipt": "利用明細",
     "status": "状態",
@@ -298,6 +316,8 @@ window.KEYALA_STRINGS = {
     <a href="/guide/"><span data-i18n="use">Use apps</span></a>
     <a href="/developers/"><span data-i18n="build">Build</span></a>
     <a href="/agents/"><span data-i18n="agents">Coding agents</span></a>
+    <a href="/coupons/"><span data-i18n="coupons">Coupons</span></a>
+    <a href="/dashboard/"><span data-i18n="dashboard">Dashboard</span></a>
     <a href="/docs/"><span data-i18n="docs">Docs</span></a>
     <a href="/examples/"><span data-i18n="examples">Examples</span></a>
     <a href="/news/"><span data-i18n="news">News</span></a>
@@ -314,12 +334,13 @@ window.KEYALA_STRINGS = {
       <p class="price"><span data-i18n="hero.price">When an AI app wants to use your OpenAI or Anthropic key, Keyala shows you the request and its cost on your phone before anything runs.</span></p>
       <div class="join">
         <a href="https://apps.apple.com/app/id6838141240">
-          <svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><rect x="5" y="2" width="14" height="20" rx="3"/><path d="M10 19h4"/></svg>
-          <span><small>iPhone</small><span data-i18n="ios">Get it on the App Store</span></span>
+          <img data-language="en" src="/media/stores/app-store.en.svg" alt="Download on the App Store">
+          <img data-language="zh-Hant" src="/media/stores/app-store.zh-Hant.svg" alt="在 App Store 下載" hidden>
+          <img data-language="ja" src="/media/stores/app-store.ja.svg" alt="App Store からダウンロード" hidden>
         </a>
         <span class="upcoming">
-          <svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><rect x="5" y="2" width="14" height="20" rx="2"/><circle cx="12" cy="19" r=".5"/></svg>
-          <span><small>Android</small><span data-i18n="android">Coming January 2027</span></span>
+          <img src="/media/stores/google-play.svg" width="32" height="32" alt="">
+          <span><small data-i18n="android">January 2027</small>Google Play</span>
         </span>
       </div>
     </div>
@@ -465,6 +486,23 @@ window.KEYALA_STRINGS = {
         </div>
       </article>
 
+    </div>
+  </section>
+  <section class="features" id="features">
+    <h2 data-i18n="features">Featured tools</h2>
+    <div>
+      <a href="/coupons/">
+        <div class="art-coupons" aria-hidden="true"><b>$1</b><b>$1</b></div>
+        <h3>Keyala <span data-i18n="coupons">Coupons</span></h3>
+        <p data-i18n="sponsor">Give people a first try. Set a budget and cover their first AI calls. No API key needed on their side.</p>
+        <strong><span data-i18n="calc">Try the budget planner</span> →</strong>
+      </a>
+      <a href="/dashboard/">
+        <div class="art-dashboard" aria-hidden="true"><i style="height:22%"></i><i style="height:42%"></i><i style="height:35%"></i><i style="height:68%"></i><i style="height:50%"></i><i style="height:58%"></i><i style="height:89%"></i><i style="height:66%"></i><i style="height:97%"></i></div>
+        <h3>Keyala <span data-i18n="dashboard">Dashboard</span></h3>
+        <p data-i18n="track">Track spending by key and usage by app. Pick work apps to export a statement for expenses.</p>
+        <strong><span data-i18n="explore">Explore both dashboards</span> →</strong>
+      </a>
     </div>
   </section>
   <section class="trust">
