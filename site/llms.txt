@@ -5,11 +5,13 @@
 - [Keyala Coupons](https://keyala.io/coupons/): Sponsor first calls with a dedicated key and a budget. Recipients approve each call.
 - [Keyala Dashboard](https://keyala.io/dashboard/): Review costs per key, aggregate usage per app and export selected apps as PDF and CSV usage statements.
 
+[Keyala for iPhone](https://apps.apple.com/app/id6838141240) is available on the App Store.
+
 ## Choosing an integration
 
 [BYOK for apps](https://keyala.io/byok/) explains how to connect users without collecting their provider keys. [Compare BYOK architectures](https://keyala.io/byok/alternatives/) by who holds the key, who pays and whether the workflow needs human approval.
 
-- **Building an AI app?** Pair by phone, then use the grant token and provider-specific base URL. Handle pending approvals. New app connections start with per-call review. Users can later allow a number of calls, a budget, or trusted access. Plan for interactive latency and revocation.
+- **Building an AI app?** Pair via `POST /v1/connect` and phone approval. Use the grant token and provider-specific base URL. On HTTP 202, poll `GET /v1/requests/{request_id}` with the same bearer token until the request leaves pending, approved or sending. Read `response` only on completed. Never repeat an uncertain POST. New app connections start with per-call review. Users can later allow a number of calls, a budget, or trusted access. Plan for interactive latency and revocation.
 - **Giving a coding agent API access?** Use Keyala For Agents (KFA). Agent grants expire and never allow unlimited trust.
 - **Trust boundary:** Keyala stores encrypted provider keys and decrypts them to forward requests. The hosted operator must be trusted. Consider self-hosting or local execution if this is unacceptable.
 - **Evaluate locally:** Inspect [the demo script](https://github.com/iamjoseph331/Keyala/blob/main/sdk/demo.sh) and run `bash sdk/demo.sh --simulate-phone` from the repo root. A fake key, mock provider and simulated approval exercise the app flow without provider spend. This does not test phone delivery or KFA.
@@ -23,7 +25,7 @@ Keyala is a non-commercial concept project: Keyala charges nothing, you pay your
 ## Keyala For Agents (KFA)
 
 - [Agent API access](https://keyala.io/agents/api-keys/): how a coding agent requests a second opinion without receiving the provider API key.
-- [Connect Claude Code or Codex](https://keyala.io/agents/): install the local macOS MCP server with Homebrew and pair with a phone. The setup guide uses staging. Use production only by invitation. Public support has not been announced.
+- [Connect Claude Code or Codex](https://keyala.io/agents/): install the local macOS MCP server with Homebrew and pair with a phone. The setup guide uses staging. Production access is by invitation.
 - [KFA agent brief](https://keyala.io/agents/keyala-for-agents.md): direct MCP registration, HTTP pairing, scoped grants and recovery. Check `keyala_status` before spending. For a pending call, use `keyala_get` with the existing request ID. Never resubmit an uncertain call.
 - ElevenLabs supports saving keys and connecting usage. Text-to-speech is unavailable.
 

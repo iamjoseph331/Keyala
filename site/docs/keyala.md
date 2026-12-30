@@ -1,10 +1,10 @@
 # Keyala developer docs
 
-Keyala lets your app use a person's own OpenAI, Anthropic or OpenRouter API key without ever receiving it. The user pairs your app once, gets a scoped grant token to you, and approves calls on their phone (or sets a limit). You keep the official SDK and change one line, the base URL. This one file is the whole developer documentation, so you can also paste it into an AI coding assistant as context.
+Keyala lets users bring their own API keys (BYOK) to your app. Pair through `POST /v1/connect`. After phone approval, configure the provider SDK with the returned `grant_token` and the provider-specific Keyala base URL. On HTTP 202, poll `GET /v1/requests/{request_id}` with the same token. Read `response` only when the status is `completed`.
 
-**Choosing a BYOK integration.** This guide covers bring your own key (BYOK) for apps. The Keyala server decrypts provider keys to forward requests, so users must trust its operator. Plan for approval delays on the first connection. For Claude Code or Codex, see the separate [coding agent preview](https://keyala.io/agents/keyala-for-agents.md).
+Keyala decrypts provider keys to forward authorized requests, so users must trust the server operator. For Claude Code or Codex, see the [Keyala For Agents guide](https://keyala.io/agents/keyala-for-agents.md).
 
-Hosted servers: production `https://app.keyala.io`, staging `https://staging.keyala.io`. Everything below works on either, coupons included. Use the same server for registration, pairing, calls and reports. Keyala is an experimental beta and free (see the last section for what that means).
+Hosted servers: production `https://app.keyala.io`, staging `https://staging.keyala.io`. Everything below works on either, coupons included. Use the same server for registration, pairing, calls and reports.
 
 ## Sponsored coupons
 
@@ -31,7 +31,7 @@ The batch report contains claim count, first successful users and aggregate requ
 Issuer routes require an authenticated app owner; claim routes require the signed-in user. The create body is:
 
 ```json
-{"vendor":"openai","models":["gpt-4o-mini"],"api_key":"REPLACE_WITH_DEDICATED_PROVIDER_KEY","per_coupon_usd":1,"total_usd":20,"validity_days":7,"claim_deadline":"2026-12-31T23:59:59.000Z"}
+{"vendor":"openai","models":["gpt-6.1-terra"],"api_key":"REPLACE_WITH_DEDICATED_PROVIDER_KEY","per_coupon_usd":1,"total_usd":20,"validity_days":7,"claim_deadline":"2027-12-31T23:59:59.000Z"}
 ```
 
 ```js
@@ -124,25 +124,33 @@ The grant token is the API key; the base URL is the Keyala server. Disable SDK r
 from openai import OpenAI
 
 client = OpenAI(base_url="https://app.keyala.io/v1/openai", api_key=GRANT_TOKEN, max_retries=0)
-reply = client.chat.completions.create(
-    model="gpt-4o-mini",
-    max_tokens=256,
+result = client.chat.completions.with_raw_response.create(
+    model="gpt-6.1-terra",
+    max_completion_tokens=256, reasoning_effort="none",
     messages=[{"role": "user", "content": "Hello!"}],
 )
+if result.status_code == 202:
+    request_id = result.http_response.json()["request_id"]
+else:
+    reply = result.parse()
 ```
 
 ```python
 from anthropic import Anthropic
 
 client = Anthropic(base_url="https://app.keyala.io/v1/anthropic", api_key=GRANT_TOKEN, max_retries=0)
-reply = client.messages.create(
+result = client.messages.with_raw_response.create(
     model="claude-haiku-5-5",
     max_tokens=256,
     messages=[{"role": "user", "content": "Hello!"}],
 )
+if result.status_code == 202:
+    request_id = result.http_response.json()["request_id"]
+else:
+    reply = result.parse()
 ```
 
-The Anthropic SDK appends `/v1/messages`; Keyala serves both `/v1/anthropic/messages` and `/v1/anthropic/v1/messages`, and accepts the grant token in `x-api-key` or as a bearer token on those routes. OpenRouter grants use the OpenAI request shape against `/v1/openrouter/chat/completions` (OpenAI SDK base URL `https://app.keyala.io/v1/openrouter`) with an exact slug such as `openai/gpt-4o-mini`.
+The Anthropic SDK appends `/v1/messages`; Keyala serves both `/v1/anthropic/messages` and `/v1/anthropic/v1/messages`, and accepts the grant token in `x-api-key` or as a bearer token on those routes. OpenRouter grants use the OpenAI request shape against `/v1/openrouter/chat/completions` (OpenAI SDK base URL `https://app.keyala.io/v1/openrouter`) with an exact slug such as `openai/gpt-4.1-mini`.
 
 Raw HTTP:
 
@@ -152,7 +160,7 @@ curl -i https://app.keyala.io/v1/openai/chat/completions \
   -H 'Content-Type: application/json' \
   -H 'Idempotency-Key: job-2026-11-20-0001' \
   -H 'X-Keyala-Wait: 30' \
-  -d '{"model":"gpt-4o-mini","max_tokens":256,"messages":[{"role":"user","content":"Hello!"}]}'
+  -d '{"model":"gpt-6.1-terra","max_completion_tokens":256,"reasoning_effort":"none","messages":[{"role":"user","content":"Hello!"}]}'
 ```
 
 ### 2.4 Pending approval, waiting and retries
@@ -169,6 +177,30 @@ Once Keyala creates a request, `X-Keyala-Request-Id` identifies its record. Each
 | `410 keyala_expired` | The approval window passed. |
 | `504 keyala_uncertain` | The provider may have received the call; it was not retried. Poll the same request id and never resubmit blindly. |
 | provider error status | If the provider itself fails, you get its error body and status (502 if none). |
+
+After HTTP 202, poll the same request with Python and HTTPX. If the loop times out, keep the ID for a later check.
+
+```python
+import time
+import httpx
+
+def poll(request_id, grant_token):
+    url = f"https://app.keyala.io/v1/requests/{request_id}"
+    headers = {"Authorization": f"Bearer {grant_token}"}
+    with httpx.Client(headers=headers, timeout=10) as client:
+        for _ in range(60):
+            record = client.get(url).raise_for_status().json()
+            status = record["status"]
+            if status == "completed":
+                return record["response"]
+            if status not in {"pending", "approved", "sending"}:
+                raise RuntimeError(request_id, status)
+            time.sleep(2)
+    raise TimeoutError(request_id)
+
+if result.status_code == 202:
+    reply = poll(request_id, GRANT_TOKEN)
+```
 
 ```sh
 curl https://app.keyala.io/v1/requests/REQUEST_ID -H "Authorization: Bearer $KEYALA_GRANT_TOKEN"
@@ -188,15 +220,15 @@ Statuses: `pending`, `approved`, `sending`, `completed`, `denied`, `expired`, `f
 
 **Estimates versus reported usage.** Before a call Keyala reserves a ceiling: the UTF-8 size of the request JSON as input tokens plus the output cap. It is a safety reservation, not a guarantee or a prediction. When the provider reports token usage, the real cost is computed from it. Without usage the actual cost stays unknown (never shown as zero). All figures are estimates of provider billing, not invoices.
 
-**Output cap.** `max_tokens` is capped per model (4096 for the current models). If you omit it Keyala injects the default (1024). A value above the cap is `400 max_tokens_too_large`.
+**Output cap.** For direct OpenAI calls to `gpt-6.1-terra`, use `max_completion_tokens` to cap reasoning and output together. The Anthropic example uses `max_tokens`. Exceeding the model limit returns `400 max_tokens_too_large`.
 
-**Supported models.** Text only, allowlisted, priced in the server (`backend/src/pricing.rs`). Current list:
+**Supported models.** Text only, allowlisted, priced in the server (`backend/src/pricing.rs`). Examples by provider include the following models.
 
 | Provider | Model names |
 |---|---|
-| OpenAI | `gpt-4o`, `gpt-4o-mini`, `gpt-4.1`, `gpt-4.1-mini` |
+| OpenAI | `gpt-6.1-terra`, `gpt-4.1-mini` |
 | Anthropic | `claude-opus-5-5`, `claude-sonnet-5-5`, `claude-haiku-5-5` |
-| OpenRouter | `openai/gpt-4o`, `openai/gpt-4o-mini`, `openai/gpt-4.1`, `openai/gpt-4.1-mini`, `anthropic/claude-opus-5.5`, `anthropic/claude-sonnet-5.5`, `anthropic/claude-haiku-5.5` |
+| OpenRouter | `openai/gpt-4.1`, `openai/gpt-4.1-mini`, `anthropic/claude-opus-5.5`, `anthropic/claude-sonnet-5.5`, `anthropic/claude-haiku-5.5` |
 
 **Unsupported options are rejected, not ignored.** Keys outside an explicit allowlist return `400 unsupported_option` naming the key; images, audio, files and tools return `400 unsupported_content`; `stream: true` returns `400 streaming_unsupported`; `n` other than 1 is rejected. For OpenRouter, `models`, `provider` and `plugins` are rejected because they change the price.
 
@@ -271,7 +303,7 @@ curl 'https://app.keyala.io/v1/app/report?days=30' -H "Authorization: Bearer $KE
     "users": 14, "new_users": 6
   },
   "daily":     [{ "date": "2026-11-20", "requests": 7, "completed": 6, "cost_usd": 0.05 }],
-  "models":    [{ "vendor": "openai", "model": "gpt-4o-mini", "requests": 80, "completed": 75, "cost_usd": 0.4, "input_tokens": 1, "output_tokens": 1 }],
+  "models":    [{ "vendor": "openai", "model": "gpt-6.1-terra", "requests": 80, "completed": 75, "cost_usd": 0.4, "input_tokens": 1, "output_tokens": 1 }],
   "hours_utc": [[0, 0, 3, "...24 values per row, 7 rows, row 0 = Sunday"]],
   "countries": [{ "country": "JP", "users": 5, "requests": 60, "cost_usd": 0.7 }]
 }
@@ -329,8 +361,8 @@ See `backend/README.md` for the full list and a curl walkthrough of the whole lo
 
 ## 8. Limits and honesty
 
-- Experimental beta, run by an individual. No SLA; the free hosted staging server may reset its data.
-- Free during the beta, including the dashboard. Model usage is billed by the provider to the user's own account; a ChatGPT or Claude subscription does not include API credits.
+- Individually operated, with no SLA. Data on staging may be reset.
+- Free, including the dashboard. Model usage is billed by the provider to the user's own account; a ChatGPT or Claude subscription does not include API credits.
 - Costs are estimates and ceilings, not provider invoices. Missing usage means unknown, never zero.
 - The server operator can decrypt a stored key in order to forward an approved call, so users trust the operator and the provider. Your app never receives the key.
 - Text-only calls, no streaming, a fixed model allowlist; unsupported things fail loudly instead of being silently changed.

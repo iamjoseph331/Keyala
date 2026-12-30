@@ -49,7 +49,10 @@ test('every locale has static content, matching metadata and reciprocal language
     }
     if(page==='docs') {
       assert.equal(all(doc,n=>n.tagName==='h2').length,9);
-      assert.equal(all(doc,n=>n.tagName==='pre').length,17);
+      const examples = all(doc,n=>n.tagName==='pre').map(n=>text(n));
+      assert.equal(examples.length,18);
+      assert(examples.some(code=>code.includes('def poll(request_id, grant_token)') && code.includes('client.get(url)')));
+      assert.equal(examples.filter(code=>code.includes('with_raw_response.create') && code.includes('result.status_code == 202')).length,2);
       assert(!text(doc).includes('Loading the docs'));
       assert.equal(attr(one(doc,n=>attr(n,'download')!==undefined),'href'),route('docs',lang)+'keyala.md');
       assert.equal(fs.readFileSync(path.join(out,route('docs',lang),'keyala.md'),'utf8'),fs.readFileSync(path.join(ROOT,`site/docs/keyala${lang==='en'?'':'.'+lang}.md`),'utf8'));
