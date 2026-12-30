@@ -43,7 +43,7 @@ if ('IntersectionObserver' in window && Element.prototype.animate && document.qu
       ], { duration:610, delay, easing:'cubic-bezier(.2,.75,.25,1)', fill:'backwards', id:'scroll-in' });
     }
   });
-  for (const section of document.querySelectorAll('.flow, .tickets article, .trust')) {
+  for (const section of document.querySelectorAll('.flow, .tickets article, .features, .trust')) {
     if (section.getBoundingClientRect().top >= innerHeight) reveal.observe(section);
   }
   // Freeze the ticket in its final position before the tear measures its stub.

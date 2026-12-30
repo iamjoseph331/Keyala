@@ -1,9 +1,12 @@
+import { coupons } from './coupons.mjs';
+import { dashboard } from './dashboard.mjs';
+import { featureContext } from './features.mjs';
 import { serializeOuter } from 'parse5';
 import { guide } from './guide.mjs';
 import { developers } from './developers.mjs';
 import { agents, keys } from './agents.mjs';
 
-export const pathPages = { guide, developers, agents, 'agents/api-keys': keys };
+export const pathPages = { guide, developers, agents, coupons, dashboard, 'agents/api-keys': keys };
 const routes = ['guide', 'developers', 'agents'];
 const groups = ['people', 'developers', 'agents'];
 
@@ -25,10 +28,11 @@ export function renderPath(home, page, lang, labels) {
   const part = cls => serializeOuter(parts.get(cls));
   const current = page.split('/')[0];
   const nav = part('wrap top').replace(`href="/${current}/"`, `href="/${current}/" aria-current="page"`);
-  const door = i => `<a href="/${routes[i]}/">
-    <div class="number">No. 0${i+1}<b class="badge ${groups[i]}">${labels[groups[i]]}</b></div>
-    <h3>${labels[groups[i]+'.title']} <span>→</span></h3>
-    <div class="tear"></div><strong>${labels[groups[i]+'.link']} →</strong>
+  let sequence = 0;
+  const door = (i, route=routes[i], title=labels[groups[i]+'.title'], action=labels[groups[i]+'.link']) => `<a href="/${route}/"${feature ? ` data-door="${groups[i]}"` : ''}>
+    <div class="number">No. 0${feature ? ++sequence : i+1} <b class="badge ${groups[i]}">${labels[groups[i]]}</b></div>
+    <h3>${title} <span>→</span></h3>
+    <div class="tear"></div><strong${feature ? ' class="stub"' : ''}>${action} →</strong>
   </a>`;
   const link = (url, label) => `<a class="jump" href="${url}">${label} →</a>`;
   const faq = (url, title, rows) => `<section class="questions" id="questions">
@@ -56,6 +60,9 @@ export function renderPath(home, page, lang, labels) {
     <code>${t(prompt)}</code>${button(action)}
   </details>`;
   const ctx = { lang,t,labels,part,faq,fine,step,code,link,teach };
+  const feature = page === 'coupons' || page === 'dashboard';
+  if (feature) Object.assign(ctx, featureContext(lang, labels));
+  const body = pathPages[page](ctx);
   return `<!doctype html><html lang="${lang}"><head>
     <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
     <meta name="theme-color" content="#245E3E">
@@ -63,13 +70,14 @@ export function renderPath(home, page, lang, labels) {
     <link rel="preload" href="/fonts/figtree-latin.woff2" as="font" type="font/woff2" crossorigin>
     <link rel="stylesheet" href="/base.css"><link rel="stylesheet" href="/home.css">
     <link rel="stylesheet" href="/paths.css">
+    ${feature ? '<link rel="stylesheet" href="/features.css"><script type="module" src="/features.mjs"></script>' : ''}
     <script defer src="/home.js"></script><script defer src="/paths.js"></script>
   </head><body class="path ${current}-page"><script src="/ticket.js"></script>
     <a class="skip" href="#main">Skip to content</a>${nav}
     <main class="wrap" id="main">
-      <article lang="${lang}" data-language="${lang}"${page==='agents/api-keys'?' id="guide"':''}>${pathPages[page](ctx)}</article>
+      <article lang="${lang}" data-language="${lang}"${page==='agents/api-keys'?' id="guide"':''}>${body}</article>
       <section class="others"><h2>${t('Other doors|其他入口|ほかの使い方')}</h2>
-      <div>${routes.map((r,i)=>r===current?'':door(i)).join('')}</div></section>
+      <div>${ctx.doors ? ctx.doors(door) : routes.map((r,i)=>r===current?'':door(i)).join('')}</div></section>
       <div class="feedback" role="status" data-ok="${t('Copied|已複製|コピーしました')}" data-error="${t('Select and copy the text below|請選取下方文字複製|下のテキストを選択してコピーしてください')}"></div>
     </main>${part('footer')}
   </body></html>`;

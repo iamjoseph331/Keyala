@@ -378,3 +378,58 @@ test('localized store artwork and iPhone launch news are available without JavaS
     one(post,n=>attr(n,'src')===`/media/news/ios-launch.${lang}.webp`);
   }
 });
+
+test('featured tools lead to localized, usable static demos and two onward doors', () => {
+  for (const lang of LANGS) {
+    const home=read(route('home',lang));
+    const features=one(home,n=>attr(n,'id')==='features');
+    const sections=all(home,n=>n.tagName==='section');
+    assert.equal(attr(sections[sections.indexOf(features)+1],'class'),'trust');
+    for (const page of ['coupons','dashboard']) {
+      const url=route(page,lang);
+      one(features,n=>attr(n,'href')===url);
+      const doc=read(url);
+      one(doc,n=>attr(n,'aria-current')==='page' && attr(n,'href')===url);
+      one(doc,n=>n.tagName==='h1');
+      const onward=all(doc,n=>attr(n,'data-door'));
+      assert.deepEqual(onward.map(n=>attr(n,'href')),
+        (page==='coupons'?['dashboard','developers']:['guide','coupons']).map(p=>route(p,lang)));
+      const article=one(doc,n=>n.tagName==='article');
+      for (const control of all(article,n=>['input','button'].includes(n.tagName))) {
+        let node=control;
+        while(node && attr(node,'hidden')===undefined) node=node.parentNode;
+        assert(node,'inactive demo controls must be hidden until initialized');
+      }
+      if(page==='coupons') {
+        const sheet=one(article,n=>attr(n,'class')==='sheet');
+        assert.equal(sheet.childNodes.length,20);
+        assert(text(article).includes("$0.0053"));
+        assert.equal(all(article,n=>attr(n,'data-ticket')).length,4);
+      } else {
+        const chart=one(article,n=>attr(n,'id')==='key-chart');
+        assert.equal(all(chart,n=>n.tagName==='path').length,6);
+        assert.equal(all(article,n=>attr(n,'role')==='img').length,5);
+        assert.equal(all(article,n=>n.tagName==='table').length,6);
+        for(const amount of ['$50.31','$3.64','$12.84','$27.18','$34.71']) assert(text(article).includes(amount));
+      }
+    }
+  }
+});
+
+test('dashboard charts and expense example reconcile with the daily data', async () => {
+  const {keyView}=await import('../../site/charts.mjs');
+  const {period,you,developer,statement,coupon_report}=JSON.parse(fs.readFileSync(new URL('./paths/example.json',import.meta.url)));
+  const sum=xs=>xs.reduce((a,b)=>a+b,0);
+  const model={dates:period.days,keys:you.keys,units:['Money','Usage']};
+  const day=period.days.indexOf(you.selected_day);
+  assert.deepEqual([0,1,2,3].map(i=>keyView(model,i,0,day).total),['$50.31','$14.81','$28.12','$7.38']);
+  assert.deepEqual(keyView(model,0,1,day).daily,['$3.64','64','86,746','28,750']);
+  assert.equal(sum(statement.apps.map(a=>a.cents)),5031);
+  assert.equal(sum(coupon_report.map(r=>Math.round(r.usd*100))),2000);
+  for (const app of developer) {
+    assert.equal(sum(app.daily),app.requests);
+    assert.equal(sum(app.hours_mon_first.flat()),app.requests);
+    assert.equal(sum(app.models.map(m=>m.cents)),app.cost_cents);
+    assert.equal(sum(app.countries.map(c=>c.requests)),app.requests);
+  }
+});
