@@ -1,0 +1,14 @@
+{
+  "$schema": "https://context7.com/schema/context7.json",
+  "projectTitle": "Keyala",
+  "description": "Open-source bring-your-own-key (BYOK) proxy for AI apps and coding agents. Users pair by phone and authorize model calls through scoped grants.",
+  "branch": "main",
+  "folders": ["site/docs", "docs"],
+  "excludeFolders": ["docs/kfa-design-a", "docs/ops", "ios", "android", "backend"],
+  "excludeFiles": ["examples-plan.md", "keyala-for-agents.md", "vendors-plan.md"],
+  "rules": [
+    "For apps, pair through POST /v1/connect. Use the resulting grant_token with the provider-specific Keyala base URL. Keep app secrets on the server.",
+    "On HTTP 202, poll GET /v1/requests/{request_id} with the same grant. Read response only when completed. Never resubmit an uncertain call.",
+    "For Claude Code or Codex, use the Keyala For Agents MCP flow. Check keyala_status first and use keyala_get for an existing request."
+  ]
+}

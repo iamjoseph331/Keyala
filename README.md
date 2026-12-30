@@ -24,10 +24,7 @@ Keyala is free and non-commercial. For sponsored app calls, the coupon issuer pa
 | [Build](https://keyala.io/docs/) | Connect users to your AI app without collecting their provider keys. |
 | [Coding agents](https://keyala.io/agents/) | Ask another model for a second opinion in Claude Code or Codex. See [tested environments and setup](#-for-coding-agents). |
 
-**Public launch on iOS and Android planned for early 2027.**
-
-- **iOS** — [Join the iOS beta](https://docs.google.com/forms/d/e/1FAIpQLSddMRVhjBQLox1MpTvwVm9EW3-hT8ZfHLHZLMSJdGFO6qSLZA/viewform) by requesting a TestFlight invitation.
-- **Android** — [Request the Android test](https://docs.google.com/forms/d/e/1FAIpQLSddMRVhjBQLox1MpTvwVm9EW3-hT8ZfHLHZLMSJdGFO6qSLZA/viewform?usp=sharing&ouid=111024711440171315161). Google Play internal testing requires an invitation. The shared form currently displays a TestFlight title.
+[Download Keyala for iPhone on the App Store](https://apps.apple.com/app/id6838141240). Android is planned for January 2027 on Google Play.
 
 **Try it now without a phone or API key.** [Run the local demo](#-run-it-locally) with a simulated phone and a mock provider.
 
@@ -109,8 +106,8 @@ Your AI app             Keyala                     User's phone
 ## 🛠 For developers
 
 **Server integration.** The [app guide](site/docs/keyala.md) covers OpenAI, Anthropic and OpenRouter.
-After pairing, configure the SDK with the Keyala base URL and grant token.
-If approval takes longer than the initial wait, poll the request ID returned with HTTP 202.
+Pair with `POST /v1/connect`. After phone approval, use the returned `grant_token` with the provider’s Keyala base URL.
+Read the HTTP status before parsing the model reply.
 
 ```python
 from openai import OpenAI
@@ -118,9 +115,21 @@ from openai import OpenAI
 client = OpenAI(
     base_url="https://app.keyala.io/v1/openai",
     api_key=grant_token,   # from pairing, never a vendor key
-    max_retries=0,         # an uncertain call is polled, never resent
+    max_retries=0,
 )
+result = client.chat.completions.with_raw_response.create(
+    model="gpt-6.1-terra", max_completion_tokens=256, reasoning_effort="none",
+    messages=[{"role": "user", "content": "Hello!"}],
+)
+if result.status_code == 202:
+    request_id = result.http_response.json()["request_id"]
+else:
+    reply = result.parse()
 ```
+
+On **HTTP 202**, [poll the existing request](https://keyala.io/developers/#handle-the-result) with
+`GET /v1/requests/{request_id}` and the same bearer token. Read `response` once the status is
+`completed`. Never resubmit an uncertain call.
 
 **Browser integration.** Register the site origin, replace the App ID and keep the app secret out of the page.
 

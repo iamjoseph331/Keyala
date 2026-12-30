@@ -1,10 +1,10 @@
 # Keyala 開發者文件
 
-Keyala 讓你的應用使用個人自己的 OpenAI、Anthropic 或 OpenRouter API 金鑰，卻不會收到該金鑰。使用者配對一次後，應用取得限定範圍的授權權杖；使用者在手機批准呼叫，或設定用量上限。保留官方 SDK，只需修改 base URL。這份 Markdown 包含完整開發文件，也可直接提供給 AI 程式助理作為整合參考。
+Keyala 讓使用者自備 API 金鑰（BYOK），應用程式只會取得授權權杖。先透過 `POST /v1/connect` 配對。使用者在手機核准後，用取得的 `grant_token` 和對應服務商的 Keyala base URL 設定 SDK。若收到 HTTP 202，請用同一個權杖輪詢 `GET /v1/requests/{request_id}`，等狀態變成 `completed` 再讀取 `response`。
 
-**選擇 BYOK 整合方式。** 本文介紹讓使用者自備金鑰（BYOK）的應用程式整合方式。Keyala 伺服器會解密金鑰以轉送請求，因此使用者必須信任營運者。首次連線請預留等待批准的時間。若要串接 Claude Code 或 Codex，請參閱 [AI 助手預覽版說明（英文）](https://keyala.io/agents/keyala-for-agents.md)。
+Keyala 伺服器會解密金鑰以轉送已核准的請求，因此使用者必須信任營運者。若要串接 Claude Code 或 Codex，請參閱 [Keyala For Agents 指南（英文）](https://keyala.io/agents/keyala-for-agents.md)。
 
-代管服務：正式環境 `https://app.keyala.io`，測試環境 `https://staging.keyala.io`。包含 Coupon 在內，以下操作皆適用兩者。註冊、配對、呼叫與報表務必使用同一伺服器。Keyala 是免費的實驗性 beta，限制請見最後一節。
+代管服務：正式環境 `https://app.keyala.io`，測試環境 `https://staging.keyala.io`。包含 Coupon 在內，以下操作皆適用兩者。註冊、配對、呼叫與報表務必使用同一伺服器。
 
 ## 贊助 Coupon
 
@@ -31,7 +31,7 @@ Coupon 到期、撤銷或不足以涵蓋請求預估費用時，回傳明確的 
 發行端路由要求已登入的 App 擁有者，領券路由要求使用者登入。建立批次的內容為：
 
 ```json
-{"vendor":"openai","models":["gpt-4o-mini"],"api_key":"REPLACE_WITH_DEDICATED_PROVIDER_KEY","per_coupon_usd":1,"total_usd":20,"validity_days":7,"claim_deadline":"2026-12-31T23:59:59.000Z"}
+{"vendor":"openai","models":["gpt-6.1-terra"],"api_key":"REPLACE_WITH_DEDICATED_PROVIDER_KEY","per_coupon_usd":1,"total_usd":20,"validity_days":7,"claim_deadline":"2027-12-31T23:59:59.000Z"}
 ```
 
 ```js
@@ -124,25 +124,33 @@ curl https://app.keyala.io/v1/connect/KY-4F7Q -H "Authorization: Bearer $KEYALA_
 from openai import OpenAI
 
 client = OpenAI(base_url="https://app.keyala.io/v1/openai", api_key=GRANT_TOKEN, max_retries=0)
-reply = client.chat.completions.create(
-    model="gpt-4o-mini",
-    max_tokens=256,
+result = client.chat.completions.with_raw_response.create(
+    model="gpt-6.1-terra",
+    max_completion_tokens=256, reasoning_effort="none",
     messages=[{"role": "user", "content": "Hello!"}],
 )
+if result.status_code == 202:
+    request_id = result.http_response.json()["request_id"]
+else:
+    reply = result.parse()
 ```
 
 ```python
 from anthropic import Anthropic
 
 client = Anthropic(base_url="https://app.keyala.io/v1/anthropic", api_key=GRANT_TOKEN, max_retries=0)
-reply = client.messages.create(
+result = client.messages.with_raw_response.create(
     model="claude-haiku-5-5",
     max_tokens=256,
     messages=[{"role": "user", "content": "Hello!"}],
 )
+if result.status_code == 202:
+    request_id = result.http_response.json()["request_id"]
+else:
+    reply = result.parse()
 ```
 
-Anthropic SDK 會附加 `/v1/messages`；Keyala 同時提供 `/v1/anthropic/messages` 與 `/v1/anthropic/v1/messages`，兩條路徑皆接受 `x-api-key` 或 bearer token 中的授權權杖。OpenRouter 授權使用 OpenAI 請求格式，路徑為 `/v1/openrouter/chat/completions`，OpenAI SDK 的 base URL 為 `https://app.keyala.io/v1/openrouter`，模型須用完整 slug，例如 `openai/gpt-4o-mini`。
+Anthropic SDK 會附加 `/v1/messages`；Keyala 同時提供 `/v1/anthropic/messages` 與 `/v1/anthropic/v1/messages`，兩條路徑皆接受 `x-api-key` 或 bearer token 中的授權權杖。OpenRouter 授權使用 OpenAI 請求格式，路徑為 `/v1/openrouter/chat/completions`，OpenAI SDK 的 base URL 為 `https://app.keyala.io/v1/openrouter`，模型須用完整 slug，例如 `openai/gpt-4.1-mini`。
 
 直接使用 HTTP：
 
@@ -152,7 +160,7 @@ curl -i https://app.keyala.io/v1/openai/chat/completions \
   -H 'Content-Type: application/json' \
   -H 'Idempotency-Key: job-2026-11-20-0001' \
   -H 'X-Keyala-Wait: 30' \
-  -d '{"model":"gpt-4o-mini","max_tokens":256,"messages":[{"role":"user","content":"Hello!"}]}'
+  -d '{"model":"gpt-6.1-terra","max_completion_tokens":256,"reasoning_effort":"none","messages":[{"role":"user","content":"Hello!"}]}'
 ```
 
 ### 2.4 等待批准與重試
@@ -169,6 +177,30 @@ Keyala 建立請求後，可用 `X-Keyala-Request-Id` 識別該筆紀錄。每�
 | `410 keyala_expired` | 批准期限已過。 |
 | `504 keyala_uncertain` | 服務商可能已收到請求；系統沒有重試。輪詢同一 request id，絕不可直接重新送出。 |
 | 服務商錯誤狀態 | 回傳服務商的錯誤內容與狀態；沒有狀態時為 502。 |
+
+收到 HTTP 202 後，用 Python 和 HTTPX 輪詢同一筆請求。若等候逾時，請保留 ID 以便稍後查詢。
+
+```python
+import time
+import httpx
+
+def poll(request_id, grant_token):
+    url = f"https://app.keyala.io/v1/requests/{request_id}"
+    headers = {"Authorization": f"Bearer {grant_token}"}
+    with httpx.Client(headers=headers, timeout=10) as client:
+        for _ in range(60):
+            record = client.get(url).raise_for_status().json()
+            status = record["status"]
+            if status == "completed":
+                return record["response"]
+            if status not in {"pending", "approved", "sending"}:
+                raise RuntimeError(request_id, status)
+            time.sleep(2)
+    raise TimeoutError(request_id)
+
+if result.status_code == 202:
+    reply = poll(request_id, GRANT_TOKEN)
+```
 
 ```sh
 curl https://app.keyala.io/v1/requests/REQUEST_ID -H "Authorization: Bearer $KEYALA_GRANT_TOKEN"
@@ -188,15 +220,15 @@ curl https://app.keyala.io/v1/requests/REQUEST_ID -H "Authorization: Bearer $KEY
 
 **預估與回報用量。** 呼叫前，Keyala 以請求 JSON 的 UTF-8 大小作為輸入 token 數，加上輸出上限，預留費用上限。這是安全預留，不是保證或預測。服務商回報 token 用量後，再據以計算實際費用；沒有用量資料時，費用維持未知，絕不顯示為零。所有金額都是服務商帳單的估算，不是發票。
 
-**輸出上限。** `max_tokens` 依模型設上限，目前模型為 4096；省略時注入預設 1024。超過上限回傳 `400 max_tokens_too_large`。
+**輸出上限。** 直接呼叫 OpenAI 的 `gpt-6.1-terra` 時，請用 `max_completion_tokens` 限制推理與輸出的 token 總數。Anthropic 範例使用 `max_tokens`。超過模型上限會收到 `400 max_tokens_too_large`。
 
-**支援模型。** 僅支援文字、採允許清單，價格設定於伺服器 `backend/src/pricing.rs`。目前清單：
+**支援模型。** 僅支援文字、採允許清單，價格設定於伺服器 `backend/src/pricing.rs`。以下列出部分模型。
 
 | 服務商 | 模型名稱 |
 |---|---|
-| OpenAI | `gpt-4o`, `gpt-4o-mini`, `gpt-4.1`, `gpt-4.1-mini` |
+| OpenAI | `gpt-6.1-terra`, `gpt-4.1-mini` |
 | Anthropic | `claude-opus-5-5`, `claude-sonnet-5-5`, `claude-haiku-5-5` |
-| OpenRouter | `openai/gpt-4o`, `openai/gpt-4o-mini`, `openai/gpt-4.1`, `openai/gpt-4.1-mini`, `anthropic/claude-opus-5.5`, `anthropic/claude-sonnet-5.5`, `anthropic/claude-haiku-5.5` |
+| OpenRouter | `openai/gpt-4.1`, `openai/gpt-4.1-mini`, `anthropic/claude-opus-5.5`, `anthropic/claude-sonnet-5.5`, `anthropic/claude-haiku-5.5` |
 
 **不支援的選項會被拒絕，不會被忽略。** 允許清單以外的 key 回傳 `400 unsupported_option` 並指明 key；圖片、音訊、檔案、工具回傳 `400 unsupported_content`；`stream: true` 回傳 `400 streaming_unsupported`；`n` 不等於 1 也會被拒絕。OpenRouter 的 `models`、`provider`、`plugins` 會影響價格，因此不支援。
 
@@ -271,7 +303,7 @@ curl 'https://app.keyala.io/v1/app/report?days=30' -H "Authorization: Bearer $KE
     "users": 14, "new_users": 6
   },
   "daily":     [{ "date": "2026-11-20", "requests": 7, "completed": 6, "cost_usd": 0.05 }],
-  "models":    [{ "vendor": "openai", "model": "gpt-4o-mini", "requests": 80, "completed": 75, "cost_usd": 0.4, "input_tokens": 1, "output_tokens": 1 }],
+  "models":    [{ "vendor": "openai", "model": "gpt-6.1-terra", "requests": 80, "completed": 75, "cost_usd": 0.4, "input_tokens": 1, "output_tokens": 1 }],
   "hours_utc": [[0, 0, 3, "...24 values per row, 7 rows, row 0 = Sunday"]],
   "countries": [{ "country": "JP", "users": 5, "requests": 60, "cost_usd": 0.7 }]
 }
@@ -329,8 +361,8 @@ KEYALA_DEV_LOGIN=1 KEYALA_VENDOR_MOCK=1 cargo run     # http://localhost:8080
 
 ## 8. 限制與信任邊界
 
-- 個人營運的實驗性 beta，無 SLA；免費代管測試伺服器可能重設資料。
-- Beta 期間免費，包含控制台。模型費用由服務商向使用者自己的帳號收取；ChatGPT 或 Claude 訂閱不包含 API credits。
+- 由個人營運，無 SLA。測試環境的資料可能重設。
+- 免費，包含控制台。模型費用由服務商向使用者自己的帳號收取；ChatGPT 或 Claude 訂閱不包含 API credits。
 - 費用為預估與預留上限，不是服務商發票；缺少用量資料時為未知，絕不視為零。
 - 伺服器營運者可解密儲存的金鑰以轉送已授權呼叫，因此使用者必須信任營運者與服務商。你的應用不會收到金鑰。
 - 僅支援文字、無串流、固定模型允許清單；不支援的功能會明確失敗，不會默默改變請求。
